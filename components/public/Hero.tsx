@@ -40,7 +40,6 @@ export default function Hero({
   minTeamSize = 2,
   maxTeamSize = 4,
 }: HeroProps) {
-  const [regCount, setRegCount] = useState<number>(0);
   const [timeLeft, setTimeLeft] = useState<{
     days: string;
     hours: string;
@@ -54,20 +53,6 @@ export default function Hero({
     seconds: '00',
     status: 'upcoming',
   });
-
-  // Fetch registered stats
-  useEffect(() => {
-    async function fetchStats() {
-      try {
-        const res = await fetch('/api/public/stats');
-        if (res.ok) {
-          const data = await res.json();
-          setRegCount(data.registeredTeamsCount || 0);
-        }
-      } catch {}
-    }
-    fetchStats();
-  }, []);
 
   // Compute countdown in IST
   useEffect(() => {
@@ -318,12 +303,6 @@ export default function Hero({
                 <strong className="text-offwhite">CAPACITY:</strong> {maxTeams} team slots max (in-person)
               </span>
             </div>
-            {regCount > 0 && (
-              <div className="pt-2 border-t border-line text-yellow font-bold flex items-center justify-between">
-                <span>REGISTERED TEAMS:</span>
-                <span>{regCount} / {maxTeams}</span>
-              </div>
-            )}
           </div>
         </div>
       </div>
