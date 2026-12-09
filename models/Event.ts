@@ -16,6 +16,12 @@ export interface ITrack {
   _id?: Types.ObjectId | string;
   title: string;
   description: string;
+  detailedDescription?: string;
+  problemStatements?: string;
+  deliverables?: string;
+  judgingCriteria?: string;
+  prizeNote?: string;
+  resources?: string;
   icon: string;
   order: number;
 }
@@ -150,6 +156,12 @@ const CoordinatorSchema = new Schema<ICoordinator>({
 const TrackSchema = new Schema<ITrack>({
   title: { type: String, required: true },
   description: { type: String, required: true },
+  detailedDescription: { type: String, default: '' },
+  problemStatements: { type: String, default: '' },
+  deliverables: { type: String, default: '' },
+  judgingCriteria: { type: String, default: '' },
+  prizeNote: { type: String, default: '' },
+  resources: { type: String, default: '' },
   icon: { type: String, required: true, default: 'Code' },
   order: { type: Number, default: 0 },
 });

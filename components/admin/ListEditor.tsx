@@ -37,6 +37,8 @@ export interface FieldConfig {
   type: 'text' | 'textarea' | 'select' | 'image' | 'number';
   options?: { label: string; value: string }[];
   placeholder?: string;
+  helperText?: string;
+  rows?: number;
   required?: boolean;
   defaultValue?: any;
 }
@@ -298,7 +300,7 @@ export default function ListEditor({
       {/* Modal Dialog */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#12121c] p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-2xl border border-white/10 bg-[#12121c] p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/10 font-mono">
               <h2 className="text-base font-bold text-white">
                 {editingIndex !== null ? 'Edit Item' : 'Add New Item'}
@@ -347,7 +349,7 @@ export default function ListEditor({
 
                   {field.type === 'textarea' && (
                     <textarea
-                      rows={3}
+                      rows={field.rows || 3}
                       value={formData[field.name] || ''}
                       onChange={(e) =>
                         setFormData({ ...formData, [field.name]: e.target.value })
@@ -382,6 +384,12 @@ export default function ListEditor({
                       onChange={(url) => setFormData({ ...formData, [field.name]: url })}
                       eventSlug={eventSlug}
                     />
+                  )}
+
+                  {field.helperText && (
+                    <p className="mt-1 font-mono text-[11px] text-neutral-400">
+                      {field.helperText}
+                    </p>
                   )}
                 </div>
               ))}

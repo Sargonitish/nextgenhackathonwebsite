@@ -118,30 +118,80 @@ async function seed() {
       {
         title: 'Autonomous AI & Intelligent Agents',
         description: 'Build reasoning agents, autonomous workflows, and LLM-powered developer tools.',
+        detailedDescription:
+          'Design multi-step AI systems that can plan, invoke tools, verify their own outputs, and collaborate across complex workflows with minimal human intervention.',
+        problemStatements:
+          'Automated code review & self-healing CI/CD pipelines\nCampus academic advisor & personalized study agent\nMulti-agent research assistant with verifiable citations',
+        deliverables:
+          'Live working agent demo with observable tool-call trace\nPublic GitHub repository with setup instructions\n3-minute architecture & demo walkthrough',
+        judgingCriteria:
+          'Agent reliability & error recovery (30%)\nTechnical depth & orchestration design (30%)\nReal-world usability & live demo (25%)\nUI/UX clarity (15%)',
+        prizeNote: 'Track Winner Bounty: ₹25,000 + Cloud API Credits',
+        resources: 'Gemini API / OpenAI SDK, LangGraph, Vercel AI SDK, Model Context Protocol (MCP)',
         icon: 'Bot',
         order: 1,
       },
       {
         title: 'FinTech, Web3 & Cybersecurity',
         description: 'Innovate digital banking, zero-knowledge proofs, and secure transaction engines.',
+        detailedDescription:
+          'Architect resilient financial tools, fraud-detection pipelines, privacy-preserving identity verification, or decentralized security primitives.',
+        problemStatements:
+          'Real-time UPI / payment anomaly & phishing detector\nZero-knowledge credential verification for campus & KYC\nAutomated smart-contract vulnerability scanner',
+        deliverables:
+          'Deployed testnet contract or live sandboxed API demo\nThreat model & security architecture summary\nSource code repository & test suite',
+        judgingCriteria:
+          'Security & cryptographic soundness (35%)\nPracticality & adoption potential (25%)\nCode quality & test coverage (25%)\nPresentation (15%)',
+        prizeNote: 'Track Winner Bounty: ₹25,000',
+        resources: 'ethers.js, Foundry, Circom, WebAuthn / Passkeys API',
         icon: 'Shield',
         order: 2,
       },
       {
         title: 'HealthTech & Bio-Informatics',
         description: 'Transform diagnosis, medical imaging, mental health support, and patient care.',
+        detailedDescription:
+          'Create accessible, privacy-respecting healthcare solutions that empower clinicians, patients, or rural clinics with faster triage and actionable insights.',
+        problemStatements:
+          'Offline-capable symptom triage for rural primary care\nMedical prescription & lab-report summarizer in regional languages\nBurnout & mental wellness check-in companion for students',
+        deliverables:
+          'Working web or mobile prototype with sample clinical dataset\nData privacy & disclaimer compliance note\nLive demo presentation',
+        judgingCriteria:
+          'Clinical relevance & empathy (30%)\nAccuracy & safety guardrails (30%)\nAccessibility & ease of use (25%)\nTechnical execution (15%)',
+        prizeNote: 'Track Winner Bounty: ₹20,000',
+        resources: 'FHIR Mock Datasets, TensorFlow.js, Whisper / Web Speech API',
         icon: 'Activity',
         order: 3,
       },
       {
         title: 'Smart Cities & Clean Mobility',
         description: 'Architect IoT sensor networks, intelligent traffic systems, and clean energy grids.',
+        detailedDescription:
+          'Combine edge telemetry, geospatial analytics, and predictive optimization to make urban infrastructure greener, safer, and more energy-efficient.',
+        problemStatements:
+          'Dynamic traffic-signal optimization using edge vision\nSmart campus micro-grid & solar load forecasting\nWaste-collection route optimization with bin telemetry',
+        deliverables:
+          'Hardware/simulator telemetry feed connected to a live dashboard\nSystem diagram & power/latency metrics\nGitHub repository',
+        judgingCriteria:
+          'Measurable sustainability impact (30%)\nHardware/telemetry integration (30%)\nScalability & cost efficiency (25%)\nDemo clarity (15%)',
+        prizeNote: 'Track Winner Bounty: ₹20,000',
+        resources: 'MQTT / WebSockets, ESP32 / Raspberry Pi Simulators, Leaflet / Mapbox',
         icon: 'Cpu',
         order: 4,
       },
       {
         title: 'Open Innovation & Social Impact',
         description: 'Tackle pressing real-world problems in agriculture, education, and accessibility.',
+        detailedDescription:
+          'An open canvas for bold ideas that do not fit a single box: build assistive tech, vernacular learning tools, disaster-response networks, or agritech solutions.',
+        problemStatements:
+          'Assistive screen/sign-language bridge for differently-abled learners\nCrop-disease & soil-advisory tool for smallholder farmers\nPeer-to-peer disaster coordination on low-bandwidth networks',
+        deliverables:
+          'End-to-end working prototype\nImpact thesis & target user validation\nOpen-source repository',
+        judgingCriteria:
+          'Social impact & originality (35%)\nInclusivity & accessibility (25%)\nTechnical execution (25%)\nStorytelling & demo (15%)',
+        prizeNote: 'Track Winner Bounty: ₹20,000',
+        resources: 'WCAG 2.2 Guidelines, PWA Offline Storage, OpenStreetMap API',
         icon: 'Globe',
         order: 5,
       },

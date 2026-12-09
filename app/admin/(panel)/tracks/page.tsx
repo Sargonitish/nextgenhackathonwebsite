@@ -32,7 +32,14 @@ export default function TracksPage() {
 
   const fields: FieldConfig[] = [
     { name: 'title', label: 'Track Title', type: 'text', required: true, placeholder: 'e.g. AI & Intelligent Agents' },
-    { name: 'description', label: 'Short Description', type: 'textarea', required: true, placeholder: 'What should teams build in this track?' },
+    {
+      name: 'description',
+      label: 'Short Summary (List View)',
+      type: 'textarea',
+      rows: 2,
+      required: true,
+      placeholder: 'One-line summary shown on the landing page track row',
+    },
     {
       name: 'icon',
       label: 'Lucide Icon Name',
@@ -49,6 +56,51 @@ export default function TracksPage() {
         { label: 'Smartphone (Mobile)', value: 'Smartphone' },
       ],
       defaultValue: 'Code',
+    },
+    {
+      name: 'detailedDescription',
+      label: 'Detailed Track Overview (Click Modal)',
+      type: 'textarea',
+      rows: 4,
+      placeholder: 'Full description shown when a participant clicks this track...',
+      helperText: 'Displayed at the top of the Track Specification Modal when clicked.',
+    },
+    {
+      name: 'problemStatements',
+      label: 'Problem Statements / Focus Areas',
+      type: 'textarea',
+      rows: 4,
+      placeholder: 'Automated code review & CI/CD agents\nCampus academic advisor bot',
+      helperText: 'Enter one problem statement or focus area per line.',
+    },
+    {
+      name: 'deliverables',
+      label: 'Expected Deliverables',
+      type: 'textarea',
+      rows: 3,
+      placeholder: 'Working live demo\nPublic GitHub repository\n3-minute walkthrough video',
+      helperText: 'Enter one required deliverable per line.',
+    },
+    {
+      name: 'judgingCriteria',
+      label: 'Judging Criteria',
+      type: 'textarea',
+      rows: 3,
+      placeholder: 'Technical depth (30%)\nInnovation & usability (40%)\nDemo clarity (30%)',
+      helperText: 'Enter one evaluation criterion per line.',
+    },
+    {
+      name: 'prizeNote',
+      label: 'Track Prize / Bounty Highlight',
+      type: 'text',
+      placeholder: 'e.g. Track Winner Bounty: ₹25,000 + Cloud Credits',
+    },
+    {
+      name: 'resources',
+      label: 'Starter Resources / APIs / Links',
+      type: 'textarea',
+      rows: 2,
+      placeholder: 'e.g. Gemini API, LangGraph, Vercel AI SDK, Open Datasets',
     },
   ];
 
