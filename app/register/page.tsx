@@ -112,6 +112,17 @@ export default function RegisterPage() {
           }
 
           setConfig(data.event);
+
+          // Pre-select track when navigated from /tracks/[slug]
+          const requestedTrack = new URLSearchParams(window.location.search).get('track');
+          if (requestedTrack && Array.isArray(data.event.tracks)) {
+            const matchedTrack = data.event.tracks.find(
+              (t: { title: string }) => t.title.toLowerCase() === requestedTrack.toLowerCase()
+            );
+            if (matchedTrack) {
+              setValue('track', matchedTrack.title, { shouldValidate: true });
+            }
+          }
         }
       } catch {
         toast.error('Failed to load event configuration');
@@ -120,7 +131,7 @@ export default function RegisterPage() {
       }
     }
     loadConfig();
-  }, []);
+  }, [setValue]);
 
   const handleGatewayGoogleSuccess = async (googleUser: GoogleVerifiedUser) => {
     const existingTicket = await login(googleUser);
