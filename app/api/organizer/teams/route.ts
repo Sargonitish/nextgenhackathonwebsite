@@ -67,8 +67,65 @@ export async function GET(request: NextRequest) {
       toOrganizerTeamView(t, organizer.permissions)
     );
 
+    // Aggregate per-track team and participant counts for the active event
+    const trackAgg = await Team.aggregate([
+      { $match: { eventId: event._id } },
+      {
+        $group: {
+          _id: '$track',
+          teamCount: { $sum: 1 },
+          participantCount: { $sum: { $size: { $ifNull: ['$members', []] } } },
+        },
+      },
+    ]);
+
+    const aggMap = new Map<string, { teamCount: number; participantCount: number }>();
+    let overallTeamsCount = 0;
+    for (const row of trackAgg) {
+      const key = String(row._id || '').trim();
+      if (!key) continue;
+      aggMap.set(key, {
+        teamCount: row.teamCount || 0,
+        participantCount: row.participantCount || 0,
+      });
+      overallTeamsCount += row.teamCount || 0;
+    }
+
+    const configuredTracks = Array.isArray(event.tracks)
+      ? [...event.tracks].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      : [];
+
+    const seenTracks = new Set<string>();
+    const trackStats: { title: string; teamCount: number; participantCount: number }[] = [];
+
+    for (const t of configuredTracks) {
+      const title = t.title?.trim();
+      if (!title || seenTracks.has(title)) continue;
+      seenTracks.add(title);
+      const counts = aggMap.get(title) || { teamCount: 0, participantCount: 0 };
+      trackStats.push({
+        title,
+        teamCount: counts.teamCount,
+        participantCount: counts.participantCount,
+      });
+    }
+
+    // Include any legacy/renamed tracks present on registered teams
+    aggMap.forEach((counts, title) => {
+      if (!seenTracks.has(title)) {
+        seenTracks.add(title);
+        trackStats.push({
+          title,
+          teamCount: counts.teamCount,
+          participantCount: counts.participantCount,
+        });
+      }
+    });
+
     return NextResponse.json({
       teams,
+      trackStats,
+      overallTeamsCount,
       pagination: {
         total,
         page,

@@ -17,6 +17,8 @@ import {
   GraduationCap,
   Building,
   ArrowRight,
+  Layers,
+  X,
 } from 'lucide-react';
 
 interface Member {
@@ -42,8 +44,17 @@ interface TeamItem {
   members: Member[];
 }
 
+interface TrackStat {
+  title: string;
+  teamCount: number;
+  participantCount: number;
+}
+
 export default function OrganizerTeamsPage() {
   const [teams, setTeams] = useState<TeamItem[]>([]);
+  const [trackStats, setTrackStats] = useState<TrackStat[]>([]);
+  const [overallTeamsCount, setOverallTeamsCount] = useState(0);
+  const [selectedTrack, setSelectedTrack] = useState<string>('all');
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<'all' | 'checkedIn' | 'pending'>('all');
@@ -58,6 +69,7 @@ export default function OrganizerTeamsPage() {
       const query = new URLSearchParams({
         search,
         status,
+        track: selectedTrack,
         page: page.toString(),
         limit: '15',
       });
@@ -67,6 +79,8 @@ export default function OrganizerTeamsPage() {
       }
       const data = await res.json();
       setTeams(data.teams || []);
+      setTrackStats(data.trackStats || []);
+      setOverallTeamsCount(data.overallTeamsCount ?? data.pagination?.total ?? 0);
       setTotalPages(data.pagination?.pages || 1);
       setTotalCount(data.pagination?.total || 0);
     } catch (e) {
@@ -74,7 +88,7 @@ export default function OrganizerTeamsPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, status, page]);
+  }, [search, status, selectedTrack, page]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -82,6 +96,11 @@ export default function OrganizerTeamsPage() {
     }, 250);
     return () => clearTimeout(timer);
   }, [fetchTeams]);
+
+  const handleTrackToggle = (trackTitle: string) => {
+    setSelectedTrack((prev) => (prev === trackTitle ? 'all' : trackTitle));
+    setPage(1);
+  };
 
   const toggleExpand = (id: string) => {
     setExpandedTeamId(expandedTeamId === id ? null : id);
@@ -108,6 +127,96 @@ export default function OrganizerTeamsPage() {
           <QrCode className="w-4 h-4" /> Open Desk Scanner
         </Link>
       </div>
+
+      {/* Clickable Tracks Overview & Filter Strip */}
+      {trackStats.length > 0 && (
+        <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-slate-300">
+              <Layers className="w-4 h-4 text-cyan-400" />
+              <span>Filter by Innovation Track</span>
+            </div>
+            {selectedTrack !== 'all' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTrack('all');
+                  setPage(1);
+                }}
+                className="text-xs font-mono text-cyan-300 hover:text-cyan-200 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Clear track filter</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedTrack('all');
+                setPage(1);
+              }}
+              className={`text-left p-3 rounded-xl border transition flex items-center justify-between gap-3 cursor-pointer ${
+                selectedTrack === 'all'
+                  ? 'bg-cyan-500/15 border-cyan-400/60 text-white shadow-sm shadow-cyan-500/10'
+                  : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="font-mono text-xs font-bold truncate">All Tracks</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  Show all registered teams
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-lg font-mono text-xs font-bold shrink-0 ${
+                  selectedTrack === 'all'
+                    ? 'bg-cyan-400/20 text-cyan-300'
+                    : 'bg-slate-900 text-slate-400'
+                }`}
+              >
+                {overallTeamsCount}
+              </span>
+            </button>
+
+            {trackStats.map((t) => {
+              const isSelected = selectedTrack === t.title;
+              return (
+                <button
+                  key={t.title}
+                  type="button"
+                  onClick={() => handleTrackToggle(t.title)}
+                  aria-pressed={isSelected}
+                  className={`text-left p-3 rounded-xl border transition flex items-center justify-between gap-3 cursor-pointer ${
+                    isSelected
+                      ? 'bg-cyan-500/15 border-cyan-400/60 text-white shadow-sm shadow-cyan-500/10'
+                      : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="font-mono text-xs font-bold truncate">{t.title}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      {t.participantCount} {t.participantCount === 1 ? 'participant' : 'participants'}
+                      {isSelected ? ' • Click to show all' : ''}
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg font-mono text-xs font-bold shrink-0 ${
+                      isSelected
+                        ? 'bg-cyan-400/20 text-cyan-300'
+                        : 'bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    {t.teamCount}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row gap-3 bg-slate-900/60 p-4 rounded-xl border border-slate-800">
