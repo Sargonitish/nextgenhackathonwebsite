@@ -3,6 +3,7 @@ import connectDB from '@/lib/db';
 import Event from '@/models/Event';
 import Team from '@/models/Team';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,8 +11,8 @@ export async function POST(request: NextRequest) {
   try {
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
 
-    // Rate limit: 5 attempts per 10 minutes
-    const rateCheck = await checkRateLimit(`find-reg:${ip}`, 5, 10 * 60 * 1000);
+    // Rate limit: 15 search attempts per IP per 10 minutes
+    const rateCheck = await checkRateLimit(`find-reg:${ip}`, 15, 10 * 60 * 1000);
     if (!rateCheck.allowed) {
       return NextResponse.json(
         { error: 'Too many search attempts. Please wait 10 minutes.' },
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { leaderEmail, phone, googleToken, googleId, verifiedEmail } = body;
+    const { leaderEmail, phone, googleToken } = body;
 
     await connectDB();
     const activeEvent = await Event.findOne({ isActive: true, isArchived: false }).lean();
@@ -30,50 +31,44 @@ export async function POST(request: NextRequest) {
 
     let team = null;
 
-    // 1. Google Token Lookup
+    // 1. Verified Google ID Token Lookup (verified cryptographically via Google JWKS)
     if (googleToken) {
-      const verifyRes = await fetch(
-        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(googleToken)}`
-      );
-      if (verifyRes.ok) {
-        const tokenData = await verifyRes.json();
-        const cleanEmail = (tokenData.email || '').toLowerCase().trim();
-        const subId = tokenData.sub;
-
-        team = await Team.findOne({
-          eventId: activeEvent._id,
-          $or: [
-            { leaderEmail: cleanEmail },
-            { leaderGoogleId: subId },
-            { 'members.email': cleanEmail },
-          ],
-        }).lean();
+      let verifiedUser;
+      try {
+        verifiedUser = await verifyGoogleIdToken(googleToken);
+      } catch (err: any) {
+        if (err instanceof GoogleTokenError) {
+          return NextResponse.json(
+            { error: err.message, code: err.code },
+            { status: err.status }
+          );
+        }
+        throw err;
       }
-    }
 
-    // 2. Persistent Google Session Ticket Sync (googleId + verifiedEmail)
-    if (!team && googleId && verifiedEmail) {
-      const cleanEmail = String(verifiedEmail).toLowerCase().trim();
       team = await Team.findOne({
         eventId: activeEvent._id,
         $or: [
-          { leaderGoogleId: String(googleId) },
-          { leaderEmail: cleanEmail },
-          { 'members.email': cleanEmail },
+          { leaderGoogleId: verifiedUser.googleId },
+          { leaderEmail: verifiedUser.email },
+          { 'members.email': verifiedUser.email },
         ],
       }).lean();
-    }
-
-    // 3. Standard Email + Phone Lookup
-    if (!team && leaderEmail && phone) {
-      const cleanEmail = leaderEmail.toLowerCase().trim();
-      const cleanPhone = phone.trim();
+    } else if (leaderEmail && phone) {
+      // 2. Standard Email + Phone Lookup
+      const cleanEmail = String(leaderEmail).toLowerCase().trim();
+      const cleanPhone = String(phone).trim();
 
       team = await Team.findOne({
         eventId: activeEvent._id,
         leaderEmail: cleanEmail,
         'members.phone': cleanPhone,
       }).lean();
+    } else {
+      return NextResponse.json(
+        { error: 'Provide a valid Google ID token or leader email and phone number.' },
+        { status: 400 }
+      );
     }
 
     if (!team) {

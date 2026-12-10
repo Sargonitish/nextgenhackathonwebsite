@@ -45,6 +45,7 @@ export default function RegisterPage() {
   const [submitState, setSubmitState] = useState<DynamicButtonState>('idle');
   const [closedReason, setClosedReason] = useState<string | null>(null);
   const [manualMode, setManualMode] = useState(false);
+  const [reauthNeeded, setReauthNeeded] = useState(false);
 
   const { user, ticket, login, logout, refreshTicket } = useStudentAuth();
 
@@ -66,6 +67,7 @@ export default function RegisterPage() {
       ],
       agreeRules: false,
       honeypot: '',
+      googleToken: '',
       leaderGoogleId: '',
       isGoogleVerified: false,
       googleAvatar: '',
@@ -86,9 +88,13 @@ export default function RegisterPage() {
       if (user.email) {
         setValue('members.0.email', user.email, { shouldValidate: true });
       }
+      setValue('googleToken', user.token || '');
       setValue('leaderGoogleId', user.googleId);
       setValue('isGoogleVerified', true);
       setValue('googleAvatar', user.avatar || '');
+      if (user.token) {
+        setReauthNeeded(false);
+      }
     }
   }, [user, setValue]);
 
@@ -164,6 +170,7 @@ export default function RegisterPage() {
     try {
       const payload = {
         ...values,
+        googleToken: user?.token || values.googleToken || '',
         leaderGoogleId: user?.googleId || undefined,
         isGoogleVerified: Boolean(user),
         googleAvatar: user?.avatar || undefined,
@@ -177,7 +184,15 @@ export default function RegisterPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error || 'Failed to complete registration');
+        if (res.status === 401) {
+          setReauthNeeded(true);
+          toast.error(
+            data.error ||
+              'Your Google sign-in session expired. Please sign in again to submit (your form data is preserved).'
+          );
+        } else {
+          toast.error(data.error || 'Failed to complete registration');
+        }
         setSubmitState('error');
         setSubmitting(false);
         return;
@@ -415,7 +430,7 @@ export default function RegisterPage() {
         </div>
 
         {/* Form Container */}
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+        <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-6">
           {/* Honeypot field */}
           <input type="text" {...register('honeypot')} className="hidden" />
 
@@ -716,6 +731,34 @@ export default function RegisterPage() {
               </span>
             )}
           </div>
+
+          {/* Re-Auth Prompt if Google Token Missing or Expired (Preserves all form data) */}
+          {(reauthNeeded || errors.googleToken) && (
+            <div className="p-5 border border-yellow bg-yellow/10 space-y-3">
+              <div className="text-xs font-bold text-yellow uppercase tracking-wider flex items-center gap-2">
+                <Lock className="w-4 h-4" />
+                <span>
+                  {reauthNeeded
+                    ? 'GOOGLE SESSION EXPIRED — RE-AUTHENTICATE TO SUBMIT'
+                    : 'GOOGLE SIGN-IN REQUIRED TO SUBMIT'}
+                </span>
+              </div>
+              <p className="text-xs text-offwhite/85 leading-relaxed">
+                {reauthNeeded
+                  ? 'Your Google sign-in token expired (~1 hour limit). Your typed team and member details are still intact below. Sign in with Google again and click Submit.'
+                  : 'Verified Google Sign-In is required for Team Leader authentication. Your typed details are preserved below.'}
+              </p>
+              <GoogleSignInButton
+                label="SIGN IN WITH GOOGLE AGAIN"
+                onSuccess={async (u) => {
+                  await login(u);
+                  setValue('googleToken', u.token || '', { shouldValidate: true });
+                  setReauthNeeded(false);
+                  toast.success('Google session refreshed! Click Confirm & Submit to finish.');
+                }}
+              />
+            </div>
+          )}
 
           {/* Submit Button */}
           <DynamicButton

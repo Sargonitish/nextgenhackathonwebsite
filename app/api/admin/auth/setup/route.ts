@@ -13,7 +13,15 @@ export async function GET(request: NextRequest) {
     await connectDB();
     const count = await Admin.countDocuments();
     if (count > 0) {
-      return NextResponse.json({ setupDone: true });
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
+
+    const requiredKey = process.env.ADMIN_SETUP_KEY;
+    if (requiredKey) {
+      const providedKey = request.headers.get('x-setup-key') || new URL(request.url).searchParams.get('key');
+      if (providedKey !== requiredKey) {
+        return NextResponse.json({ error: 'Setup key required' }, { status: 403 });
+      }
     }
 
     const activeEvent = await Event.findOne({ isActive: true });
@@ -52,13 +60,20 @@ export async function POST(request: NextRequest) {
   try {
     await connectDB();
 
-    // Permanent refusal once an admin exists
+    // Permanent 404 once an admin exists
     const adminCount = await Admin.countDocuments();
     if (adminCount > 0) {
-      return NextResponse.json({ error: 'Setup is already completed.' }, { status: 403 });
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
     const body = await request.json();
+    const requiredKey = process.env.ADMIN_SETUP_KEY;
+    if (requiredKey) {
+      const providedKey = request.headers.get('x-setup-key') || body.setupKey;
+      if (providedKey !== requiredKey) {
+        return NextResponse.json({ error: 'Invalid or missing ADMIN_SETUP_KEY' }, { status: 403 });
+      }
+    }
     const validation = adminSetupSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json(

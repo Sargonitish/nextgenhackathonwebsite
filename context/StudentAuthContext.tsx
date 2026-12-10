@@ -36,14 +36,15 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
   const [loading, setLoading] = useState(true);
 
   const checkTicketForUser = useCallback(async (u: StudentUser): Promise<StudentTicket | null> => {
+    if (!u.token) {
+      return null;
+    }
     try {
       const res = await fetch('/api/public/find-registration', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           googleToken: u.token,
-          googleId: u.googleId,
-          verifiedEmail: u.email,
         }),
       });
 

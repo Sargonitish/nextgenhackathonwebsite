@@ -84,6 +84,14 @@ const TeamSchema = new Schema<ITeam>(
 TeamSchema.index({ eventId: 1, teamNameLower: 1 }, { unique: true });
 TeamSchema.index({ eventId: 1, leaderEmail: 1 }, { unique: true });
 TeamSchema.index({ eventId: 1, teamId: 1 }, { unique: true });
+TeamSchema.index({ eventId: 1, 'members.email': 1 }, { unique: true });
+TeamSchema.index(
+  { eventId: 1, leaderGoogleId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { leaderGoogleId: { $type: 'string' } },
+  }
+);
 
 export const Team: Model<ITeam> =
   mongoose.models.Team || mongoose.model<ITeam>('Team', TeamSchema);

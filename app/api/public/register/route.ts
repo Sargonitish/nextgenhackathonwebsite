@@ -1,23 +1,46 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import connectDB from '@/lib/db';
-import Event from '@/models/Event';
+import { getActiveEvent } from '@/lib/activeEvent';
 import Team from '@/models/Team';
 import Counter from '@/models/Counter';
 import { teamRegistrationSchema } from '@/lib/validators';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
 
 export const dynamic = 'force-dynamic';
+
+function mapDuplicateKeyError(error: any, teamName: string): string {
+  const keyPattern = error?.keyPattern || {};
+  const msg = String(error?.message || '');
+
+  if (keyPattern.teamNameLower || msg.includes('teamNameLower')) {
+    return `Team name "${teamName}" is already registered. Please pick a unique name.`;
+  }
+  if (keyPattern.leaderGoogleId || msg.includes('leaderGoogleId')) {
+    return 'This Google account has already registered a team for this event.';
+  }
+  if (keyPattern['members.email'] || msg.includes('members.email')) {
+    return 'One or more team member emails are already registered in another team for this event.';
+  }
+  if (keyPattern.leaderEmail || msg.includes('leaderEmail')) {
+    return 'This leader email has already registered a team for this event.';
+  }
+  if (keyPattern.teamId || msg.includes('teamId')) {
+    return 'A concurrent registration collided on team ID. Please click submit again.';
+  }
+  return 'A team with these details is already registered for this event.';
+}
 
 export async function POST(request: NextRequest) {
   try {
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
 
-    // Rate limit: 5 registrations per IP per 10 minutes
-    const rateCheck = await checkRateLimit(`register:ip:${ip}`, 5, 10 * 60 * 1000);
-    if (!rateCheck.allowed) {
+    // IP rate limit raised to 120 / 10 min to support campus NAT Wi-Fi bursts
+    const ipRateCheck = await checkRateLimit(`register:ip:${ip}`, 120, 10 * 60 * 1000);
+    if (!ipRateCheck.allowed) {
       return NextResponse.json(
-        { error: 'Too many registration requests. Please wait a few minutes before trying again.' },
+        { error: 'Too many registration requests from this network. Please wait a few minutes.' },
         { status: 429 }
       );
     }
@@ -37,10 +60,53 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { teamName, track, members, leaderGoogleId, isGoogleVerified, googleAvatar } = validation.data;
+    const { teamName, track, members, googleToken, googleAvatar } = validation.data;
+
+    // 1. Cryptographically verify Google ID token on the server using jose + Google JWKS
+    let verifiedUser;
+    try {
+      verifiedUser = await verifyGoogleIdToken(googleToken);
+    } catch (err: any) {
+      if (err instanceof GoogleTokenError) {
+        return NextResponse.json(
+          { error: err.message, code: err.code },
+          { status: err.status }
+        );
+      }
+      return NextResponse.json(
+        { error: 'Failed to verify Google authentication.', code: 'INVALID_TOKEN' },
+        { status: 401 }
+      );
+    }
+
+    // 2. Enforce that the Team Leader email matches the verified Google account email
+    const leaderEmail = members[0].email.toLowerCase().trim();
+    if (verifiedUser.email !== leaderEmail) {
+      return NextResponse.json(
+        {
+          error: `Team Leader email (${leaderEmail}) must match your signed-in Google account (${verifiedUser.email}).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    // 3. Per-Google-account rate limit (15 attempts / 10 min) stored in MongoDB
+    const googleRateCheck = await checkRateLimit(
+      `register:google:${verifiedUser.googleId}`,
+      15,
+      10 * 60 * 1000
+    );
+    if (!googleRateCheck.allowed) {
+      return NextResponse.json(
+        { error: 'Too many registration attempts for this Google account. Please wait a few minutes.' },
+        { status: 429 }
+      );
+    }
 
     await connectDB();
-    const event = await Event.findOne({ isActive: true, isArchived: false });
+
+    // 4. Cached active event lookup (30s TTL)
+    const event = await getActiveEvent();
     if (!event) {
       return NextResponse.json(
         { error: 'No active hackathon edition currently accepting registrations.' },
@@ -48,7 +114,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Server-side Gate Checks
     if (!event.settings?.registrationOpen) {
       return NextResponse.json(
         { error: 'Registration is currently closed for this edition.' },
@@ -66,7 +131,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check team size against settings
     const minSize = event.settings?.minTeamSize ?? 2;
     const maxSize = event.settings?.maxTeamSize ?? 4;
     if (members.length < minSize || members.length > maxSize) {
@@ -76,10 +140,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check maxTeams capacity cap
-    if (event.settings?.maxTeams) {
-      const currentTeamCount = await Team.countDocuments({ eventId: event._id });
-      if (currentTeamCount >= event.settings.maxTeams) {
+    // 5. Atomic maxTeams capacity check (skip completely when maxTeams is not set)
+    const maxTeams = event.settings?.maxTeams;
+    if (typeof maxTeams === 'number' && maxTeams > 0) {
+      const capKey = `cap:${event._id.toString()}`;
+      // Ensure capacity counter exists initialized to current team count if missing
+      await Counter.updateOne(
+        { _id: capKey },
+        { $setOnInsert: { seq: await Team.countDocuments({ eventId: event._id }) } },
+        { upsert: true }
+      );
+      const capSlot = await Counter.findOneAndUpdate(
+        { _id: capKey, seq: { $lt: maxTeams } },
+        { $inc: { seq: 1 } },
+        { new: true }
+      );
+      if (!capSlot) {
         return NextResponse.json(
           { error: 'Maximum team capacity has been reached for this hackathon.' },
           { status: 403 }
@@ -87,31 +163,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const leader = members[0];
-    const leaderEmail = leader.email.toLowerCase().trim();
-    const teamNameLower = teamName.toLowerCase().trim();
-
-    // Check teamName and leaderEmail uniqueness within event
-    const [existingName, existingLeader] = await Promise.all([
-      Team.findOne({ eventId: event._id, teamNameLower }),
-      Team.findOne({ eventId: event._id, leaderEmail }),
-    ]);
-
-    if (existingName) {
-      return NextResponse.json(
-        { error: `Team name "${teamName}" is already registered. Please pick a unique name.` },
-        { status: 409 }
-      );
-    }
-
-    if (existingLeader) {
-      return NextResponse.json(
-        { error: `Leader email "${leaderEmail}" has already registered a team for this event.` },
-        { status: 409 }
-      );
-    }
-
-    // Generate atomic sequential Team ID
+    // 6. Generate atomic sequential Team ID
     const counterDoc = await Counter.findOneAndUpdate(
       { _id: `team:${event._id.toString()}` },
       { $inc: { seq: 1 } },
@@ -121,11 +173,8 @@ export async function POST(request: NextRequest) {
     const prefix = event.teamIdPrefix || 'HACKX';
     const seqPadded = String(counterDoc.seq).padStart(4, '0');
     const teamId = `${prefix}-${seqPadded}`;
-
-    // Cryptographically secure checkin token
     const checkinToken = crypto.randomBytes(16).toString('hex');
 
-    // Build member records with leader tag
     const formattedMembers = members.map((m, index) => ({
       name: m.name.trim(),
       email: m.email.toLowerCase().trim(),
@@ -138,28 +187,46 @@ export async function POST(request: NextRequest) {
       present: false,
     }));
 
-    const newTeam = await Team.create({
-      eventId: event._id,
-      teamId,
-      teamName: teamName.trim(),
-      teamNameLower,
-      track: track.trim(),
-      members: formattedMembers,
-      leaderEmail,
-      leaderGoogleId: leaderGoogleId || undefined,
-      isGoogleVerified: Boolean(isGoogleVerified),
-      googleAvatar: googleAvatar || undefined,
-      checkinToken,
-      checkedIn: false,
-      checkedInAt: null,
-      checkedInBy: null,
-    });
+    // 7. Insert directly; rely on unique MongoDB indexes and catch 11000 -> 409
+    try {
+      const newTeam = await Team.create({
+        eventId: event._id,
+        teamId,
+        teamName: teamName.trim(),
+        teamNameLower: teamName.toLowerCase().trim(),
+        track: track.trim(),
+        members: formattedMembers,
+        leaderEmail,
+        leaderGoogleId: verifiedUser.googleId,
+        isGoogleVerified: true,
+        googleAvatar: verifiedUser.avatar || googleAvatar || undefined,
+        checkinToken,
+        checkedIn: false,
+        checkedInAt: null,
+        checkedInBy: null,
+      });
 
-    return NextResponse.json({
-      success: true,
-      teamId: newTeam.teamId,
-      token: checkinToken,
-    });
+      return NextResponse.json({
+        success: true,
+        teamId: newTeam.teamId,
+        token: checkinToken,
+      });
+    } catch (insertError: any) {
+      if (insertError?.code === 11000) {
+        // Release capacity slot if maxTeams was enforced
+        if (typeof maxTeams === 'number' && maxTeams > 0) {
+          await Counter.updateOne(
+            { _id: `cap:${event._id.toString()}` },
+            { $inc: { seq: -1 } }
+          ).catch(() => {});
+        }
+        return NextResponse.json(
+          { error: mapDuplicateKeyError(insertError, teamName) },
+          { status: 409 }
+        );
+      }
+      throw insertError;
+    }
   } catch (error) {
     console.error('Registration API error:', error);
     return NextResponse.json(
