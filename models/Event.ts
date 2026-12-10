@@ -106,6 +106,15 @@ export interface IEvent extends Document {
     mapEmbedUrl?: string;
     contactEmail: string;
     contactPhone: string;
+    madeBy?: string;
+    builtBy?: {
+      name: string;
+      role: string;
+      portfolioUrl?: string;
+      githubUrl?: string;
+      linkedinUrl?: string;
+      show: boolean;
+    };
     socials: {
       instagram?: string;
       linkedin?: string;
@@ -256,6 +265,18 @@ const EventSchema = new Schema<IEvent>(
       mapEmbedUrl: { type: String, default: '' },
       contactEmail: { type: String, default: 'hackathon@college.edu' },
       contactPhone: { type: String, default: '+91 9876543210' },
+      madeBy: { type: String, default: 'Made by students for builders worldwide' },
+      builtBy: {
+        name: { type: String, default: 'NITISH S' },
+        role: { type: String, default: 'Designed & built by' },
+        portfolioUrl: { type: String, default: 'http://nitishportfolio.xo.je/' },
+        githubUrl: { type: String, default: 'https://github.com/Sargonitish' },
+        linkedinUrl: {
+          type: String,
+          default: 'https://www.linkedin.com/in/nitish-ping-perfect',
+        },
+        show: { type: Boolean, default: true },
+      },
       socials: {
         instagram: { type: String, default: '' },
         linkedin: { type: String, default: '' },

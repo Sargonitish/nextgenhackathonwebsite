@@ -75,6 +75,11 @@ export interface EventDataForSeo {
     venueAddress?: string;
     contactEmail?: string;
     contactPhone?: string;
+    builtBy?: {
+      name?: string;
+      portfolioUrl?: string;
+      show?: boolean;
+    };
     socials?: {
       instagram?: string;
       linkedin?: string;
@@ -160,6 +165,21 @@ export function generateEventJsonLd(event: EventDataForSeo | null) {
         name: eventName,
         description: DEFAULT_SEO.description,
         inLanguage: 'en-IN',
+        ...(event?.content?.builtBy?.show !== false
+          ? {
+              creator: {
+                '@type': 'Person',
+                name: event?.content?.builtBy?.name?.trim() || 'NITISH S',
+                ...(event?.content?.builtBy?.portfolioUrl !== ''
+                  ? {
+                      url:
+                        event?.content?.builtBy?.portfolioUrl?.trim() ||
+                        'http://nitishportfolio.xo.je/',
+                    }
+                  : {}),
+              },
+            }
+          : {}),
         publisher: {
           '@id': `${siteUrl}/#organization`,
         },

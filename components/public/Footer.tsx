@@ -2,10 +2,20 @@
 
 import { useRef } from 'react';
 
+interface BuiltByProps {
+  name?: string;
+  role?: string;
+  portfolioUrl?: string;
+  githubUrl?: string;
+  linkedinUrl?: string;
+  show?: boolean;
+}
+
 interface FooterProps {
   eventName?: string;
   contactEmail?: string;
   madeBy?: string;
+  builtBy?: BuiltByProps;
   socials?: {
     instagram?: string;
     discord?: string;
@@ -20,6 +30,7 @@ export default function Footer({
   eventName = 'HACKX',
   contactEmail = 'contact@hackx.dev',
   madeBy = 'Made by students for builders worldwide',
+  builtBy,
   socials = {},
 }: FooterProps) {
   // Easter egg: 5 clicks on HACKX inverts page palette for 3 seconds
@@ -47,15 +58,69 @@ export default function Footer({
     return `https://${trimmed}`;
   };
 
+  const creditShow = builtBy?.show ?? true;
+  const creditRole = builtBy?.role?.trim() || 'Designed & built by';
+  const creditName = builtBy?.name?.trim() || 'NITISH S';
+  const portfolioHref = builtBy?.portfolioUrl !== undefined
+    ? builtBy.portfolioUrl.trim()
+    : 'http://nitishportfolio.xo.je/';
+  const githubHref = builtBy?.githubUrl !== undefined
+    ? builtBy.githubUrl.trim()
+    : 'https://github.com/Sargonitish';
+  const linkedinHref = builtBy?.linkedinUrl !== undefined
+    ? builtBy.linkedinUrl.trim()
+    : 'https://www.linkedin.com/in/nitish-ping-perfect';
+
   return (
     <footer className="border-t border-line bg-navy pt-16 overflow-hidden relative z-10 font-mono">
       <div className="max-w-[1280px] mx-auto px-4 sm:px-8">
         {/* Top Info Strip: MadeBy, Email, Socials */}
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-8 pb-16 text-xs text-offwhite/80">
-          {/* Made by students */}
+          {/* Made by students & Developer Credit */}
           <div className="space-y-1">
             <p className="text-offwhite/75">{madeBy}</p>
             <p className="text-offwhite/65 text-[11px]">All rights reserved © 2026</p>
+            {creditShow && creditName && (
+              <p className="text-offwhite/65 text-[11px] flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <span>
+                  {creditRole}{' '}
+                  {portfolioHref ? (
+                    <a
+                      href={normalizeUrl(portfolioHref)}
+                      target="_blank"
+                      rel="noopener"
+                      className="text-offwhite/85 hover:text-yellow underline underline-offset-4 transition-colors"
+                    >
+                      {creditName}
+                    </a>
+                  ) : (
+                    <span className="text-offwhite/85">{creditName}</span>
+                  )}
+                </span>
+                {githubHref && (
+                  <a
+                    href={normalizeUrl(githubHref)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-yellow transition-colors inline-flex items-center gap-1"
+                  >
+                    <span>GitHub</span>
+                    <span aria-hidden="true">→</span>
+                  </a>
+                )}
+                {linkedinHref && (
+                  <a
+                    href={normalizeUrl(linkedinHref)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-yellow transition-colors inline-flex items-center gap-1"
+                  >
+                    <span>LinkedIn</span>
+                    <span aria-hidden="true">→</span>
+                  </a>
+                )}
+              </p>
+            )}
           </div>
 
           {/* Contact Email & Socials as Plain Text Links with → */}

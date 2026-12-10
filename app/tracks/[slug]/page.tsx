@@ -343,6 +343,7 @@ export default async function TrackDetailPage({
           contactEmail={plainEvent?.content?.contactEmail}
           socials={plainEvent?.content?.socials}
           madeBy={plainEvent?.content?.madeBy || 'Made by students for builders worldwide'}
+          builtBy={plainEvent?.content?.builtBy}
         />
       )}
     </div>

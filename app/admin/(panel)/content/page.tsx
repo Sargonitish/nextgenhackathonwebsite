@@ -2,8 +2,30 @@
 
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { FileText, Save, RefreshCw, Plus, X } from 'lucide-react';
+import { FileText, Save, RefreshCw, Plus, X, Code2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { z } from 'zod';
+
+const footerCreditSchema = z.object({
+  madeBy: z.string().max(120),
+  builtBy: z.object({
+    name: z.string().max(80),
+    role: z.string().max(80),
+    portfolioUrl: z
+      .string()
+      .trim()
+      .refine((v) => !v || /^https?:\/\/.+/i.test(v), 'Portfolio URL must start with http:// or https://'),
+    githubUrl: z
+      .string()
+      .trim()
+      .refine((v) => !v || /^https:\/\/.+/i.test(v), 'GitHub URL must start with https://'),
+    linkedinUrl: z
+      .string()
+      .trim()
+      .refine((v) => !v || /^https:\/\/.+/i.test(v), 'LinkedIn URL must start with https://'),
+    show: z.boolean(),
+  }),
+});
 
 export default function ContentPage() {
   const searchParams = useSearchParams();
@@ -37,6 +59,16 @@ export default function ContentPage() {
     whatsapp: '',
   });
 
+  const [madeBy, setMadeBy] = useState('Made by students for builders worldwide');
+  const [builtBy, setBuiltBy] = useState({
+    name: 'NITISH S',
+    role: 'Designed & built by',
+    portfolioUrl: 'http://nitishportfolio.xo.je/',
+    githubUrl: 'https://github.com/Sargonitish',
+    linkedinUrl: 'https://www.linkedin.com/in/nitish-ping-perfect',
+    show: true,
+  });
+
   useEffect(() => {
     async function loadEvent() {
       try {
@@ -65,6 +97,16 @@ export default function ContentPage() {
               twitter: c.socials?.twitter || '',
               website: c.socials?.website || '',
               whatsapp: c.socials?.whatsapp || '',
+            });
+            setMadeBy(c.madeBy || 'Made by students for builders worldwide');
+            setBuiltBy({
+              name: c.builtBy?.name ?? 'NITISH S',
+              role: c.builtBy?.role ?? 'Designed & built by',
+              portfolioUrl: c.builtBy?.portfolioUrl ?? 'http://nitishportfolio.xo.je/',
+              githubUrl: c.builtBy?.githubUrl ?? 'https://github.com/Sargonitish',
+              linkedinUrl:
+                c.builtBy?.linkedinUrl ?? 'https://www.linkedin.com/in/nitish-ping-perfect',
+              show: c.builtBy?.show ?? true,
             });
           }
         }
@@ -99,6 +141,12 @@ export default function ContentPage() {
       return;
     }
 
+    const creditCheck = footerCreditSchema.safeParse({ madeBy, builtBy });
+    if (!creditCheck.success) {
+      toast.error(creditCheck.error.errors[0]?.message || 'Invalid footer credit URL');
+      return;
+    }
+
     setSaving(true);
     try {
       const res = await fetch(`/api/admin/events/${idToUpdate}`, {
@@ -118,6 +166,8 @@ export default function ContentPage() {
             mapEmbedUrl,
             contactEmail,
             contactPhone,
+            madeBy,
+            builtBy,
             socials,
           },
         }),
@@ -375,6 +425,90 @@ export default function ContentPage() {
               type="url"
               value={socials.twitter}
               onChange={(e) => setSocials({ ...socials, twitter: e.target.value })}
+              className="w-full px-3 py-1.5 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Footer Credit */}
+      <div className="p-5 rounded-xl border border-white/10 bg-[#12121c] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-bold text-white flex items-center gap-2">
+            <Code2 className="w-4 h-4 text-primary" />
+            Footer Credit
+          </h2>
+          <label className="inline-flex items-center gap-2 text-xs text-neutral-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={builtBy.show}
+              onChange={(e) => setBuiltBy({ ...builtBy, show: e.target.checked })}
+            />
+            <span>Show developer credit in footer</span>
+          </label>
+        </div>
+
+        <div>
+          <label className="block text-neutral-400 mb-1">Footer Tagline (madeBy)</label>
+          <input
+            type="text"
+            value={madeBy}
+            onChange={(e) => setMadeBy(e.target.value)}
+            className="w-full px-3.5 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-neutral-400 mb-1">Credit Role Label</label>
+            <input
+              type="text"
+              value={builtBy.role}
+              onChange={(e) => setBuiltBy({ ...builtBy, role: e.target.value })}
+              placeholder="Designed & built by"
+              className="w-full px-3.5 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
+            />
+          </div>
+          <div>
+            <label className="block text-neutral-400 mb-1">Developer Name</label>
+            <input
+              type="text"
+              value={builtBy.name}
+              onChange={(e) => setBuiltBy({ ...builtBy, name: e.target.value })}
+              placeholder="NITISH S"
+              className="w-full px-3.5 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-neutral-400 mb-1">Portfolio URL</label>
+            <input
+              type="url"
+              value={builtBy.portfolioUrl}
+              onChange={(e) => setBuiltBy({ ...builtBy, portfolioUrl: e.target.value })}
+              placeholder="http://nitishportfolio.xo.je/"
+              className="w-full px-3 py-1.5 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
+            />
+          </div>
+          <div>
+            <label className="block text-neutral-400 mb-1">GitHub URL (https)</label>
+            <input
+              type="url"
+              value={builtBy.githubUrl}
+              onChange={(e) => setBuiltBy({ ...builtBy, githubUrl: e.target.value })}
+              placeholder="https://github.com/Sargonitish"
+              className="w-full px-3 py-1.5 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
+            />
+          </div>
+          <div>
+            <label className="block text-neutral-400 mb-1">LinkedIn URL (https)</label>
+            <input
+              type="url"
+              value={builtBy.linkedinUrl}
+              onChange={(e) => setBuiltBy({ ...builtBy, linkedinUrl: e.target.value })}
+              placeholder="https://www.linkedin.com/in/nitish-ping-perfect"
               className="w-full px-3 py-1.5 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
             />
           </div>

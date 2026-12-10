@@ -169,6 +169,7 @@ export default async function HomePage() {
           contactEmail={plainEvent.content?.contactEmail}
           socials={plainEvent.content?.socials}
           madeBy={plainEvent.content?.madeBy || 'Made by students for builders worldwide'}
+          builtBy={plainEvent.content?.builtBy}
         />
       )}
     </div>
