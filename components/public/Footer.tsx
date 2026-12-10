@@ -1,7 +1,6 @@
 'use client';
 
 import { useRef } from 'react';
-import Link from 'next/link';
 
 interface FooterProps {
   eventName?: string;
@@ -130,14 +129,6 @@ export default function Footer({
                 <span>→</span>
               </a>
             )}
-
-            <Link
-              href="/admin/login"
-              className="hover:text-yellow transition-colors inline-flex items-center gap-1 text-offwhite/65"
-            >
-              <span>Admin</span>
-              <span>→</span>
-            </Link>
           </div>
         </div>
 
