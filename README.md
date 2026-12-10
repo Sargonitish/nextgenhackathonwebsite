@@ -167,7 +167,7 @@ The public face of the hackathon. A dynamic, server-rendered landing page with 1
 - **Components & Highlights**:
   - **Hero Section (`Hero.tsx`)**: Technical CAD callout with `ScrambleText` on mount/hover, split text typography with `.text-outline` year styling, dimension calipers, and live server telemetry feed.
   - **About Section (`About.tsx`)**: Word-by-word scrubbed `SplitText` headline paired with a `2×2` CAD Spec Bento Grid (`DURATION: 24H`, `DOMAINS: 6`, `PRIZE POOL: ₹1,00,000+`, `CAPACITY: 50 TEAMS`).
-  - **Tracks Section (`Tracks.tsx`)**: Hackathon track blueprints with hover text scrambling, icon badges, and problem statements.
+  - **Tracks Section (`Tracks.tsx`)**: Interactive hackathon track rows with hover text scrambling that navigate to dedicated specification pages (`/tracks/[slug]`).
   - **Schedule Timeline (`Schedule.tsx`)**: Continuous scrubbed vertical yellow drafting spine illuminating milestone nodes as the user scrolls.
   - **Prizes Section (`Prizes.tsx`)**: Staggered podium cards with cash breakdowns, trophy CAD icons, and sponsor tracks.
   - **Coordinators (`Coordinators.tsx`) & Operations Leads (`Organizers.tsx`)**: Faculty directors and student leads featuring category filters (`All`, `Faculty`, `Student`) and monochrome-to-color portrait hover transitions.
@@ -175,6 +175,19 @@ The public face of the hackathon. A dynamic, server-rendered landing page with 1
   - **FAQ Section (`Faq.tsx`)**: Interactive accordion synchronized with `ScrollTrigger.refresh()`.
   - **Announcement Marquee (`AnnouncementTicker.tsx`)**: Live broadcast ribbon with visible WCAG 2.2.2 Pause/Play control.
   - **Blueprint Canvas Background (`BlueprintBackground.tsx`)**: Lightweight 48px drafting grid with crosshairs and cursor tracking.
+
+---
+
+### 1b. Dedicated Track Specification Pages (`/tracks/[slug]`)
+
+Full-width, server-rendered Blueprint specification pages for every innovation track.
+
+- **Route**: [`/tracks/[slug]`](file:///d:/TEC/college/hackathon/app/tracks/%5Bslug%5D/page.tsx)
+- **Access Level**: Public (Dynamic SEO `generateMetadata` per track)
+- **Key Features**:
+  - Displays **Track Overview & Scope**, numbered **Problem Statements & Focus Areas**, **Expected Deliverables**, **Judging & Evaluation Criteria**, **Track Prize / Bounty**, and **Recommended Stack & Resources**.
+  - **Direct Registration Prefill**: Clicking **Register for This Track** navigates to `/register?track=...` and automatically pre-selects that track.
+  - **Live Admin Control**: Every field is editable in real time from **Admin Panel → Tracks** (`/admin/tracks`).
 
 ---
 
@@ -191,7 +204,9 @@ A battle-tested team registration portal enforcing dynamic constraints set by th
   - **Academic Validation**: Captures College Name, Department, Year of Study, Contact Info, and **Register Number** for every team member.
   - **Track Selection & Terms**: Dropdown populated from the active edition's published tracks.
   - **Atomic Transaction & Counter**: Generates sequential, clash-proof Team IDs (`HACKX-0001`, `HACKX-0002`, etc.) via an atomic MongoDB counter document.
-  - **Client-Side Safeguards**: Integrated with `react-hook-form` and `zod` for real-time validation, preventing empty submissions or malformed emails/phone numbers.
+  - **Google Identity Enforcement (`lib/googleAuth.ts`)**: Cryptographically verifies Google ID tokens server-side using `jose` + cached Google JWKS (`https://www.googleapis.com/oauth2/v3/certs`), enforcing `iss`, `aud`, `exp`, `email_verified`, and matching `leaderEmail`. If a 1-hour token expires before submit, `/register` prompts re-authentication without clearing typed form data.
+  - **Concurrency, Uniqueness & Rate Limiting**: MongoDB TTL-backed rate limiter (`models/RateLimit.ts`) handles 100+ campus NAT users (`120/10min` per IP + `15/10min` per Google account), 30s cached active event lookup, atomic `maxTeams` slot counter, unique indexes on `members.email` and `leaderGoogleId`, and clean `409 Conflict` duplicate-key error mapping.
+  - **Auto Confirmation Email**: When enabled in **Settings → Email**, sends an inline PNG QR ticket email (`cid:ticket-qr`) via Gmail SMTP with an 8-second timeout bound so registration never fails if SMTP is slow.
   - **Instant Handoff**: On successful creation, immediately redirects to the interactive Thermal Receipt pass at `/register/success/[teamId]`.
 
 ---
@@ -279,7 +294,7 @@ A dedicated operations portal for student volunteers, desk managers, and coordin
   - `/organizer/signup`: Self-registration page for volunteers. Automatically assigns `status: "pending"`.
   - `/organizer/login`: 8-hour HTTP-only session login.
   - `/organizer`: Staff dashboard showing active duties, assigned event, and quick links.
-  - `/organizer/teams`: Paginated team roster with search and filter controls.
+  - `/organizer/teams`: Paginated team roster with search, status filters, and **clickable Innovation Track filter cards** directly under **Open Desk Scanner** showing live team & participant counts per track (click to filter, click again to show all).
   - `/organizer/profile`: Personal profile and assigned duties.
 - **Access Level**: Protected (Organizer Session)
 - **Granular Role-Based Masking (`lib/permissions.ts`)**:
@@ -296,24 +311,26 @@ The central mission control suite providing full authority over the entire hacka
 - **Route Suite**: [`/admin/*`](file:///d:/TEC/college/hackathon/app/admin/)
 - **Access Level**: Root Admin Only (Master Password + RFC 6238 TOTP 2FA)
 - **Sub-Panels & Capabilities**:
-  1. **Initial Setup (`/admin/setup`)**: Permanent one-time enrollment screen that displays an Authenticator QR code. Once enrolled in MongoDB, this route permanently locks and redirects to login.
+  1. **Initial Setup (`/admin/setup`)**: Permanent one-time enrollment screen that displays an Authenticator QR code. Supports an optional `ADMIN_SETUP_KEY` env guard and returns `404` once enrolled.
   2. **Admin Login (`/admin/login`)**: Authenticates via master username, password (`bcryptjs`), and 6-digit TOTP code (`otplib`) for an 8-hour session.
   3. **Dashboard (`/admin`)**: Real-time telemetry: total teams, checked-in students, gate velocity, and track distributions.
   4. **Editions Manager (`/admin/editions`)**: One-click edition cloning (`HackX 2026` &rarr; `HackX 2027`) and edition activation enforcing the single-active invariant.
   5. **Branding & Layout (`/admin/branding`)**: Toggle any of the 13 public landing page sections on or off with instant live updates.
   6. **Content Manager (`/admin/content`)**: Edit hero copy, event tagline, manifesto, venue address, and rules.
-  7. **Tracks Editor (`/admin/tracks`)**: Drag-and-drop `@dnd-kit` editor for track icons, problem statements, and tags.
+  7. **Tracks Editor (`/admin/tracks`)**: Drag-and-drop `@dnd-kit` editor for track icons, short summaries, detailed overviews, problem statements, deliverables, judging criteria, prize bounties, and starter resources.
   8. **Prizes & Perks (`/admin/prizes`)**: Configure 1st, 2nd, 3rd podium cash prizes, track prizes, and student perks.
   9. **Schedule Timeline (`/admin/schedule`)**: Day-by-day milestone editor with time badges, locations, and descriptions.
   10. **Coordinators (`/admin/coordinators`)**: Faculty and student lead directory with Cloudinary photo uploads and category tags.
   11. **Organizers & Volunteers (`/admin/organizers`)**: Review pending volunteer requests, assign duties (`Desk Lead`, `Food`, `Judging`), toggle permissions (`checkin`, `viewTeams`, `viewContacts`), or revoke access.
-  12. **Team Registrations (`/admin/registrations`)**: Master directory with search, track filters, attendance badges, full CSV export, and a **1,100ms Hold-to-Confirm Button** for safe team deletion.
-  13. **Sponsors Grid (`/admin/sponsors`)**: Tiered sponsor editor (`Title`, `Platinum`, `Gold`, `Community`) with direct Cloudinary logo uploading.
-  14. **Gallery Photos (`/admin/gallery`)**: Event photo contact sheet manager.
-  15. **FAQ Accordion (`/admin/faqs`)**: Question and answer editor.
-  16. **Live Announcements (`/admin/announcements`)**: Broadcast urgent alerts to `/` and `/live` tickers.
-  17. **Timer Controller (`/admin/timer`)**: Set hackathon start time, hacking end time, and countdown state.
-  18. **Security & Audit Logs (`/admin/security`)**: View recent login attempts, IP addresses, user agents, and 2FA verification logs.
+  12. **Team Registrations (`/admin/registrations`)**: Master directory with search, track/email-status filters, attendance & email delivery badges, single-team Send/Resend, bulk **Send to Selected** / **Send to All Pending** with live batch progress bar, full CSV export, and a **1,100ms Hold-to-Confirm Button** for safe team deletion.
+  13. **Email Studio & Logs (`/admin/emails`)**: Manage 5 customizable templates (`confirmation`, `reminder`, `waitlist`, `update`, `custom`) with safe Markdown, placeholder chips, Desktop/Mobile + Light/Dark live iframe preview, 5-version history restore, test-send, and 180-day `EmailLog` audit table with CSV export.
+  14. **Sponsors Grid (`/admin/sponsors`)**: Tiered sponsor editor (`Title`, `Platinum`, `Gold`, `Community`) with direct Cloudinary logo uploading.
+  15. **Gallery Photos (`/admin/gallery`)**: Event photo contact sheet manager.
+  16. **FAQ Accordion (`/admin/faqs`)**: Question and answer editor.
+  17. **Live Announcements (`/admin/announcements`)**: Broadcast urgent alerts to `/` and `/live` tickers.
+  18. **Timer Controller (`/admin/timer`)**: Set hackathon start time, hacking end time, and countdown state.
+  19. **Event & Email Settings (`/admin/settings`)**: Registration gates, team size/capacity caps, organizer signup passcode, plus Gmail SMTP master switch, Auto/Manual mode, Leader/All-members mode, sender name, reply-to, and daily quota (`450/day`).
+  20. **Security & Audit Logs (`/admin/security`)**: View recent login attempts, IP addresses, user agents, and 2FA verification logs.
 
 ---
 
@@ -373,6 +390,7 @@ The central mission control suite providing full authority over the entire hacka
 │   ├── page.tsx                  # Public landing page (13 configurable sections)
 │   ├── globals.css               # Blueprint variables, reduced-motion rules & scroll styles
 │   ├── live/                     # Stage projector 3D flip clock & broadcast display
+│   ├── tracks/[slug]/            # Dedicated SSR track specification pages
 │   ├── register/                 # Team registration form
 │   │   └── success/[teamId]/     # Thermal Receipt Printer QR entry pass
 │   ├── checkin/                  # Volunteer camera QR scanner & manual desk lookup
@@ -393,19 +411,23 @@ The central mission control suite providing full authority over the entire hacka
 ├── helpers/
 │   └── classname-helper.ts       # clsx + tailwind-merge (cn helper)
 ├── lib/
-│   ├── activeEvent.ts            # Active edition cache & resolver
+│   ├── activeEvent.ts            # 30s cached active edition resolver
 │   ├── auth.ts                   # Jose JWT signing, verification & production guards
 │   ├── cloudinary.ts             # Cloudinary asset upload helper
 │   ├── compressImage.ts          # Client-side image compression
 │   ├── csv.ts                    # Admin team CSV export generator
 │   ├── db.ts                     # Cached global Mongoose connection for serverless
+│   ├── emailRender.ts            # Safe Markdown & HTML-escaped email renderer
+│   ├── googleAuth.ts             # Jose + Google JWKS ID token verification
 │   ├── gsap.ts                   # SSR-safe GSAP plugin registry & reduced-motion helper
-│   ├── mailer.ts                 # SMTP notification service
+│   ├── mailer.ts                 # Singleton Gmail SMTP service, QR CID & throttled alerts
 │   ├── permissions.ts            # Organizer RBAC checks & phone/email masking
-│   ├── rateLimit.ts              # In-memory sliding-window rate limiter
+│   ├── rateLimit.ts              # MongoDB TTL-backed distributed rate limiter
+│   ├── siteUrl.ts                # Strict NEXT_PUBLIC_SITE_URL resolver
 │   ├── timer.ts                  # Server-offset drift-free countdown math
-│   └── totp.ts                   # RFC 6238 authenticator setup & verification
-├── models/                       # Mongoose Schemas (Admin, Event, Team, Organizer, etc.)
+│   ├── totp.ts                   # RFC 6238 authenticator setup & verification
+│   └── tracks.ts                 # Shared track slugs, defaults & line parsers
+├── models/                       # Admin, Event, Team, Organizer, EmailTemplate, EmailLog, RateLimit
 ├── public/
 │   ├── docs/images/              # Documentation screenshots & architecture mockups
 │   ├── textures/                 # plastic-noise.svg & receipt-paper.svg shaders
