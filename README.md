@@ -515,6 +515,22 @@ Follow this one-time runbook to claim root administrative access:
 
 ---
 
+## 📧 Free Gmail SMTP Setup (Participant Confirmations & Bulk Dispatch)
+
+1. Create a dedicated Gmail account (e.g. `hackx2026.team@gmail.com`).
+2. Open **Google Account → Security** and turn on **2-Step Verification**.
+3. Open **Google Account → Security → App passwords** and create one named `"HACKX website"`.
+4. In **Vercel → Project → Settings → Environment Variables**, add:
+   - `SMTP_HOST=smtp.gmail.com`
+   - `SMTP_PORT=465`
+   - `SMTP_USER=<your-gmail-address>`
+   - `SMTP_PASS=<16-char-app-password-no-spaces>`
+   - `ADMIN_NOTIFY_EMAIL=<your-admin-email>`
+   - `NEXT_PUBLIC_SITE_URL=https://<your-domain>`
+5. Redeploy, open **Admin → Emails**, and click **Send Test Email to Me** to verify delivery.
+
+---
+
 ## 📄 License & Author
 
 Distributed under the **MIT License**. See `LICENSE` for details.

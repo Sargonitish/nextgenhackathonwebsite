@@ -34,6 +34,10 @@ export interface ITeam extends Document {
   checkedIn: boolean;
   checkedInAt: Date | null;
   checkedInBy: ICheckedInBy | null;
+  emailStatus: 'not_sent' | 'queued' | 'sent' | 'failed';
+  emailSentAt: Date | null;
+  emailLastError: string | null;
+  emailSendCount: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -75,6 +79,14 @@ const TeamSchema = new Schema<ITeam>(
     checkedIn: { type: Boolean, default: false },
     checkedInAt: { type: Date, default: null },
     checkedInBy: { type: CheckedInBySchema, default: null },
+    emailStatus: {
+      type: String,
+      enum: ['not_sent', 'queued', 'sent', 'failed'],
+      default: 'not_sent',
+    },
+    emailSentAt: { type: Date, default: null },
+    emailLastError: { type: String, default: null },
+    emailSendCount: { type: Number, default: 0 },
   },
   {
     timestamps: true,
@@ -92,6 +104,7 @@ TeamSchema.index(
     partialFilterExpression: { leaderGoogleId: { $type: 'string' } },
   }
 );
+TeamSchema.index({ eventId: 1, emailStatus: 1 });
 
 export const Team: Model<ITeam> =
   mongoose.models.Team || mongoose.model<ITeam>('Team', TeamSchema);

@@ -4,6 +4,7 @@ import connectDB from '@/lib/db';
 import Event from '@/models/Event';
 import Team from '@/models/Team';
 import { requireRole } from '@/lib/auth';
+import { invalidateActiveEventCache } from '@/lib/activeEvent';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,6 +62,16 @@ export async function PATCH(
       event.content = { ...event.content, ...data };
     } else if (section === 'settings') {
       event.settings = { ...event.settings, ...data };
+    } else if (section === 'emailSettings') {
+      event.emailSettings = {
+        enabled: Boolean(data.enabled),
+        confirmationMode: data.confirmationMode === 'auto' ? 'auto' : 'manual',
+        recipients: data.recipients === 'all_members' ? 'all_members' : 'leader',
+        senderName: String(data.senderName || 'HACKX 2026 Team').trim().slice(0, 80),
+        replyTo: data.replyTo ? String(data.replyTo).trim() : null,
+        dailyLimit: Math.min(500, Math.max(1, Number(data.dailyLimit) || 450)),
+        eventDateText: String(data.eventDateText || '').trim().slice(0, 100),
+      };
     } else if (
       [
         'coordinators',
@@ -84,6 +95,7 @@ export async function PATCH(
     }
 
     await event.save();
+    invalidateActiveEventCache();
 
     // Invalidate Next.js cache so the public site updates immediately on refresh
     try {

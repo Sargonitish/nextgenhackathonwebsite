@@ -6,7 +6,7 @@ import Organizer from '@/models/Organizer';
 import { hashPassword } from '@/lib/auth';
 import { organizerSignupSchema } from '@/lib/validators';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { sendAdminNotification } from '@/lib/mailer';
+import { sendOrganizerSignupAlert } from '@/lib/mailer';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,8 +14,8 @@ export async function POST(request: NextRequest) {
   try {
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
 
-    // Rate limit: 50 requests per IP per minute
-    const rateCheck = await checkRateLimit(`org-signup:${ip}`, 50, 60 * 1000);
+    // Rate limit: 5 requests per IP per hour
+    const rateCheck = await checkRateLimit(`org-signup:${ip}`, 5, 60 * 60 * 1000);
     if (!rateCheck.allowed) {
       return NextResponse.json(
         { error: 'Too many application attempts. Please wait an hour.' },
@@ -119,19 +119,19 @@ export async function POST(request: NextRequest) {
       checkinsDone: 0,
     });
 
-    // Notify admin by email
-    const subject = `[HackX Alert] New Organizer Request: ${newOrganizer.name}`;
-    const emailBody = `
-      <h3>New Organizer Access Request</h3>
-      <p><strong>Name:</strong> ${newOrganizer.name}</p>
-      <p><strong>Email:</strong> ${newOrganizer.email}</p>
-      <p><strong>Phone:</strong> ${newOrganizer.phone}</p>
-      <p><strong>Duty Preference:</strong> ${newOrganizer.duty}</p>
-      <p><strong>College/Dept:</strong> ${newOrganizer.college} - ${newOrganizer.department}</p>
-      <p><strong>Assigned Note:</strong> ${newOrganizer.note || 'None'}</p>
-      <p><a href="${process.env.NEXT_PUBLIC_SITE_URL}/admin/organizers">Review in Admin Panel</a></p>
-    `;
-    await sendAdminNotification(subject, emailBody);
+    // Notify admin via escaped, throttled digest email (max 1 per 5 min)
+    await sendOrganizerSignupAlert(
+      {
+        name: newOrganizer.name,
+        email: newOrganizer.email,
+        phone: newOrganizer.phone,
+        duty: newOrganizer.duty,
+        college: newOrganizer.college,
+        department: newOrganizer.department,
+        note: newOrganizer.note || '',
+      },
+      activeEvent?._id?.toString() || null
+    );
 
     return NextResponse.json({
       success: true,

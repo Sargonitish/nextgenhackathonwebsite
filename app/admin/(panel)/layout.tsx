@@ -28,6 +28,7 @@ import {
   X,
   ChevronRight,
   Flame,
+  Mail,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -121,6 +122,7 @@ function AdminPanelContent({
     { label: 'FAQs', href: '/admin/faqs', icon: HelpCircle },
     { label: 'Announcements', href: '/admin/announcements', icon: Megaphone },
     { label: 'Registrations', href: '/admin/registrations', icon: UserCheck },
+    { label: 'Emails', href: '/admin/emails', icon: Mail },
     {
       label: 'Organizers',
       href: '/admin/organizers',

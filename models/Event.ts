@@ -131,6 +131,20 @@ export interface IEvent extends Document {
     organizerSignupOpen: boolean;
     organizerSignupCode: string | null;
   };
+  emailSettings?: {
+    enabled: boolean;
+    confirmationMode: 'auto' | 'manual';
+    recipients: 'leader' | 'all_members';
+    senderName: string;
+    replyTo: string | null;
+    dailyLimit: number;
+    eventDateText?: string;
+  };
+  bulkEmailJob?: {
+    running: boolean;
+    startedBy: string | null;
+    startedAt: Date | null;
+  };
   coordinators: ICoordinator[];
   tracks: ITrack[];
   schedule: IScheduleItem[];
@@ -270,6 +284,28 @@ const EventSchema = new Schema<IEvent>(
       maxTeamSize: { type: Number, default: 4 },
       organizerSignupOpen: { type: Boolean, default: true },
       organizerSignupCode: { type: String, default: null },
+    },
+    emailSettings: {
+      enabled: { type: Boolean, default: false },
+      confirmationMode: {
+        type: String,
+        enum: ['auto', 'manual'],
+        default: 'manual',
+      },
+      recipients: {
+        type: String,
+        enum: ['leader', 'all_members'],
+        default: 'leader',
+      },
+      senderName: { type: String, default: 'HACKX 2026 Team' },
+      replyTo: { type: String, default: null },
+      dailyLimit: { type: Number, default: 450 },
+      eventDateText: { type: String, default: '' },
+    },
+    bulkEmailJob: {
+      running: { type: Boolean, default: false },
+      startedBy: { type: String, default: null },
+      startedAt: { type: Date, default: null },
     },
     coordinators: [CoordinatorSchema],
     tracks: [TrackSchema],

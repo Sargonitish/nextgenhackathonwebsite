@@ -7,6 +7,7 @@ import Counter from '@/models/Counter';
 import { teamRegistrationSchema } from '@/lib/validators';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
+import { sendTeamTemplateEmail } from '@/lib/mailer';
 
 export const dynamic = 'force-dynamic';
 
@@ -205,6 +206,42 @@ export async function POST(request: NextRequest) {
         checkedInAt: null,
         checkedInBy: null,
       });
+
+      // Auto confirmation email with hard 8-second timeout (never fails registration)
+      if (event.emailSettings?.enabled && event.emailSettings?.confirmationMode === 'auto') {
+        try {
+          const emailRes = await Promise.race([
+            sendTeamTemplateEmail({
+              event,
+              team: newTeam,
+              templateKey: 'confirmation',
+              triggeredBy: { type: 'auto', id: 'system', name: 'Auto Confirmation' },
+            }),
+            new Promise<{ ok: false; error: string }>((resolve) =>
+              setTimeout(() => resolve({ ok: false, error: 'Email send timed out (8s)' }), 8000)
+            ),
+          ]);
+
+          await Team.updateOne(
+            { _id: newTeam._id },
+            emailRes.ok
+              ? {
+                  $set: {
+                    emailStatus: 'sent',
+                    emailSentAt: new Date(),
+                    emailLastError: null,
+                  },
+                  $inc: { emailSendCount: 1 },
+                }
+              : {
+                  $set: {
+                    emailStatus: 'failed',
+                    emailLastError: emailRes.error || 'Failed to send confirmation email',
+                  },
+                }
+          ).catch(() => {});
+        } catch {}
+      }
 
       return NextResponse.json({
         success: true,

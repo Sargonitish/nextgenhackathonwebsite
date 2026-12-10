@@ -15,6 +15,10 @@ import {
   Users,
   ChevronLeft,
   ChevronRight,
+  Mail,
+  Send,
+  AlertTriangle,
+  CheckCircle2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import HoldToConfirmButton from '@/components/shared/HoldToConfirmButton';
@@ -31,7 +35,19 @@ export default function RegistrationsPage() {
   const [search, setSearch] = useState('');
   const [track, setTrack] = useState('');
   const [checkedIn, setCheckedIn] = useState('');
+  const [emailStatusFilter, setEmailStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
+
+  // Email Dispatch State
+  const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
+  const [sendingTeamId, setSendingTeamId] = useState<string | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<{
+    active: boolean;
+    cancelled: boolean;
+    sent: number;
+    failed: number;
+    total: number;
+  } | null>(null);
 
   // Detail Modal
   const [selectedTeam, setSelectedTeam] = useState<any>(null);
@@ -47,6 +63,7 @@ export default function RegistrationsPage() {
       if (search.trim()) params.set('search', search.trim());
       if (track) params.set('track', track);
       if (checkedIn) params.set('checkedIn', checkedIn);
+      if (emailStatusFilter) params.set('emailStatus', emailStatusFilter);
 
       const res = await fetch(`/api/admin/teams?${params.toString()}`);
       if (res.ok) {
@@ -65,7 +82,120 @@ export default function RegistrationsPage() {
 
   useEffect(() => {
     fetchTeams(1);
-  }, [eventId, track, checkedIn]);
+  }, [eventId, track, checkedIn, emailStatusFilter]);
+
+  const toggleSelectTeam = (teamId: string) => {
+    setSelectedTeamIds((prev) =>
+      prev.includes(teamId) ? prev.filter((id) => id !== teamId) : [...prev, teamId]
+    );
+  };
+
+  const handleSingleSend = async (teamId: string) => {
+    setSendingTeamId(teamId);
+    try {
+      const res = await fetch('/api/admin/emails/send-team', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          teamId,
+          templateKey: 'confirmation',
+          eventId: eventId || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to send email');
+      } else {
+        toast.success(data.message || `Email sent to ${teamId}`);
+      }
+      fetchTeams(page);
+    } catch {
+      toast.error('Network error sending email');
+    } finally {
+      setSendingTeamId(null);
+    }
+  };
+
+  const runBulkSend = async (filter: string, teamIds?: string[]) => {
+    try {
+      const dryRes = await fetch('/api/admin/emails/send-bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: eventId || undefined,
+          templateKey: 'confirmation',
+          filter,
+          teamIds,
+          dryRun: true,
+        }),
+      });
+      const dryData = await dryRes.json();
+      if (!dryRes.ok) {
+        toast.error(dryData.error || 'Failed to calculate quota');
+        return;
+      }
+      if (dryData.teamCount === 0) {
+        toast.info('No matching teams to email.');
+        return;
+      }
+      if (
+        !confirm(
+          `This will send ${dryData.estimatedEmails} email(s) to ${dryData.teamCount} team(s) (${dryData.remainingQuota} left in today's quota). Continue?`
+        )
+      ) {
+        return;
+      }
+
+      let cancelled = false;
+      let totalSent = 0;
+      let totalFailed = 0;
+      const totalTarget = dryData.teamCount;
+      setBulkProgress({ active: true, cancelled: false, sent: 0, failed: 0, total: totalTarget });
+
+      while (!cancelled) {
+        // Check if user clicked Cancel via state ref check
+        const res = await fetch('/api/admin/emails/send-bulk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            eventId: eventId || undefined,
+            templateKey: 'confirmation',
+            filter,
+            teamIds,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          toast.error(data.error || 'Bulk send stopped');
+          break;
+        }
+        totalSent += data.sent || 0;
+        totalFailed += data.failed || 0;
+        setBulkProgress((prev) => {
+          if (prev?.cancelled) cancelled = true;
+          return prev
+            ? { ...prev, sent: totalSent, failed: totalFailed }
+            : null;
+        });
+
+        if (data.dailyLimitReached) {
+          toast.warning('Daily limit reached — continue tomorrow.');
+          break;
+        }
+        if ((data.remaining || 0) <= 0 || (data.sent === 0 && data.failed === 0)) {
+          break;
+        }
+      }
+
+      toast.success(`Bulk dispatch finished: ${totalSent} sent, ${totalFailed} failed`);
+      setSelectedTeamIds([]);
+      fetchTeams(page);
+    } catch {
+      toast.error('Network error during bulk dispatch');
+    } finally {
+      setBulkProgress(null);
+    }
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,7 +267,7 @@ export default function RegistrationsPage() {
           />
         </form>
 
-        <div className="flex items-center gap-2 w-full md:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
           <select
             value={checkedIn}
             onChange={(e) => setCheckedIn(e.target.value)}
@@ -148,6 +278,17 @@ export default function RegistrationsPage() {
             <option value="false">Pending Check-in</option>
           </select>
 
+          <select
+            value={emailStatusFilter}
+            onChange={(e) => setEmailStatusFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary text-xs"
+          >
+            <option value="">All Email Statuses</option>
+            <option value="not_sent">Not Sent</option>
+            <option value="sent">Sent</option>
+            <option value="failed">Failed</option>
+          </select>
+
           <button
             onClick={() => fetchTeams(1)}
             className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white font-bold"
@@ -155,6 +296,65 @@ export default function RegistrationsPage() {
             Filter
           </button>
         </div>
+      </div>
+
+      {/* Bulk Email Dispatch Bar */}
+      <div className="p-4 rounded-xl border border-white/10 bg-[#12121c] flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={selectedTeamIds.length === 0 || Boolean(bulkProgress)}
+            onClick={() => runBulkSend('selected', selectedTeamIds)}
+            className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white font-bold flex items-center gap-1.5 disabled:opacity-40"
+          >
+            <Send className="w-3.5 h-3.5" />
+            Send to Selected ({selectedTeamIds.length})
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(bulkProgress)}
+            onClick={() => runBulkSend('not_sent')}
+            className="px-3.5 py-2 rounded-lg bg-primary text-black font-bold flex items-center gap-1.5 disabled:opacity-40"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            Send to All Pending
+          </button>
+        </div>
+
+        {bulkProgress && (
+          <div className="flex items-center gap-3 flex-1 max-w-md">
+            <div className="flex-1">
+              <div className="flex justify-between text-[11px] text-neutral-300 mb-1">
+                <span>
+                  Sending: {bulkProgress.sent + bulkProgress.failed} / {bulkProgress.total}
+                </span>
+                <span>
+                  {bulkProgress.sent} sent, {bulkProgress.failed} failed
+                </span>
+              </div>
+              <div className="h-2 rounded bg-black/50 overflow-hidden">
+                <div
+                  className="h-full bg-primary transition-all"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(((bulkProgress.sent + bulkProgress.failed) / Math.max(1, bulkProgress.total)) * 100)
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setBulkProgress((prev) => (prev ? { ...prev, cancelled: true } : null))
+              }
+              className="px-3 py-1.5 rounded border border-red-500/40 text-red-300 hover:bg-red-500/10"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Teams Table */}
@@ -173,12 +373,24 @@ export default function RegistrationsPage() {
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-white/10 text-neutral-400 bg-white/5">
+                  <th className="p-3.5 font-normal w-8">
+                    <input
+                      type="checkbox"
+                      checked={teams.length > 0 && teams.every((t) => selectedTeamIds.includes(t.teamId))}
+                      onChange={(e) =>
+                        setSelectedTeamIds(
+                          e.target.checked ? teams.map((t) => t.teamId) : []
+                        )
+                      }
+                    />
+                  </th>
                   <th className="p-3.5 font-normal">Team ID</th>
                   <th className="p-3.5 font-normal">Team Name</th>
                   <th className="p-3.5 font-normal">Track</th>
                   <th className="p-3.5 font-normal">Leader Email</th>
                   <th className="p-3.5 font-normal">Members</th>
                   <th className="p-3.5 font-normal">Check-in Status</th>
+                  <th className="p-3.5 font-normal">Email Status</th>
                   <th className="p-3.5 font-normal">Registered</th>
                   <th className="p-3.5 font-normal text-right">Actions</th>
                 </tr>
@@ -190,6 +402,13 @@ export default function RegistrationsPage() {
                     onClick={() => setSelectedTeam(t)}
                     className="hover:bg-white/5 transition-colors cursor-pointer"
                   >
+                    <td className="p-3.5" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={selectedTeamIds.includes(t.teamId)}
+                        onChange={() => toggleSelectTeam(t.teamId)}
+                      />
+                    </td>
                     <td className="p-3.5 font-bold text-primary">{t.teamId}</td>
                     <td className="p-3.5 font-medium text-white">{t.teamName}</td>
                     <td className="p-3.5 text-neutral-300">{t.track}</td>
@@ -223,11 +442,42 @@ export default function RegistrationsPage() {
                         {t.checkedIn ? 'Checked-In' : 'Pending'}
                       </span>
                     </td>
+                    <td className="p-3.5">
+                      {t.emailStatus === 'sent' ? (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                          title={t.emailSentAt ? `Sent ${new Date(t.emailSentAt).toLocaleString()}` : 'Sent'}
+                        >
+                          <CheckCircle2 className="w-3 h-3" /> Sent
+                        </span>
+                      ) : t.emailStatus === 'failed' ? (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/30"
+                          title={t.emailLastError || 'Send failed'}
+                        >
+                          <AlertTriangle className="w-3 h-3" /> Failed
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded text-[10px] bg-neutral-800 text-neutral-400">
+                          Not sent
+                        </span>
+                      )}
+                    </td>
                     <td className="p-3.5 text-neutral-500">
                       {new Date(t.createdAt).toLocaleDateString()}
                     </td>
                     <td className="p-3.5 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSingleSend(t.teamId)}
+                          disabled={sendingTeamId === t.teamId}
+                          className="px-2 py-1 rounded border border-white/10 text-neutral-300 hover:text-primary hover:border-primary/40 text-[10px] inline-flex items-center gap-1 disabled:opacity-40"
+                          title={t.emailStatus === 'sent' ? 'Resend Email' : 'Send Confirmation Email'}
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>{t.emailStatus === 'sent' ? 'Resend' : 'Send'}</span>
+                        </button>
                         <button
                           onClick={() => setSelectedTeam(t)}
                           className="p-1.5 rounded border border-white/10 text-neutral-300 hover:text-white hover:bg-white/10"

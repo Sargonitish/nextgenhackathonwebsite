@@ -18,6 +18,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search')?.trim();
     const track = searchParams.get('track')?.trim();
     const checkedInParam = searchParams.get('checkedIn');
+    const emailStatusParam = searchParams.get('emailStatus')?.trim();
 
     const event = eventId
       ? await Event.findById(eventId).lean()
@@ -37,6 +38,13 @@ export async function GET(request: NextRequest) {
       query.checkedIn = true;
     } else if (checkedInParam === 'false') {
       query.checkedIn = false;
+    }
+
+    if (
+      emailStatusParam &&
+      ['not_sent', 'queued', 'sent', 'failed'].includes(emailStatusParam)
+    ) {
+      query.emailStatus = emailStatusParam;
     }
 
     if (search) {

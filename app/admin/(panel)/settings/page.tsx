@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Sliders, Save, RefreshCw, AlertCircle, Key } from 'lucide-react';
+import { Sliders, Save, RefreshCw, AlertCircle, Key, Mail } from 'lucide-react';
 import { toast } from 'sonner';
 
 export default function SettingsPage() {
@@ -21,6 +21,17 @@ export default function SettingsPage() {
   const [maxTeamSize, setMaxTeamSize] = useState(4);
   const [organizerSignupOpen, setOrganizerSignupOpen] = useState(true);
   const [organizerSignupCode, setOrganizerSignupCode] = useState('');
+
+  // Email Settings State
+  const [emailEnabled, setEmailEnabled] = useState(false);
+  const [confirmationMode, setConfirmationMode] = useState<'auto' | 'manual'>('manual');
+  const [emailRecipients, setEmailRecipients] = useState<'leader' | 'all_members'>('leader');
+  const [senderName, setSenderName] = useState('HACKX 2026 Team');
+  const [replyTo, setReplyTo] = useState('');
+  const [dailyLimit, setDailyLimit] = useState(450);
+  const [eventDateText, setEventDateText] = useState('');
+  const [smtpConfigured, setSmtpConfigured] = useState(true);
+  const [sentToday, setSentToday] = useState(0);
 
   useEffect(() => {
     async function loadEvent() {
@@ -42,7 +53,23 @@ export default function SettingsPage() {
             setMaxTeamSize(s.maxTeamSize ?? 4);
             setOrganizerSignupOpen(s.organizerSignupOpen ?? true);
             setOrganizerSignupCode(s.organizerSignupCode || '');
+            const es = target.emailSettings || {};
+            setEmailEnabled(Boolean(es.enabled));
+            setConfirmationMode(es.confirmationMode === 'auto' ? 'auto' : 'manual');
+            setEmailRecipients(es.recipients === 'all_members' ? 'all_members' : 'leader');
+            setSenderName(es.senderName || 'HACKX 2026 Team');
+            setReplyTo(es.replyTo || '');
+            setDailyLimit(es.dailyLimit ?? 450);
+            setEventDateText(es.eventDateText || '');
           }
+        }
+        const tplRes = await fetch(
+          eventId ? `/api/admin/emails/templates?event=${eventId}` : '/api/admin/emails/templates'
+        );
+        if (tplRes.ok) {
+          const tplData = await tplRes.json();
+          setSmtpConfigured(Boolean(tplData.smtpConfigured));
+          setSentToday(tplData.sentToday || 0);
         }
       } catch (err) {
         console.error('Error loading settings:', err);
@@ -88,6 +115,28 @@ export default function SettingsPage() {
       const json = await res.json();
       if (!res.ok) {
         toast.error(json.error || 'Failed to update settings');
+        return;
+      }
+
+      const emailRes = await fetch(`/api/admin/events/${idToUpdate}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          section: 'emailSettings',
+          data: {
+            enabled: emailEnabled,
+            confirmationMode,
+            recipients: emailRecipients,
+            senderName,
+            replyTo: replyTo.trim() || null,
+            dailyLimit: Number(dailyLimit) || 450,
+            eventDateText,
+          },
+        }),
+      });
+      if (!emailRes.ok) {
+        const eJson = await emailRes.json().catch(() => ({}));
+        toast.error(eJson.error || 'Failed to save email settings');
         return;
       }
 
@@ -263,6 +312,117 @@ export default function SettingsPage() {
           <span className="text-[10px] text-neutral-500 mt-1 block">
             If set, organizers must enter this exact code during signup, preventing unauthorized requests.
           </span>
+        </div>
+      </div>
+
+      {/* Email & Confirmation Settings */}
+      <div className="p-5 rounded-xl border border-white/10 bg-[#12121c] space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-white flex items-center gap-2">
+            <Mail className="w-4 h-4 text-primary" />
+            Email &amp; Confirmation Settings (Gmail SMTP)
+          </h2>
+          <div className="flex items-center gap-2 text-[11px]">
+            <span
+              className={`px-2 py-0.5 rounded border ${
+                smtpConfigured
+                  ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                  : 'bg-red-500/20 text-red-400 border-red-500/30'
+              }`}
+            >
+              {smtpConfigured ? 'SMTP Configured' : 'SMTP Not Configured'}
+            </span>
+            <span className="px-2 py-0.5 rounded border border-white/10 bg-black/40 text-neutral-300">
+              Today: {sentToday} / {dailyLimit} sent
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between p-3.5 rounded-xl border border-white/10 bg-black/40">
+          <div>
+            <span className="text-sm font-semibold text-white block">Enable Participant Emails</span>
+            <span className="text-neutral-400 text-[11px] block mt-0.5">
+              Master switch for automatic confirmations and bulk dispatches.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setEmailEnabled(!emailEnabled)}
+            className={`w-12 h-6 rounded-full p-1 transition-colors ${
+              emailEnabled ? 'bg-primary' : 'bg-neutral-700'
+            }`}
+          >
+            <div
+              className={`w-4 h-4 rounded-full bg-black transition-transform ${
+                emailEnabled ? 'translate-x-6' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-neutral-400 mb-1">Confirmation Mode</label>
+            <select
+              value={confirmationMode}
+              onChange={(e) => setConfirmationMode(e.target.value as 'auto' | 'manual')}
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
+            >
+              <option value="manual">Manual (Admin triggers send)</option>
+              <option value="auto">Auto (Send immediately on registration)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-neutral-400 mb-1">Recipients</label>
+            <select
+              value={emailRecipients}
+              onChange={(e) => setEmailRecipients(e.target.value as 'leader' | 'all_members')}
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
+            >
+              <option value="leader">Team Leader Only (Saves quota)</option>
+              <option value="all_members">All Team Members</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-neutral-400 mb-1">Sender Display Name</label>
+            <input
+              type="text"
+              value={senderName}
+              onChange={(e) => setSenderName(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-neutral-400 mb-1">Reply-To Email (Optional)</label>
+            <input
+              type="email"
+              value={replyTo}
+              onChange={(e) => setReplyTo(e.target.value)}
+              placeholder="organizers@college.edu"
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-neutral-400 mb-1">Daily Send Limit (Max 500)</label>
+            <input
+              type="number"
+              min={1}
+              max={500}
+              value={dailyLimit}
+              onChange={(e) => setDailyLimit(Number(e.target.value))}
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-neutral-400 mb-1">Event Date Label (for {`{{eventDate}}`})</label>
+            <input
+              type="text"
+              value={eventDateText}
+              onChange={(e) => setEventDateText(e.target.value)}
+              placeholder="e.g. Oct 24-25, 2026"
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
+            />
+          </div>
         </div>
       </div>
     </form>
