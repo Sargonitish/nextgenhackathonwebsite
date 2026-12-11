@@ -100,6 +100,9 @@ export interface IEvent extends Document {
     typingWords: string[];
     aboutTitle: string;
     aboutText: string;
+    durationLabel?: string;
+    scheduleTitle?: string;
+    scheduleSubtitle?: string;
     rulesText: string;
     venueName: string;
     venueAddress: string;
@@ -259,6 +262,12 @@ const EventSchema = new Schema<IEvent>(
       typingWords: { type: [String], default: ['Build', 'Innovate', 'Disrupt', 'Ship'] },
       aboutTitle: { type: String, default: 'About HackX' },
       aboutText: { type: String, default: 'HackX is the premier 24-hour inter-college hackathon bringing together sharp developers and designers.' },
+      durationLabel: { type: String, default: '24 Hours' },
+      scheduleTitle: { type: String, default: '24-Hour Schedule' },
+      scheduleSubtitle: {
+        type: String,
+        default: 'From check-in breakfast and architecture mentorship to midnight pizza and live jury demos.',
+      },
       rulesText: { type: String, default: '### General Rules\n- Teams must consist of 2 to 4 members.\n- All code must be written during the 24 hours of the hackathon.' },
       venueName: { type: String, default: 'Campus Auditorium, Tech Campus' },
       venueAddress: { type: String, default: 'College Road, Tech City, India' },

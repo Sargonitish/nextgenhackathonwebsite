@@ -17,12 +17,23 @@
   --foreground: #F2EFE6;
   --primary: #FFD23F;
   --accent: #F2EFE6;
+
+  /* Swiss Paper Manifesto palette (Homepage) */
+  --swiss-paper: #F7F4EB;
+  --swiss-paper-2: #EFEAE0;
+  --swiss-ink: #111827;
+  --swiss-muted: #4B5563;
+  --swiss-rule: #D1CBC0;
+  --swiss-signal: #9A3412;
+  --swiss-signal-ink: #FFFBF5;
+  --swiss-live: #15803D;
 }
 
 html {
   scrollbar-gutter: stable;
   background-color: #0B1F3A;
   color: #F2EFE6;
+  scroll-behavior: smooth;
 }
 
 body {

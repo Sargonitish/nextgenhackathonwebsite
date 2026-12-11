@@ -43,6 +43,11 @@ export default function ContentPage() {
 
   const [aboutTitle, setAboutTitle] = useState('');
   const [aboutText, setAboutText] = useState('');
+  const [durationLabel, setDurationLabel] = useState('24 Hours');
+  const [scheduleTitle, setScheduleTitle] = useState('24-Hour Schedule');
+  const [scheduleSubtitle, setScheduleSubtitle] = useState(
+    'From check-in breakfast and architecture mentorship to midnight pizza and live jury demos.'
+  );
   const [rulesText, setRulesText] = useState('');
 
   const [venueName, setVenueName] = useState('');
@@ -85,6 +90,12 @@ export default function ContentPage() {
             setTypingWords(c.typingWords || []);
             setAboutTitle(c.aboutTitle || '');
             setAboutText(c.aboutText || '');
+            setDurationLabel(c.durationLabel || '24 Hours');
+            setScheduleTitle(c.scheduleTitle || '24-Hour Schedule');
+            setScheduleSubtitle(
+              c.scheduleSubtitle ||
+                'From check-in breakfast and architecture mentorship to midnight pizza and live jury demos.'
+            );
             setRulesText(c.rulesText || '');
             setVenueName(c.venueName || '');
             setVenueAddress(c.venueAddress || '');
@@ -160,6 +171,9 @@ export default function ContentPage() {
             typingWords,
             aboutTitle,
             aboutText,
+            durationLabel,
+            scheduleTitle,
+            scheduleSubtitle,
             rulesText,
             venueName,
             venueAddress,
@@ -241,6 +255,39 @@ export default function ContentPage() {
               type="text"
               value={heroTagline}
               onChange={(e) => setHeroTagline(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
+            />
+          </div>
+
+          <div>
+            <label className="block text-neutral-400 mb-1">Hackathon Duration (e.g. 24 Hours or 8 Hours)</label>
+            <input
+              type="text"
+              value={durationLabel}
+              onChange={(e) => setDurationLabel(e.target.value)}
+              placeholder="24 Hours"
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
+            />
+          </div>
+
+          <div>
+            <label className="block text-neutral-400 mb-1">Schedule Section Heading</label>
+            <input
+              type="text"
+              value={scheduleTitle}
+              onChange={(e) => setScheduleTitle(e.target.value)}
+              placeholder="24-Hour Schedule"
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-neutral-400 mb-1">Schedule Section Description (lines below heading)</label>
+            <input
+              type="text"
+              value={scheduleSubtitle}
+              onChange={(e) => setScheduleSubtitle(e.target.value)}
+              placeholder="From check-in breakfast and architecture mentorship to midnight pizza and live jury demos."
               className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
             />
           </div>

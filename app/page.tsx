@@ -1,57 +1,75 @@
-import { getActiveEvent } from '@/lib/activeEvent';
 import Link from 'next/link';
-import BlueprintBackground from '@/components/public/BlueprintBackground';
-import CustomCursor from '@/components/public/CustomCursor';
-import AnnouncementTicker from '@/components/public/AnnouncementTicker';
-import Navbar from '@/components/public/Navbar';
-import Hero from '@/components/public/Hero';
-import About from '@/components/public/About';
-import Tracks from '@/components/public/Tracks';
-import Schedule from '@/components/public/Schedule';
-import Prizes from '@/components/public/Prizes';
-import Rules from '@/components/public/Rules';
-import Coordinators from '@/components/public/Coordinators';
-import Organizers from '@/components/public/Organizers';
-import Sponsors from '@/components/public/Sponsors';
-import Gallery from '@/components/public/Gallery';
-import Faq from '@/components/public/Faq';
-import Venue from '@/components/public/Venue';
-import Footer from '@/components/public/Footer';
+import { ArrowUpRight } from 'lucide-react';
+import { getActiveEvent } from '@/lib/activeEvent';
+import connectDB from '@/lib/db';
+import Organizer from '@/models/Organizer';
+import SwissHeader from '@/components/public/home/SwissHeader';
+import SwissHero from '@/components/public/home/SwissHero';
+import {
+  SwissPrizesSection,
+  SwissTracksSection,
+} from '@/components/public/home/SwissPrizesTracks';
+import SwissSchedule from '@/components/public/home/SwissSchedule';
+import {
+  SwissRulesSection,
+  SwissFaqSection,
+} from '@/components/public/home/SwissRulesFaq';
+import {
+  SwissCoordinatorsSection,
+  SwissVenueSection,
+  type OrganizerItem,
+} from '@/components/public/home/SwissContactVenue';
+import { SwissSponsorsGallery } from '@/components/public/home/SwissSponsorsGallery';
+import SwissFooter from '@/components/public/home/SwissFooter';
+import ParticleCloak from '@/components/public/home/ParticleCloak';
 
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
   let event = null;
+  let organizers: OrganizerItem[] = [];
+
   try {
     event = await getActiveEvent();
+    if (event) {
+      await connectDB();
+      const orgDocs = await Organizer.find({
+        status: 'approved',
+        showOnWebsite: true,
+      })
+        .select('name type duty photoUrl phone email department college yearOrDesignation')
+        .lean();
+      organizers = JSON.parse(JSON.stringify(orgDocs));
+    }
   } catch (err) {
-    console.error('Error fetching active event:', err);
+    console.error('Error fetching active event or organizers:', err);
   }
 
-  // Blueprint Coming Soon page when no active event exists
+  // Standby Coming Soon page when no active event exists
   if (!event) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center p-6 text-left bg-navy text-offwhite font-mono">
-        <div className="max-w-md border border-line p-8 bg-navy shadow-hard">
-          <div className="font-mono text-xs text-yellow uppercase tracking-widest mb-3">
-            [ SYSTEM STATUS / STANDBY ]
+      <main className="flex min-h-screen flex-col items-center justify-center p-6 text-left bg-paper text-ink font-inter">
+        <div className="max-w-md border border-ink p-8 bg-paper-2 shadow-hard-ink">
+          <div className="font-mono text-xs text-signal font-bold uppercase tracking-widest mb-3">
+            SYSTEM STATUS / STANDBY
           </div>
-          <h1 className="font-display text-2xl font-black tracking-tight text-offwhite mb-3">
+          <h1 className="font-grotesk text-2xl font-bold tracking-tight text-ink mb-3">
             HACKX 2026 COMING SOON
           </h1>
-          <p className="mb-6 text-xs text-offwhite/70 leading-relaxed">
-            No active hackathon edition is currently published in the database. Initialize event configuration or access the management console below.
+          <p className="mb-6 text-sm text-muted leading-relaxed">
+            No active hackathon edition is currently published in the database.
+            Initialize event configuration or access the management console below.
           </p>
           <div className="flex flex-col sm:flex-row gap-3 text-xs">
             <Link
               href="/admin/setup"
-              className="px-5 py-2.5 bg-yellow text-navy font-bold uppercase tracking-wider text-center border border-yellow shadow-[3px_3px_0_rgba(242,239,230,0.3)]"
+              className="px-5 py-3 bg-signal text-signal-ink font-medium text-center border border-ink"
             >
               Admin Setup
             </Link>
             <Link
               href="/admin/login"
-              className="px-5 py-2.5 border border-line text-offwhite text-center hover:text-yellow transition-colors"
+              className="px-5 py-3 border border-ink text-ink text-center hover:bg-black/5 transition-colors"
             >
               Admin Login
             </Link>
@@ -63,115 +81,149 @@ export default async function HomePage() {
 
   const plainEvent = JSON.parse(JSON.stringify(event));
   const sections = plainEvent.branding?.sections || {};
-
-  // Prioritize heroTitle from Content, fall back to event.name from Branding
-  const displayTitle = plainEvent.content?.heroTitle || plainEvent.name || 'HACKX';
+  const displayName = plainEvent.name || 'HackX 2026';
   const displayTagline = plainEvent.content?.heroTagline;
+  const minTeamSize = plainEvent.settings?.minTeamSize || 2;
+  const maxTeamSize = plainEvent.settings?.maxTeamSize || 4;
+  const maxTeams = plainEvent.settings?.maxTeams || 150;
+  const registrationOpen = plainEvent.settings?.registrationOpen ?? true;
+  const durationLabel = plainEvent.content?.durationLabel || '24 Hours';
+  const scheduleTitle = plainEvent.content?.scheduleTitle || '24-Hour Schedule';
+  const scheduleSubtitle =
+    plainEvent.content?.scheduleSubtitle ||
+    'From check-in breakfast and architecture mentorship to midnight pizza and live jury demos.';
 
   return (
-    <div className="min-h-dvh bg-navy text-offwhite relative flex flex-col selection:bg-yellow selection:text-navy">
-      {/* 1. Custom Desktop Crosshair Cursor */}
-      <CustomCursor />
+    <div className="min-h-screen bg-paper text-ink font-inter flex flex-col relative selection:bg-signal selection:text-signal-ink">
+      <ParticleCloak />
 
-      {/* 2. Blueprint 48px Graph-Paper Grid & Autonomous Agents Canvas */}
-      <BlueprintBackground />
-
-      {/* 3. Sticky Blueprint Navbar (Dynamic logo and sections) */}
-      <Navbar
-        eventName={displayTitle}
+      <div className="relative z-10 flex flex-col flex-1">
+      <SwissHeader
+        eventName={displayName}
         logoUrl={plainEvent.branding?.logoUrl}
+        registrationOpen={registrationOpen}
+        timer={plainEvent.timer}
         sections={sections}
-        registrationOpen={plainEvent.settings?.registrationOpen ?? true}
+        durationLabel={durationLabel}
       />
 
-      {/* 4. Live Broadcast Marquee Ticker */}
-      <AnnouncementTicker />
-
-      {/* Main Blueprint Sections */}
-      <main className="flex-1 flex flex-col">
-        {/* 5. Asymmetric Hero with Outlined 2026, Dynamic Tagline & Telemetry Box */}
+      <main className="flex-1">
         {sections.hero !== false && (
-          <Hero
-            title={displayTitle}
+          <SwissHero
+            title={displayName}
             tagline={displayTagline}
-            collegeName={plainEvent.content?.collegeName || 'COLLEGE OF ENGINEERING'}
-            year={plainEvent.year || 2026}
-            timer={plainEvent.timer}
-            registrationOpen={plainEvent.settings?.registrationOpen ?? true}
-            eventId={plainEvent._id.toString()}
-            prizePool={plainEvent.content?.prizePool || '₹1,00,000'}
-            tracksCount={plainEvent.tracks?.length || 4}
-            maxTeams={plainEvent.settings?.maxTeams || 150}
-            minTeamSize={plainEvent.settings?.minTeamSize || 2}
-            maxTeamSize={plainEvent.settings?.maxTeamSize || 4}
+            venueName={plainEvent.content?.venueName}
+            scheduledStart={plainEvent.timer?.scheduledStart}
+            minTeamSize={minTeamSize}
+            maxTeamSize={maxTeamSize}
+            prizePool={plainEvent.content?.prizePool}
+            registrationOpen={registrationOpen}
+            durationLabel={durationLabel}
           />
         )}
 
-        {/* 6. Manifesto About Section (Dynamic Title, Dynamic Paragraphs, Stats) */}
-        {sections.about !== false && (
-          <About
-            title={plainEvent.content?.aboutTitle}
-            text={plainEvent.content?.aboutText}
-            prizePool={plainEvent.content?.prizePool || '₹1,00,000'}
-            tracksCount={plainEvent.tracks?.length || 4}
-            maxTeams={plainEvent.settings?.maxTeams || 150}
+        {(sections.about !== false || sections.prizes !== false) && (
+          <SwissPrizesSection
+            aboutTitle={plainEvent.content?.aboutTitle}
+            aboutText={plainEvent.content?.aboutText}
+            prizePool={plainEvent.content?.prizePool}
+            durationLabel={durationLabel}
+            prizes={sections.prizes !== false ? plainEvent.prizes || [] : []}
           />
         )}
 
-        {/* 7. Numbered Hairline Rows (01–04) Tracks List */}
-        {sections.tracks !== false && <Tracks tracks={plainEvent.tracks || []} />}
-
-        {/* 8. Vertical Timeline Schedule with Real-time Active Milestone */}
-        {sections.schedule !== false && <Schedule schedule={plainEvent.schedule || []} />}
-
-        {/* 9. Asymmetric Staggered Prizes with Oversized Numerals (1, 2, 3) */}
-        {sections.prizes !== false && <Prizes prizes={plainEvent.prizes || []} />}
-
-        {/* 10. Rules List (Compact 1–10) */}
-        {sections.rules !== false && <Rules rulesText={plainEvent.content?.rulesText || ''} />}
-
-        {/* 11. Event Coordinators (Faculty & Lead Student Coordinators) */}
-        {sections.coordinators !== false && (
-          <Coordinators coordinators={plainEvent.coordinators || []} />
+        {sections.tracks !== false && (
+          <SwissTracksSection tracks={plainEvent.tracks || []} />
         )}
 
-        {/* 12. Organizing Committee & Operations Desks */}
-        {sections.organizers !== false && <Organizers />}
-
-        {/* 13. Sponsors Grid with Hairlines */}
-        {sections.sponsors !== false && (
-          <Sponsors
-            sponsors={plainEvent.sponsors || []}
-            contactEmail={plainEvent.content?.contactEmail}
+        {sections.schedule !== false && (
+          <SwissSchedule
+            schedule={plainEvent.schedule || []}
+            title={scheduleTitle}
+            subtitle={scheduleSubtitle}
           />
         )}
 
-        {/* 13. Photo Gallery & Archival Moments */}
-        {sections.gallery !== false && <Gallery gallery={plainEvent.gallery || []} />}
+        {sections.rules !== false && (
+          <SwissRulesSection
+            rulesText={plainEvent.content?.rulesText || ''}
+            minTeamSize={minTeamSize}
+            maxTeamSize={maxTeamSize}
+          />
+        )}
 
-        {/* 14. FAQs Accordion with + / − Toggles */}
-        {sections.faq !== false && <Faq faqs={plainEvent.faqs || []} />}
+        {sections.faq !== false && (
+          <SwissFaqSection
+            faqs={plainEvent.faqs || []}
+            durationLabel={durationLabel}
+          />
+        )}
 
-        {/* 15. Venue with Technical Crosshair Coordinates Pin & Dynamic Map Link */}
+        <SwissCoordinatorsSection
+          coordinators={plainEvent.coordinators || []}
+          organizers={organizers}
+          showCoordinators={sections.coordinators !== false}
+          showOrganizers={sections.organizers !== false}
+        />
+
+        <SwissSponsorsGallery
+          sponsors={plainEvent.sponsors || []}
+          gallery={plainEvent.gallery || []}
+          showSponsors={sections.sponsors !== false}
+          showGallery={sections.gallery !== false}
+        />
+
+        {/* Final CTA */}
+        <section className="bg-paper-2 border-b border-rule">
+          <div className="mx-auto max-w-7xl px-4 sm:px-8 py-14 sm:py-20 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+            <div className="max-w-2xl">
+              <h2 className="font-grotesk text-3xl sm:text-5xl font-bold tracking-tight text-ink mb-3">
+                Ready to Ship in {durationLabel}?
+              </h2>
+              <p className="text-base sm:text-lg text-muted">
+                Lock your spot before the {maxTeams}-team cap fills. Free
+                registration, instant QR check-in ticket.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+              <Link
+                href={registrationOpen ? '/register' : '/find-registration'}
+                className="inline-flex items-center justify-center gap-2 min-h-[48px] px-8 bg-signal text-signal-ink text-sm font-medium shadow-hard-ink motion-safe:hover:translate-x-[2px] motion-safe:hover:translate-y-[2px] transition-transform motion-reduce:transition-none"
+              >
+                <span>{registrationOpen ? 'Register Your Team' : 'Find My Ticket'}</span>
+                <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+              <Link
+                href="/find-registration"
+                className="inline-flex items-center justify-center min-h-[48px] px-6 border border-ink text-sm font-medium text-ink hover:bg-black/5 transition-colors"
+              >
+                Find My Ticket
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* Venue & Google Maps (Placed after Ready to Ship CTA) */}
         {sections.venue !== false && (
-          <Venue
-            name={plainEvent.content?.venueName}
-            address={plainEvent.content?.venueAddress}
+          <SwissVenueSection
+            venueName={plainEvent.content?.venueName}
+            venueAddress={plainEvent.content?.venueAddress}
             mapEmbedUrl={plainEvent.content?.mapEmbedUrl}
+            contactEmail={plainEvent.content?.contactEmail}
+            contactPhone={plainEvent.content?.contactPhone}
           />
         )}
       </main>
 
-      {/* 16. Footer with Dynamic Name, All Socials & 5-Click Easter Egg */}
       {sections.contact !== false && (
-        <Footer
-          eventName={displayTitle}
+        <SwissFooter
+          eventName={displayName}
           contactEmail={plainEvent.content?.contactEmail}
           socials={plainEvent.content?.socials}
-          madeBy={plainEvent.content?.madeBy || 'Made by students for builders worldwide'}
           builtBy={plainEvent.content?.builtBy}
         />
       )}
+      </div>
     </div>
   );
 }

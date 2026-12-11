@@ -20,11 +20,21 @@ module.exports = {
         accent: {
           DEFAULT: '#F2EFE6',
         },
+        paper: 'var(--swiss-paper)',
+        'paper-2': 'var(--swiss-paper-2)',
+        ink: 'var(--swiss-ink)',
+        muted: 'var(--swiss-muted)',
+        rule: 'var(--swiss-rule)',
+        signal: 'var(--swiss-signal)',
+        'signal-ink': 'var(--swiss-signal-ink)',
+        live: 'var(--swiss-live)',
       },
       fontFamily: {
         display: ['"Bricolage Grotesque"', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'monospace'],
         sans: ['"JetBrains Mono"', 'monospace'],
+        grotesk: ['var(--font-space-grotesk)', 'sans-serif'],
+        inter: ['var(--font-inter)', 'system-ui', 'sans-serif'],
       },
       borderRadius: {
         none: '0px',
@@ -41,6 +51,7 @@ module.exports = {
         'hard-sm': '4px 4px 0 rgba(242, 239, 230, 0.3)',
         'hard-dark': '4px 4px 0 #0B1F3A',
         'hard-hover': '2px 2px 0 #FFD23F',
+        'hard-ink': '6px 6px 0 0 var(--swiss-ink)',
       },
       animation: {
         'fade-in': 'fadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards',

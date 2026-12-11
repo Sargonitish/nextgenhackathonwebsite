@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { Space_Grotesk, Inter } from 'next/font/google';
 import './globals.css';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { Toaster } from 'sonner';
@@ -9,6 +10,20 @@ import {
   generateEventJsonLd,
   getSiteUrl,
 } from '@/lib/seo';
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ['latin'],
+  weight: ['500', '700'],
+  variable: '--font-space-grotesk',
+  display: 'swap',
+});
+
+const inter = Inter({
+  subsets: ['latin'],
+  weight: ['400', '500', '700'],
+  variable: '--font-inter',
+  display: 'swap',
+});
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -130,7 +145,7 @@ export default async function RootLayout({
   const jsonLd = generateEventJsonLd(event);
 
   return (
-    <html lang="en-IN" className="dark">
+    <html lang="en-IN" className={`dark ${spaceGrotesk.variable} ${inter.variable}`}>
       <head>
         <meta charSet="utf-8" />
         <meta name="google-site-verification" content={GSC_VERIFICATION_TOKEN} />
