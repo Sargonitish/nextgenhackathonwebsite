@@ -8,6 +8,41 @@ import { invalidateActiveEventCache } from '@/lib/activeEvent';
 
 export const dynamic = 'force-dynamic';
 
+const ALLOWED_EVENT_FIELDS = new Set([
+  'name',
+  'slug',
+  'isActive',
+  'isArchived',
+  'teamIdPrefix',
+  'branding',
+  'content',
+  'settings',
+  'emailSettings',
+  'timer',
+  'coordinators',
+  'tracks',
+  'schedule',
+  'prizes',
+  'sponsors',
+  'gallery',
+  'faqs',
+  'createdAt',
+  'updatedAt',
+]);
+
+function containsBase64Image(value: unknown): boolean {
+  if (typeof value === 'string') {
+    return /^data:image\//i.test(value.trim());
+  }
+  if (Array.isArray(value)) {
+    return value.some(containsBase64Image);
+  }
+  if (value && typeof value === 'object') {
+    return Object.values(value).some(containsBase64Image);
+  }
+  return false;
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } }
@@ -15,6 +50,21 @@ export async function GET(
   try {
     await requireRole('admin');
     await connectDB();
+
+    const fieldsParam = request.nextUrl.searchParams.get('fields');
+    if (fieldsParam) {
+      const requested = fieldsParam
+        .split(',')
+        .map((f) => f.trim())
+        .filter((f) => ALLOWED_EVENT_FIELDS.has(f));
+      if (requested.length > 0) {
+        const event = await Event.findById(params.id).select(requested.join(' ')).lean();
+        if (!event) {
+          return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
+        }
+        return NextResponse.json({ event });
+      }
+    }
 
     const event = await Event.findById(params.id).lean();
     if (!event) {
@@ -52,6 +102,16 @@ export async function PATCH(
     const event = await Event.findById(params.id);
     if (!event) {
       return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
+    }
+
+    if (
+      ['coordinators', 'sponsors', 'gallery', 'branding'].includes(section) &&
+      containsBase64Image(data)
+    ) {
+      return NextResponse.json(
+        { error: 'Base64 data URLs are not allowed. Upload images to Cloudinary first.' },
+        { status: 400 }
+      );
     }
 
     if (section === 'branding') {
@@ -97,9 +157,10 @@ export async function PATCH(
     await event.save();
     invalidateActiveEventCache();
 
-    // Invalidate Next.js cache so the public site updates immediately on refresh
+    // Invalidate Next.js cache so public pages update immediately on refresh
     try {
       revalidatePath('/');
+      revalidatePath('/register');
       revalidatePath('/live');
     } catch (e) {
       console.warn('Cache revalidation warning:', e);

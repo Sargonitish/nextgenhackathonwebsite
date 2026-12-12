@@ -23,24 +23,30 @@ import { SwissSponsorsGallery } from '@/components/public/home/SwissSponsorsGall
 import SwissFooter from '@/components/public/home/SwissFooter';
 import ParticleCloak from '@/components/public/home/ParticleCloak';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 60;
+
+async function getPublicOrganizers(): Promise<OrganizerItem[]> {
+  await connectDB();
+  const orgDocs = await Organizer.find({
+    status: 'approved',
+    showOnWebsite: true,
+  })
+    .select('name type duty photoUrl phone email department college yearOrDesignation')
+    .lean();
+  return JSON.parse(JSON.stringify(orgDocs));
+}
 
 export default async function HomePage() {
   let event = null;
   let organizers: OrganizerItem[] = [];
 
   try {
-    event = await getActiveEvent();
-    if (event) {
-      await connectDB();
-      const orgDocs = await Organizer.find({
-        status: 'approved',
-        showOnWebsite: true,
-      })
-        .select('name type duty photoUrl phone email department college yearOrDesignation')
-        .lean();
-      organizers = JSON.parse(JSON.stringify(orgDocs));
-    }
+    const [activeEvent, publicOrgs] = await Promise.all([
+      getActiveEvent({ bypassCache: true }),
+      getPublicOrganizers(),
+    ]);
+    event = activeEvent;
+    organizers = publicOrgs;
   } catch (err) {
     console.error('Error fetching active event or organizers:', err);
   }

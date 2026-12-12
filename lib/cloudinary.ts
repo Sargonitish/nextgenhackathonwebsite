@@ -7,45 +7,39 @@ cloudinary.config({
   secure: true,
 });
 
+export function isCloudinaryConfigured(): boolean {
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  return Boolean(
+    cloudName &&
+      cloudName !== 'demo-cloud' &&
+      apiKey &&
+      apiKey !== '123456789012345' &&
+      apiSecret &&
+      !apiSecret.startsWith('abcdef')
+  );
+}
+
 export async function uploadStreamToCloudinary(
   buffer: Buffer,
   folder: string
 ): Promise<{ url: string; publicId: string }> {
-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
-  const apiKey = process.env.CLOUDINARY_API_KEY;
-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
-
-  const isConfigured =
-    cloudName &&
-    cloudName !== 'demo-cloud' &&
-    apiKey &&
-    apiKey !== '123456789012345' &&
-    apiSecret &&
-    !apiSecret.startsWith('abcdef');
-
-  // If Cloudinary credentials are dummy or missing, use base64 data URI
-  if (!isConfigured) {
-    const base64 = buffer.toString('base64');
-    return {
-      url: `data:image/jpeg;base64,${base64}`,
-      publicId: `local-data-${Date.now()}`,
-    };
+  if (!isCloudinaryConfigured()) {
+    throw new Error(
+      'Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.'
+    );
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const uploadStream = cloudinary.uploader.upload_stream(
       {
         folder,
-        resource_type: 'auto',
+        resource_type: 'image',
       },
       (error, result) => {
         if (error || !result) {
-          console.warn('Cloudinary upload failed, falling back to data URL:', error?.message);
-          const base64 = buffer.toString('base64');
-          resolve({
-            url: `data:image/jpeg;base64,${base64}`,
-            publicId: `local-fallback-${Date.now()}`,
-          });
+          reject(new Error(error?.message || 'Cloudinary upload failed'));
         } else {
           resolve({
             url: result.secure_url,

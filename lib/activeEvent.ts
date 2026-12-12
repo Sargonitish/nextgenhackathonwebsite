@@ -17,10 +17,13 @@ export function invalidateActiveEventCache(): void {
   global._activeEventCache = undefined;
 }
 
-export async function getActiveEvent(): Promise<IEvent | null> {
+export async function getActiveEvent(options?: {
+  bypassCache?: boolean;
+}): Promise<IEvent | null> {
+  const bypassCache = options?.bypassCache ?? false;
   const now = Date.now();
   const cached = global._activeEventCache;
-  if (cached && now < cached.expiresAt) {
+  if (!bypassCache && cached && now < cached.expiresAt) {
     return cached.event;
   }
 

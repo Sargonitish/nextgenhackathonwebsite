@@ -6,10 +6,45 @@ import { requireRole } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+const ALLOWED_EVENT_FIELDS = new Set([
+  'name',
+  'slug',
+  'isActive',
+  'isArchived',
+  'teamIdPrefix',
+  'branding',
+  'content',
+  'settings',
+  'emailSettings',
+  'timer',
+  'coordinators',
+  'tracks',
+  'schedule',
+  'prizes',
+  'sponsors',
+  'gallery',
+  'faqs',
+  'createdAt',
+  'updatedAt',
+]);
+
+export async function GET(request: NextRequest) {
   try {
     await requireRole('admin');
     await connectDB();
+
+    const fieldsParam = request.nextUrl.searchParams.get('fields');
+    if (fieldsParam) {
+      const requested = fieldsParam
+        .split(',')
+        .map((f) => f.trim())
+        .filter((f) => ALLOWED_EVENT_FIELDS.has(f));
+      if (requested.length > 0) {
+        const projection = requested.join(' ');
+        const events = await Event.find({}).sort({ createdAt: -1 }).select(projection).lean();
+        return NextResponse.json({ events });
+      }
+    }
 
     const events = await Event.find({}).sort({ createdAt: -1 }).lean();
 

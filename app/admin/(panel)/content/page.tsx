@@ -77,7 +77,9 @@ export default function ContentPage() {
   useEffect(() => {
     async function loadEvent() {
       try {
-        const url = eventId ? `/api/admin/events/${eventId}` : '/api/admin/events';
+        const url = eventId
+          ? `/api/admin/events/${eventId}?fields=name,slug,content`
+          : '/api/admin/events?fields=name,slug,content';
         const res = await fetch(url);
         if (res.ok) {
           const data = await res.json();
@@ -192,6 +194,7 @@ export default function ContentPage() {
         toast.error(json.error || 'Failed to update content');
         return;
       }
+      if (json.event) setEventData(json.event);
 
       toast.success('Saved ✓');
     } catch {

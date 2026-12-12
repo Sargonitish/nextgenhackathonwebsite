@@ -36,7 +36,9 @@ export default function SettingsPage() {
   useEffect(() => {
     async function loadEvent() {
       try {
-        const url = eventId ? `/api/admin/events/${eventId}` : '/api/admin/events';
+        const url = eventId
+          ? `/api/admin/events/${eventId}?fields=name,slug,settings,emailSettings`
+          : '/api/admin/events?fields=name,slug,settings,emailSettings';
         const res = await fetch(url);
         if (res.ok) {
           const data = await res.json();
@@ -134,11 +136,12 @@ export default function SettingsPage() {
           },
         }),
       });
+      const eJson = await emailRes.json().catch(() => ({}));
       if (!emailRes.ok) {
-        const eJson = await emailRes.json().catch(() => ({}));
         toast.error(eJson.error || 'Failed to save email settings');
         return;
       }
+      if (eJson.event) setEventData(eJson.event);
 
       toast.success('Saved ✓');
     } catch {
