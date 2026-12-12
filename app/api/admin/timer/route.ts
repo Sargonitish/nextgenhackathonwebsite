@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import connectDB from '@/lib/db';
 import Event from '@/models/Event';
 import { requireRole } from '@/lib/auth';
+import { invalidateActiveEventCache } from '@/lib/activeEvent';
 import { timerActionSchema } from '@/lib/validators';
 
 export const dynamic = 'force-dynamic';
@@ -107,6 +109,13 @@ export async function POST(request: NextRequest) {
 
     event.timer = timer;
     await event.save();
+    invalidateActiveEventCache();
+    try {
+      revalidatePath('/');
+      revalidatePath('/live');
+    } catch (e) {
+      console.warn('Cache revalidation warning:', e);
+    }
 
     return NextResponse.json({
       success: true,

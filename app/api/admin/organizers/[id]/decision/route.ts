@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import crypto from 'crypto';
 import connectDB from '@/lib/db';
 import Organizer from '@/models/Organizer';
@@ -67,6 +68,11 @@ export async function POST(
         organizer.passwordHash = await hashPassword(tempPassword);
         organizer.sessionVersion = (organizer.sessionVersion || 0) + 1;
         await organizer.save();
+    try {
+      revalidatePath('/');
+    } catch (e) {
+      console.warn('Cache revalidation warning:', e);
+    }
 
         return NextResponse.json({
           success: true,
@@ -80,6 +86,11 @@ export async function POST(
     }
 
     await organizer.save();
+    try {
+      revalidatePath('/');
+    } catch (e) {
+      console.warn('Cache revalidation warning:', e);
+    }
 
     return NextResponse.json({
       success: true,

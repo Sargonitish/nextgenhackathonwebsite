@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import connectDB from '@/lib/db';
 import Organizer from '@/models/Organizer';
 import { requireRole } from '@/lib/auth';
@@ -16,6 +17,11 @@ export async function GET(
     const organizer = await Organizer.findById(params.id).lean();
     if (!organizer) {
       return NextResponse.json({ error: 'Organizer not found' }, { status: 404 });
+    }
+    try {
+      revalidatePath('/');
+    } catch (e) {
+      console.warn('Cache revalidation warning:', e);
     }
 
     return NextResponse.json({ organizer });
@@ -40,6 +46,11 @@ export async function PATCH(
     if (!organizer) {
       return NextResponse.json({ error: 'Organizer not found' }, { status: 404 });
     }
+    try {
+      revalidatePath('/');
+    } catch (e) {
+      console.warn('Cache revalidation warning:', e);
+    }
 
     // Allowed editable fields
     if (body.name) organizer.name = body.name.trim();
@@ -52,6 +63,11 @@ export async function PATCH(
     if (body.showOnWebsite !== undefined) organizer.showOnWebsite = body.showOnWebsite;
 
     await organizer.save();
+    try {
+      revalidatePath('/');
+    } catch (e) {
+      console.warn('Cache revalidation warning:', e);
+    }
 
     return NextResponse.json({
       success: true,
@@ -77,6 +93,11 @@ export async function DELETE(
     const organizer = await Organizer.findByIdAndDelete(params.id);
     if (!organizer) {
       return NextResponse.json({ error: 'Organizer not found' }, { status: 404 });
+    }
+    try {
+      revalidatePath('/');
+    } catch (e) {
+      console.warn('Cache revalidation warning:', e);
     }
 
     return NextResponse.json({
