@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   QrCode,
   Users,
@@ -11,7 +11,9 @@ import {
   LogOut,
   Shield,
   Loader2,
-  ExternalLink,
+  CreditCard,
+  Menu,
+  X,
 } from 'lucide-react';
 
 interface OrganizerProfile {
@@ -24,18 +26,21 @@ interface OrganizerProfile {
     checkin: boolean;
     viewTeams: boolean;
     viewContacts: boolean;
+    managePayments?: boolean;
   };
 }
 
-export default function OrganizerPortalLayout({
+function OrganizerPortalShell({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const [profile, setProfile] = useState<OrganizerProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     fetch('/api/organizer/profile')
@@ -57,6 +62,10 @@ export default function OrganizerPortalLayout({
       .finally(() => setLoading(false));
   }, [router]);
 
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname, searchParams]);
+
   const handleLogout = async () => {
     try {
       await fetch('/api/organizer/auth/logout', { method: 'POST' });
@@ -69,11 +78,17 @@ export default function OrganizerPortalLayout({
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#05070F] text-slate-100 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-cyan-400" />
+      <div className="min-h-screen bg-[#07090f] text-slate-100 flex items-center justify-center">
+        <Loader2 className="w-7 h-7 animate-spin text-cyan-400" />
       </div>
     );
   }
+
+  const canCheckin = profile?.permissions?.checkin ?? true;
+  const canViewTeams = profile?.permissions?.viewTeams ?? true;
+  const canManagePayments = Boolean(profile?.permissions?.managePayments);
+  const isPendingPaymentsTab =
+    pathname === '/organizer/teams' && searchParams.get('paymentStatus') === 'pending';
 
   const navLinks = [
     {
@@ -81,100 +96,180 @@ export default function OrganizerPortalLayout({
       href: '/organizer',
       icon: LayoutDashboard,
       active: pathname === '/organizer',
-    },
-    {
-      label: 'Desk Scanner',
-      href: '/checkin?from=/organizer',
-      icon: QrCode,
-      active: pathname === '/checkin',
-      highlight: true,
+      show: true,
     },
     {
       label: 'Participant Roster',
       href: '/organizer/teams',
       icon: Users,
-      active: pathname === '/organizer/teams',
+      active: pathname === '/organizer/teams' && !isPendingPaymentsTab,
+      show: canViewTeams,
+    },
+    {
+      label: 'Payment Approvals',
+      href: '/organizer/teams?paymentStatus=pending',
+      icon: CreditCard,
+      active: isPendingPaymentsTab,
+      show: canManagePayments && canViewTeams,
+    },
+    {
+      label: 'Desk QR Scanner',
+      href: '/checkin?from=/organizer',
+      icon: QrCode,
+      active: pathname === '/checkin',
+      highlight: true,
+      show: canCheckin,
     },
     {
       label: 'My Account',
       href: '/organizer/profile',
       icon: User,
       active: pathname === '/organizer/profile',
+      show: true,
     },
-  ];
+  ].filter((item) => item.show);
 
   return (
-    <div className="min-h-screen bg-[#05070F] text-slate-100 flex flex-col selection:bg-cyan-500/30">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-40 bg-[#0a0f1d]/90 backdrop-blur-md border-b border-slate-800/80 px-4 py-3">
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/organizer"
-              className="flex items-center gap-2 font-mono font-bold text-white text-base tracking-tight hover:opacity-80 transition"
-            >
-              <div className="w-7 h-7 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
-                <Shield className="w-4 h-4" />
-              </div>
-              <span>HACKX <span className="text-cyan-400">CREW</span></span>
-            </Link>
-
-            {profile && (
-              <span className="hidden sm:inline-block text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 uppercase">
-                {profile.duty.replace('_', ' ')}
-              </span>
-            )}
+    <div className="min-h-screen bg-[#07090f] text-slate-100 flex flex-col lg:flex-row selection:bg-cyan-500/30">
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[#0b0e17] border-r border-white/10">
+        <div className="px-5 py-5 border-b border-white/10 flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+            <Shield className="w-4 h-4" />
           </div>
-
-          <div className="flex items-center gap-2 sm:gap-4">
-            <div className="text-right hidden sm:block">
-              <div className="text-xs font-semibold text-slate-200">{profile?.name}</div>
-              <div className="text-[10px] font-mono text-cyan-400">@{profile?.username}</div>
+          <div>
+            <div className="font-mono font-bold text-sm tracking-tight text-white">
+              HACKX <span className="text-cyan-400">CREW</span>
             </div>
-
-            <button
-              onClick={handleLogout}
-              title="Sign Out"
-              className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-rose-400 hover:border-rose-500/40 transition"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            <div className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">
+              Operations Console
+            </div>
           </div>
         </div>
 
-        {/* Mobile / Desktop Nav Tabs */}
-        <div className="max-w-5xl mx-auto mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-around sm:justify-start sm:gap-2">
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Organizer navigation">
           {navLinks.map((link) => {
             const Icon = link.icon;
             return (
               <Link
                 key={link.href}
                 href={link.href}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-medium transition-all ${
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium transition-colors min-h-[44px] ${
                   link.active
-                    ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/30'
+                    ? 'bg-white/10 text-white border border-white/15'
                     : link.highlight
-                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+                      ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20'
+                      : 'text-slate-400 hover:text-white hover:bg-white/5 border border-transparent'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-4 h-4 shrink-0" />
                 <span>{link.label}</span>
               </Link>
             );
           })}
+        </nav>
+
+        <div className="p-4 border-t border-white/10 space-y-3">
+          {profile && (
+            <div className="px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/10">
+              <div className="text-xs font-semibold text-white truncate">{profile.name}</div>
+              <div className="text-[11px] font-mono text-cyan-400 truncate">@{profile.username}</div>
+              <div className="text-[10px] font-mono text-slate-400 uppercase mt-1">
+                {profile.duty.replace('_', ' ')}
+              </div>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-rose-500/15 border border-white/10 hover:border-rose-500/30 text-xs font-medium text-slate-300 hover:text-rose-300 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
         </div>
+      </aside>
+
+      {/* Mobile Top Header */}
+      <header className="lg:hidden sticky top-0 z-40 bg-[#0b0e17]/95 backdrop-blur-md border-b border-white/10">
+        <div className="px-4 py-3 flex items-center justify-between gap-3">
+          <Link href="/organizer" className="flex items-center gap-2 font-mono font-bold text-white text-sm">
+            <div className="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+              <Shield className="w-4 h-4" />
+            </div>
+            <span>HACKX <span className="text-cyan-400">CREW</span></span>
+          </Link>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label="Sign Out"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white/[0.04] border border-white/10 text-slate-300 hover:text-rose-300"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="Toggle navigation menu"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white/[0.04] border border-white/10 text-slate-200"
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
+        </div>
+
+        {mobileMenuOpen && (
+          <nav className="px-4 pb-4 pt-2 border-t border-white/10 space-y-1.5" aria-label="Mobile organizer navigation">
+            {navLinks.map((link) => {
+              const Icon = link.icon;
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium min-h-[44px] ${
+                    link.active
+                      ? 'bg-white/10 text-white border border-white/15'
+                      : 'text-slate-300 hover:bg-white/5 border border-transparent'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{link.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        )}
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 lg:p-8">
-        {children}
-      </main>
-
-      {/* Footer */}
-      <footer className="border-t border-slate-900 py-4 text-center text-[11px] font-mono text-slate-600">
-        College Hackathon Operations Engine • Organizer Session Active
-      </footer>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
+          {children}
+        </main>
+        <footer className="border-t border-white/10 py-4 px-6 text-center text-[11px] font-mono text-slate-500">
+          HACKX Operations Portal — Organizer Session Active
+        </footer>
+      </div>
     </div>
+  );
+}
+
+export default function OrganizerPortalLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#07090f] text-slate-100 flex items-center justify-center">
+          <Loader2 className="w-7 h-7 animate-spin text-cyan-400" />
+        </div>
+      }
+    >
+      <OrganizerPortalShell>{children}</OrganizerPortalShell>
+    </Suspense>
   );
 }

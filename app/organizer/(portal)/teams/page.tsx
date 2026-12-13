@@ -1,24 +1,27 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   Users,
   Search,
   CheckCircle2,
   Clock,
-  ChevronDown,
-  ChevronUp,
   QrCode,
-  ShieldAlert,
   Loader2,
   Phone,
   Mail,
   GraduationCap,
   Building,
-  ArrowRight,
   Layers,
   X,
+  Copy,
+  Check,
+  CreditCard,
+  Send,
+  Image as ImageIcon,
+  ZoomIn,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -61,24 +64,54 @@ interface TrackStat {
   participantCount: number;
 }
 
-export default function OrganizerTeamsPage() {
+function OrganizerTeamsContent() {
+  const searchParams = useSearchParams();
+  const initialPayment = (searchParams.get('paymentStatus') || 'all') as
+    | 'all'
+    | 'pending'
+    | 'verified'
+    | 'rejected'
+    | 'free';
+  const initialTrack = searchParams.get('track') || 'all';
+
   const [teams, setTeams] = useState<TeamItem[]>([]);
   const [trackStats, setTrackStats] = useState<TrackStat[]>([]);
   const [overallTeamsCount, setOverallTeamsCount] = useState(0);
-  const [selectedTrack, setSelectedTrack] = useState<string>('all');
+  const [selectedTrack, setSelectedTrack] = useState<string>(initialTrack);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<'all' | 'checkedIn' | 'pending'>('all');
-  const [paymentFilter, setPaymentFilter] = useState<'all' | 'pending' | 'verified' | 'rejected' | 'free'>('all');
+  const [paymentFilter, setPaymentFilter] = useState<
+    'all' | 'pending' | 'verified' | 'rejected' | 'free'
+  >(initialPayment);
   const [canManagePayments, setCanManagePayments] = useState(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
-  const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);
+
+  // Selected team for Master-Detail inspector
+  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+
   const [screenshotUrls, setScreenshotUrls] = useState<Record<string, string>>({});
   const [loadingShotId, setLoadingShotId] = useState<string | null>(null);
+  const [zoomedShotUrl, setZoomedShotUrl] = useState<string | null>(null);
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
   const [busyTeamId, setBusyTeamId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    const paramPay = searchParams.get('paymentStatus');
+    if (paramPay && ['all', 'pending', 'verified', 'rejected', 'free'].includes(paramPay)) {
+      setPaymentFilter(paramPay as any);
+      setPage(1);
+    }
+    const paramTrack = searchParams.get('track');
+    if (paramTrack) {
+      setSelectedTrack(paramTrack);
+      setPage(1);
+    }
+  }, [searchParams]);
 
   const fetchTeams = useCallback(async () => {
     try {
@@ -96,18 +129,44 @@ export default function OrganizerTeamsPage() {
         throw new Error('Failed to load teams');
       }
       const data = await res.json();
-      setTeams(data.teams || []);
+      const loaded: TeamItem[] = data.teams || [];
+      setTeams(loaded);
       setTrackStats(data.trackStats || []);
       setOverallTeamsCount(data.overallTeamsCount ?? data.pagination?.total ?? 0);
       setCanManagePayments(Boolean(data.permissions?.managePayments));
       setTotalPages(data.pagination?.pages || 1);
       setTotalCount(data.pagination?.total || 0);
+
+      setSelectedTeamId((prev) => {
+        if (prev && loaded.some((t) => t._id === prev)) return prev;
+        return loaded[0]?._id || null;
+      });
     } catch (e) {
       console.error(e);
     } finally {
       setLoading(false);
     }
   }, [search, status, paymentFilter, selectedTrack, page]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchTeams();
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [fetchTeams]);
+
+  const selectedTeam = teams.find((t) => t._id === selectedTeamId) || null;
+
+  const copyText = async (key: string, value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      toast.success(`${label} copied`);
+      setTimeout(() => setCopiedKey(null), 1800);
+    } catch {
+      toast.error(`Failed to copy ${label}`);
+    }
+  };
 
   const handleViewScreenshot = async (teamMongoId: string) => {
     setLoadingShotId(teamMongoId);
@@ -179,51 +238,298 @@ export default function OrganizerTeamsPage() {
     }
   };
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchTeams();
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [fetchTeams]);
-
-  const handleTrackToggle = (trackTitle: string) => {
-    setSelectedTrack((prev) => (prev === trackTitle ? 'all' : trackTitle));
+  const handleTrackClick = (title: string) => {
     setPage(1);
+    setSelectedTrack((prev) => (prev === title ? 'all' : title));
   };
 
-  const toggleExpand = (id: string) => {
-    setExpandedTeamId(expandedTeamId === id ? null : id);
+  const renderPaymentBadge = (t: TeamItem) => {
+    const st = t.paymentStatus || 'free';
+    if (st === 'verified') {
+      return (
+        <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+          Verified {t.paymentAmount ? `(INR ${t.paymentAmount})` : ''}
+        </span>
+      );
+    }
+    if (st === 'pending') {
+      return (
+        <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+          Pending {t.paymentAmount ? `(INR ${t.paymentAmount})` : ''}
+        </span>
+      );
+    }
+    if (st === 'rejected') {
+      return (
+        <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">
+          Rejected
+        </span>
+      );
+    }
+    return (
+      <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-white/[0.06] text-slate-300 border border-white/10">
+        Free
+      </span>
+    );
+  };
+
+  const renderInspectorContent = (team: TeamItem) => {
+    const isBusy = busyTeamId === team._id;
+    const shotUrl = screenshotUrls[team._id];
+
+    return (
+      <div className="space-y-5">
+        {/* Inspector Header */}
+        <div className="flex items-start justify-between gap-3 pb-4 border-b border-white/10">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-md font-mono font-bold text-xs bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                {team.teamId}
+              </span>
+              {canManagePayments && renderPaymentBadge(team)}
+            </div>
+            <h2 className="text-lg font-bold text-white mt-2 break-words">{team.teamName}</h2>
+            <p className="text-xs text-slate-400 mt-0.5">Track: {team.track}</p>
+          </div>
+
+          <Link
+            href={`/checkin?manual=${team.teamId}&from=/organizer/teams`}
+            className="shrink-0 min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold flex items-center gap-1.5 transition"
+          >
+            <QrCode className="w-4 h-4" />
+            <span>{team.checkedIn ? 'Check-In' : 'Check In'}</span>
+          </Link>
+        </div>
+
+        {/* Attendance Summary */}
+        <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between text-xs">
+          <span className="text-slate-400">Desk Attendance</span>
+          {team.checkedIn ? (
+            <span className="text-emerald-300 font-medium flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4" />
+              Checked In
+              {team.checkedInAt ? ` (${new Date(team.checkedInAt).toLocaleTimeString()})` : ''}
+            </span>
+          ) : (
+            <span className="text-amber-300 font-medium flex items-center gap-1.5">
+              <Clock className="w-4 h-4" /> Pending Arrival
+            </span>
+          )}
+        </div>
+
+        {/* Payment & Email Controls (Manage Payments Permission) */}
+        {canManagePayments && (
+          <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                <CreditCard className="w-4 h-4 text-cyan-400" />
+                <span>Payment &amp; Ticket Email</span>
+              </div>
+              <span className="text-[11px] font-mono text-slate-400">
+                Email: {team.emailStatus || 'not_sent'}
+              </span>
+            </div>
+
+            {team.paymentRef && (
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-black/30 border border-white/10">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono text-slate-400 uppercase">UTR Reference</div>
+                  <div className="text-xs font-mono text-cyan-300 truncate">{team.paymentRef}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyText(`utr-${team._id}`, team.paymentRef!, 'UTR')}
+                  className="min-h-[36px] px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-200 flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  {copiedKey === `utr-${team._id}` ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>Copy</span>
+                </button>
+              </div>
+            )}
+
+            {team.paymentRejectionReason && (
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-xs text-rose-200">
+                Rejection reason: {team.paymentRejectionReason}
+              </div>
+            )}
+
+            {team.paymentVerifiedBy?.name && (
+              <div className="text-[11px] text-slate-400">
+                Reviewed by {team.paymentVerifiedBy.name}
+                {team.paymentVerifiedBy.at
+                  ? ` on ${new Date(team.paymentVerifiedBy.at).toLocaleString()}`
+                  : ''}
+              </div>
+            )}
+
+            {/* Screenshot Viewer */}
+            {team.paymentScreenshotId && (
+              <div className="space-y-2">
+                {!shotUrl ? (
+                  <button
+                    type="button"
+                    disabled={loadingShotId === team._id}
+                    onClick={() => handleViewScreenshot(team._id)}
+                    className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/10 border border-white/15 text-xs font-semibold text-white flex items-center justify-center gap-2 transition cursor-pointer"
+                  >
+                    <ImageIcon className="w-4 h-4 text-cyan-400" />
+                    <span>
+                      {loadingShotId === team._id
+                        ? 'Loading Signed Screenshot...'
+                        : 'View Payment Screenshot'}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="space-y-2">
+                    <div
+                      onClick={() => setZoomedShotUrl(shotUrl)}
+                      className="relative group rounded-xl overflow-hidden border border-white/15 bg-black cursor-zoom-in"
+                    >
+                      <img
+                        src={shotUrl}
+                        alt="Payment Screenshot"
+                        className="w-full max-h-64 object-contain"
+                      />
+                      <div className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-black/75 text-[11px] text-white flex items-center gap-1 opacity-90">
+                        <ZoomIn className="w-3.5 h-3.5" /> Zoom
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Action Buttons */}
+            {(team.paymentStatus === 'pending' || team.paymentStatus === 'rejected') && (
+              <div className="space-y-2.5 pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handlePaymentDecision(team._id, 'verify')}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold flex items-center justify-center gap-2 transition disabled:opacity-40 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{isBusy ? 'Processing...' : 'Verify Payment & Send Ticket'}</span>
+                </button>
+
+                {team.paymentStatus === 'pending' && (
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={rejectReasons[team._id] || ''}
+                      onChange={(e) =>
+                        setRejectReasons((prev) => ({ ...prev, [team._id]: e.target.value }))
+                      }
+                      placeholder="Reason for rejection..."
+                      className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handlePaymentDecision(team._id, 'reject')}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-bold shrink-0 disabled:opacity-40 cursor-pointer"
+                    >
+                      Reject Pending
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(team.paymentStatus === 'free' ||
+              team.paymentStatus === 'verified' ||
+              !team.paymentStatus) && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => handleSendConfirmationEmail(team._id)}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-bold flex items-center justify-center gap-2 transition disabled:opacity-40 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>{isBusy ? 'Sending...' : 'Send Confirmation Email'}</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Member Roster */}
+        <div className="space-y-3">
+          <div className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+            Team Members ({team.members.length})
+          </div>
+          <div className="space-y-2.5">
+            {team.members.map((m, idx) => (
+              <div
+                key={m._id || idx}
+                className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-white">{m.name}</span>
+                  {m.isLeader && (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                      Leader
+                    </span>
+                  )}
+                </div>
+                <div className="text-slate-400 flex items-center gap-2">
+                  <Building className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span className="truncate">
+                    {m.college} ({m.department})
+                  </span>
+                </div>
+                <div className="text-slate-400 flex items-center gap-2">
+                  <GraduationCap className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span>
+                    Year {m.year}
+                    {m.registerNumber ? ` — Reg: ${m.registerNumber}` : ''}
+                  </span>
+                </div>
+                <div className="text-slate-300 flex items-center gap-2 font-mono">
+                  <Phone className="w-3.5 h-3.5 text-cyan-400/70 shrink-0" />
+                  <span>{m.phone}</span>
+                </div>
+                {m.email && (
+                  <div className="text-slate-300 flex items-center gap-2 font-mono">
+                    <Mail className="w-3.5 h-3.5 text-cyan-400/70 shrink-0" />
+                    <span className="truncate">{m.email}</span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
   };
 
   return (
     <div className="space-y-6">
-      {/* Page Title */}
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold font-mono tracking-tight text-white flex items-center gap-2">
-            <Users className="w-6 h-6 text-cyan-400" />
-            Participant Roster
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-400">
-            Desk lookup with privacy-masked contacts ({totalCount} total teams)
+          <h1 className="text-2xl font-bold text-white tracking-tight">Participant Roster</h1>
+          <p className="text-xs text-slate-400 mt-1">
+            Select a team on the left to inspect members, payment proof, and check-in status.
           </p>
         </div>
 
-        <Link
-          href="/checkin?from=/organizer/teams"
-          className="self-start sm:self-center px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-mono font-bold text-xs flex items-center gap-2 shadow-lg shadow-emerald-500/20 transition"
-        >
-          <QrCode className="w-4 h-4" /> Open Desk Scanner
-        </Link>
+        <div className="text-xs font-mono text-slate-300 bg-[#0b0e17] px-3.5 py-2 rounded-xl border border-white/10 self-start sm:self-center">
+          Showing <span className="text-white font-bold">{teams.length}</span> of{' '}
+          <span className="text-cyan-400 font-bold">{totalCount}</span> teams
+        </div>
       </div>
 
-      {/* Clickable Tracks Overview & Filter Strip */}
+      {/* Track Filter Chips */}
       {trackStats.length > 0 && (
-        <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-slate-300">
-              <Layers className="w-4 h-4 text-cyan-400" />
-              <span>Filter by Innovation Track</span>
+        <div className="bg-[#0b0e17] border border-white/10 rounded-2xl p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-mono text-slate-400 uppercase tracking-wider">
+              <Layers className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Tracks</span>
             </div>
             {selectedTrack !== 'all' && (
               <button
@@ -232,74 +538,43 @@ export default function OrganizerTeamsPage() {
                   setSelectedTrack('all');
                   setPage(1);
                 }}
-                className="text-xs font-mono text-cyan-300 hover:text-cyan-200 inline-flex items-center gap-1 cursor-pointer"
+                className="text-xs font-mono text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>Clear track filter</span>
+                <span>Clear Track</span>
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => {
                 setSelectedTrack('all');
                 setPage(1);
               }}
-              className={`text-left p-3 rounded-xl border transition flex items-center justify-between gap-3 cursor-pointer ${
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
                 selectedTrack === 'all'
-                  ? 'bg-cyan-500/15 border-cyan-400/60 text-white shadow-sm shadow-cyan-500/10'
-                  : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
+                  ? 'bg-white/15 border-white/30 text-white'
+                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-white'
               }`}
             >
-              <div className="min-w-0">
-                <div className="font-mono text-xs font-bold truncate">All Tracks</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  Show all registered teams
-                </div>
-              </div>
-              <span
-                className={`px-2.5 py-1 rounded-lg font-mono text-xs font-bold shrink-0 ${
-                  selectedTrack === 'all'
-                    ? 'bg-cyan-400/20 text-cyan-300'
-                    : 'bg-slate-900 text-slate-400'
-                }`}
-              >
-                {overallTeamsCount}
-              </span>
+              All ({overallTeamsCount})
             </button>
-
-            {trackStats.map((t) => {
-              const isSelected = selectedTrack === t.title;
+            {trackStats.map((tr) => {
+              const isSelected = selectedTrack === tr.title;
               return (
                 <button
-                  key={t.title}
+                  key={tr.title}
                   type="button"
-                  onClick={() => handleTrackToggle(t.title)}
-                  aria-pressed={isSelected}
-                  className={`text-left p-3 rounded-xl border transition flex items-center justify-between gap-3 cursor-pointer ${
+                  onClick={() => handleTrackClick(tr.title)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
                     isSelected
-                      ? 'bg-cyan-500/15 border-cyan-400/60 text-white shadow-sm shadow-cyan-500/10'
-                      : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
+                      ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                      : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-white'
                   }`}
                 >
-                  <div className="min-w-0">
-                    <div className="font-mono text-xs font-bold truncate">{t.title}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">
-                      {t.participantCount} {t.participantCount === 1 ? 'participant' : 'participants'}
-                      {isSelected ? ' • Click to show all' : ''}
-                    </div>
-                  </div>
-                  <span
-                    className={`px-2.5 py-1 rounded-lg font-mono text-xs font-bold shrink-0 ${
-                      isSelected
-                        ? 'bg-cyan-400/20 text-cyan-300'
-                        : 'bg-slate-900 text-slate-400'
-                    }`}
-                  >
-                    {t.teamCount}
-                  </span>
+                  {tr.title} ({tr.teamCount})
                 </button>
               );
             })}
@@ -307,41 +582,45 @@ export default function OrganizerTeamsPage() {
         </div>
       )}
 
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row gap-3 bg-slate-900/60 p-4 rounded-xl border border-slate-800">
+      {/* Search & Status Filters */}
+      <div className="bg-[#0b0e17] border border-white/10 rounded-2xl p-4 flex flex-col lg:flex-row gap-3">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-500" />
+          <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-500" />
           <input
             type="text"
-            placeholder="Search by Team ID (e.g. HACKX-0001), team name, or member name..."
+            placeholder={
+              canManagePayments
+                ? 'Search Team ID, team name, member, UTR, or leader email...'
+                : 'Search Team ID, team name, or member name...'
+            }
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
               setPage(1);
             }}
-            className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500"
+            className="w-full min-h-[44px] pl-10 pr-3 py-2 bg-black/30 border border-white/10 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
           />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {(['all', 'pending', 'checkedIn'] as const).map((s) => (
             <button
               key={s}
+              type="button"
               onClick={() => {
                 setStatus(s);
                 setPage(1);
               }}
-              className={`px-3 py-2 rounded-lg text-xs font-mono capitalize transition ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-medium border transition cursor-pointer ${
                 status === s
-                  ? 'bg-cyan-500/10 border border-cyan-500/40 text-cyan-300'
-                  : 'bg-slate-950/60 text-slate-400 hover:text-slate-200 border border-slate-800'
+                  ? 'bg-white/15 border-white/30 text-white'
+                  : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-white'
               }`}
             >
-              {s === 'all' && 'All'}
-              {s === 'pending' && '⏳ Pending'}
-              {s === 'checkedIn' && '✅ Checked-In'}
+              {s === 'all' ? 'All Attendance' : s === 'pending' ? 'Not Checked In' : 'Checked In'}
             </button>
           ))}
+
           {canManagePayments && (
             <select
               value={paymentFilter}
@@ -349,7 +628,7 @@ export default function OrganizerTeamsPage() {
                 setPaymentFilter(e.target.value as any);
                 setPage(1);
               }}
-              className="px-3 py-2 rounded-lg text-xs font-mono bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-cyan-500"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-medium bg-black/30 border border-white/10 text-white focus:outline-none focus:border-cyan-400"
             >
               <option value="all">All Payments</option>
               <option value="pending">Payment Pending</option>
@@ -361,293 +640,169 @@ export default function OrganizerTeamsPage() {
         </div>
       </div>
 
-      {/* Teams List */}
+      {/* Master-Detail Split View */}
       {loading ? (
         <div className="py-20 flex flex-col items-center justify-center text-slate-500">
-          <Loader2 className="w-8 h-8 animate-spin text-cyan-400 mb-2" />
-          <span className="text-xs font-mono">Loading participants...</span>
+          <Loader2 className="w-7 h-7 animate-spin text-cyan-400 mb-2" />
+          <span className="text-xs font-mono">Loading teams...</span>
         </div>
       ) : teams.length === 0 ? (
-        <div className="py-16 text-center bg-slate-900/20 border border-dashed border-slate-800 rounded-2xl">
+        <div className="py-16 text-center bg-[#0b0e17] border border-dashed border-white/15 rounded-2xl">
           <Users className="w-10 h-10 text-slate-600 mx-auto mb-2" />
-          <p className="text-sm text-slate-400 font-mono">No matching teams found.</p>
+          <p className="text-sm text-slate-400">No matching teams found.</p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {teams.map((t) => {
-            const isExpanded = expandedTeamId === t._id;
-            const leader = t.members.find((m) => m.isLeader) || t.members[0];
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Pane: Team List */}
+          <div className="lg:col-span-7 space-y-2.5">
+            {teams.map((t) => {
+              const isSelected = t._id === selectedTeamId;
+              const leader = t.members.find((m) => m.isLeader) || t.members[0];
 
-            return (
-              <div
-                key={t._id}
-                className="bg-[#0b101d] border border-slate-800/80 rounded-xl overflow-hidden hover:border-slate-700 transition"
-              >
-                {/* Team Card Summary Header */}
-                <div
-                  onClick={() => toggleExpand(t._id)}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none"
+              return (
+                <button
+                  key={t._id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedTeamId(t._id);
+                    setMobileDrawerOpen(true);
+                  }}
+                  className={`w-full text-left p-4 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer ${
+                    isSelected
+                      ? 'bg-white/[0.07] border-cyan-400/60'
+                      : 'bg-[#0b0e17] border-white/10 hover:border-white/25'
+                  }`}
                 >
-                  <div className="flex items-start sm:items-center gap-3">
-                    <div className="flex flex-col">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded font-mono font-bold text-xs bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                          {t.teamId}
-                        </span>
-                        <h3 className="font-bold text-slate-100 text-sm">{t.teamName}</h3>
-                      </div>
-                      <div className="text-xs text-slate-400 mt-1 flex flex-wrap items-center gap-2">
-                        <span>Lead: <strong className="text-slate-300">{leader?.name}</strong></span>
-                        <span>•</span>
-                        <span>{t.members.length} members</span>
-                        <span>•</span>
-                        <span className="text-slate-500 font-mono">Track: {t.track}</span>
-                      </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md font-mono font-bold text-[11px] bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">
+                        {t.teamId}
+                      </span>
+                      <span className="font-semibold text-sm text-white truncate">
+                        {t.teamName}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-400 flex flex-wrap items-center gap-2">
+                      <span>Lead: {leader?.name}</span>
+                      <span>•</span>
+                      <span>{t.members.length} members</span>
+                      <span>•</span>
+                      <span className="text-slate-400">{t.track}</span>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-800/60">
-                    {canManagePayments && (
-                      <span
-                        className={`text-[10px] font-mono px-2.5 py-1 rounded-full uppercase tracking-wider font-semibold ${
-                          t.paymentStatus === 'verified'
-                            ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30'
-                            : t.paymentStatus === 'pending'
-                              ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30'
-                              : t.paymentStatus === 'rejected'
-                                ? 'bg-rose-500/10 text-rose-300 border border-rose-500/30'
-                                : 'bg-slate-800 text-slate-300 border border-slate-700'
-                        }`}
-                      >
-                        {t.paymentStatus && t.paymentStatus !== 'free'
-                          ? `${t.paymentStatus} (INR ${t.paymentAmount || 0})`
-                          : 'Free'}
-                      </span>
-                    )}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {canManagePayments && renderPaymentBadge(t)}
                     <span
-                      className={`text-[10px] font-mono px-2.5 py-1 rounded-full uppercase tracking-wider font-semibold ${
+                      className={`text-[11px] font-mono px-2.5 py-0.5 rounded-full border ${
                         t.checkedIn
-                          ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                          : 'bg-amber-500/10 text-amber-400 border border-amber-500/30'
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          : 'bg-white/[0.04] text-slate-400 border-white/10'
                       }`}
                     >
-                      {t.checkedIn ? '✅ Checked In' : '⏳ Pending'}
+                      {t.checkedIn ? 'Checked In' : 'Not Arrived'}
                     </span>
-
-                    <button
-                      type="button"
-                      className="p-1 rounded bg-slate-900 text-slate-400 hover:text-slate-200"
-                    >
-                      {isExpanded ? (
-                        <ChevronUp className="w-4 h-4" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4" />
-                      )}
-                    </button>
                   </div>
+                </button>
+              );
+            })}
+
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between pt-4 border-t border-white/10 text-xs font-mono text-slate-400">
+                <span>
+                  Page {page} of {totalPages}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#0b0e17] border border-white/10 disabled:opacity-40 cursor-pointer"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={page >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#0b0e17] border border-white/10 disabled:opacity-40 cursor-pointer"
+                  >
+                    Next
+                  </button>
                 </div>
-
-                {/* Expanded Details */}
-                {isExpanded && (
-                  <div className="p-4 pt-0 border-t border-slate-800/60 bg-slate-950/40 space-y-4">
-                    {t.checkedIn && (
-                      <div className="mt-3 text-xs font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 p-2.5 rounded-lg flex items-center justify-between">
-                        <span>
-                          Checked in at{' '}
-                          {t.checkedInAt
-                            ? new Date(t.checkedInAt).toLocaleTimeString()
-                            : 'N/A'}{' '}
-                          {t.checkedInBy ? `by ${t.checkedInBy.name}` : ''}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="mt-3">
-                      <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider mb-2">
-                        Registered Team Members
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {t.members.map((m, idx) => (
-                          <div
-                            key={m._id || idx}
-                            className="bg-[#0b101d] border border-slate-800/80 rounded-lg p-3 text-xs space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="font-semibold text-slate-200">
-                                {m.name}
-                              </span>
-                              {m.isLeader && (
-                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">
-                                  Leader
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-slate-400 flex items-center gap-1.5">
-                              <Building className="w-3.5 h-3.5 text-slate-500" />
-                              <span>{m.college} ({m.department})</span>
-                            </div>
-                            <div className="text-slate-400 flex items-center gap-1.5">
-                              <GraduationCap className="w-3.5 h-3.5 text-slate-500" />
-                              <span>Year: {m.year} {(m as any).registerNumber ? `• Reg: ${(m as any).registerNumber}` : ''}</span>
-                            </div>
-                            <div className="text-slate-400 flex items-center gap-1.5 font-mono">
-                              <Phone className="w-3.5 h-3.5 text-cyan-500/60" />
-                              <span>{m.phone}</span>
-                            </div>
-                            {m.email && (
-                              <div className="text-slate-400 flex items-center gap-1.5 font-mono">
-                                <Mail className="w-3.5 h-3.5 text-cyan-500/60" />
-                                <span>{m.email}</span>
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {canManagePayments && (
-                      <div className="p-3.5 rounded-xl border border-slate-800 bg-[#0b101d] space-y-3 text-xs font-mono">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <span className="text-slate-400 block text-[10px] uppercase">
-                              Payment &amp; Email Status
-                            </span>
-                            <span className="text-slate-100 font-bold uppercase">
-                              {t.paymentStatus || 'free'}
-                              {t.paymentAmount ? ` — INR ${t.paymentAmount}` : ''}
-                            </span>
-                            {t.paymentRef && (
-                              <span className="text-cyan-400 block text-[11px] mt-0.5">
-                                UTR: {t.paymentRef}
-                              </span>
-                            )}
-                            <span className="text-slate-400 block text-[10px] mt-0.5">
-                              Confirmation Email: {t.emailStatus || 'not_sent'}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            {t.paymentScreenshotId && (
-                              <button
-                                type="button"
-                                disabled={loadingShotId === t._id}
-                                onClick={() => handleViewScreenshot(t._id)}
-                                className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold"
-                              >
-                                {loadingShotId === t._id ? 'Loading...' : 'View Screenshot'}
-                              </button>
-                            )}
-                            {(t.paymentStatus === 'free' || t.paymentStatus === 'verified' || !t.paymentStatus) && (
-                              <button
-                                type="button"
-                                disabled={busyTeamId === t._id}
-                                onClick={() => handleSendConfirmationEmail(t._id)}
-                                className="px-3 py-1.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/30 font-bold disabled:opacity-40"
-                              >
-                                Send Confirmation Email
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {screenshotUrls[t._id] && (
-                          <div className="space-y-1.5">
-                            <img
-                              src={screenshotUrls[t._id]}
-                              alt="Payment Screenshot"
-                              className="max-h-60 rounded border border-slate-700 bg-black object-contain"
-                            />
-                            <a
-                              href={screenshotUrls[t._id]}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-block text-[11px] text-cyan-400 underline"
-                            >
-                              Open signed screenshot in new tab
-                            </a>
-                          </div>
-                        )}
-
-                        {(t.paymentStatus === 'pending' || t.paymentStatus === 'rejected') && (
-                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800">
-                            <button
-                              type="button"
-                              disabled={busyTeamId === t._id}
-                              onClick={() => handlePaymentDecision(t._id, 'verify')}
-                              className="px-3 py-1.5 rounded bg-emerald-500 text-black font-bold hover:bg-emerald-400 disabled:opacity-40"
-                            >
-                              Verify &amp; Send Ticket
-                            </button>
-                            {t.paymentStatus === 'pending' && (
-                              <>
-                                <input
-                                  type="text"
-                                  value={rejectReasons[t._id] || ''}
-                                  onChange={(e) =>
-                                    setRejectReasons((prev) => ({
-                                      ...prev,
-                                      [t._id]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="Rejection reason..."
-                                  className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-200"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={busyTeamId === t._id}
-                                  onClick={() => handlePaymentDecision(t._id, 'reject')}
-                                  className="px-3 py-1.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:bg-rose-500/30 font-bold disabled:opacity-40"
-                                >
-                                  Reject Pending
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="pt-2 flex justify-end">
-                      <Link
-                        href={`/checkin?manual=${t.teamId}&from=/organizer/teams`}
-                        className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-mono font-bold flex items-center gap-1.5 transition"
-                      >
-                        <QrCode className="w-3.5 h-3.5" />
-                        {t.checkedIn ? 'Review Check-In Record' : 'Check In This Team Now'}
-                      </Link>
-                    </div>
-                  </div>
-                )}
               </div>
-            );
-          })}
+            )}
+          </div>
 
-          {/* Pagination Controls */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between pt-4 border-t border-slate-800 text-xs font-mono text-slate-400">
-              <span>
-                Page {page} of {totalPages}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="px-3 py-1.5 rounded bg-slate-900 border border-slate-800 disabled:opacity-40"
-                >
-                  Previous
-                </button>
-                <button
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="px-3 py-1.5 rounded bg-slate-900 border border-slate-800 disabled:opacity-40"
-                >
-                  Next
-                </button>
+          {/* Right Pane (Desktop Sticky Inspector) */}
+          <div className="hidden lg:block lg:col-span-5 lg:sticky lg:top-6 bg-[#0b0e17] border border-white/10 rounded-2xl p-5 max-h-[calc(100vh-4rem)] overflow-y-auto">
+            {selectedTeam ? (
+              renderInspectorContent(selectedTeam)
+            ) : (
+              <div className="py-16 text-center text-xs text-slate-400">
+                Select a team from the roster to inspect its details.
               </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Slide-Over Detail Sheet */}
+      {mobileDrawerOpen && selectedTeam && (
+        <div className="lg:hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center">
+          <div className="w-full max-h-[92vh] bg-[#0b0e17] border-t sm:border border-white/15 rounded-t-2xl sm:rounded-2xl p-5 overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-white/10">
+              <span className="text-xs font-mono text-slate-400 uppercase">Team Inspector</span>
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white/5 text-slate-200"
+                aria-label="Close team inspector"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
-          )}
+            {renderInspectorContent(selectedTeam)}
+          </div>
+        </div>
+      )}
+
+      {/* Screenshot Lightbox */}
+      {zoomedShotUrl && (
+        <div
+          onClick={() => setZoomedShotUrl(null)}
+          className="fixed inset-0 z-[60] bg-black/90 flex items-center justify-center p-4 cursor-zoom-out"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomedShotUrl(null)}
+            aria-label="Close screenshot preview"
+            className="absolute top-4 right-4 min-h-[44px] min-w-[44px] rounded-full bg-white/10 text-white flex items-center justify-center"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={zoomedShotUrl}
+            alt="Zoomed Payment Screenshot"
+            className="max-w-full max-h-[90vh] object-contain rounded-xl border border-white/20"
+          />
         </div>
       )}
     </div>
+  );
+}
+
+export default function OrganizerTeamsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="py-20 flex flex-col items-center justify-center text-slate-500">
+          <Loader2 className="w-7 h-7 animate-spin text-cyan-400 mb-2" />
+          <span className="text-xs font-mono">Loading teams...</span>
+        </div>
+      }
+    >
+      <OrganizerTeamsContent />
+    </Suspense>
   );
 }

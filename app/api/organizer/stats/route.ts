@@ -22,9 +22,11 @@ export async function GET() {
       });
     }
 
-    const [totalTeams, checkedIn] = await Promise.all([
+    const [totalTeams, checkedIn, pendingPaymentsCount, verifiedPaymentsCount] = await Promise.all([
       Team.countDocuments({ eventId: activeEvent._id }),
       Team.countDocuments({ eventId: activeEvent._id, checkedIn: true }),
+      Team.countDocuments({ eventId: activeEvent._id, paymentStatus: 'pending' }),
+      Team.countDocuments({ eventId: activeEvent._id, paymentStatus: 'verified' }),
     ]);
 
     // Aggregate counts per track
@@ -41,14 +43,25 @@ export async function GET() {
       };
     });
 
+    const perms = user.organizerDoc?.permissions;
     return NextResponse.json({
       eventName: activeEvent.name,
       totalTeams,
       checkedIn,
       remaining: Math.max(0, totalTeams - checkedIn),
+      pendingPaymentsCount,
+      verifiedPaymentsCount,
+      isPaidEvent: Boolean(activeEvent.settings?.payment?.isPaid),
       tracksData,
       registrationOpen: activeEvent.settings?.registrationOpen ?? true,
       organizerName: user.name,
+      duty: user.organizerDoc?.duty || 'registration_desk',
+      permissions: {
+        checkin: Boolean(perms?.checkin),
+        viewTeams: Boolean(perms?.viewTeams),
+        viewContacts: Boolean(perms?.viewContacts),
+        managePayments: Boolean(perms?.managePayments),
+      },
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
