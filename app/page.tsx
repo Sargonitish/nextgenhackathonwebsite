@@ -231,6 +231,8 @@ export default async function HomePage() {
       {sections.contact !== false && (
         <SwissFooter
           eventName={displayName}
+          venueName={plainEvent.content?.venueName}
+          venueAddress={plainEvent.content?.venueAddress}
           contactEmail={plainEvent.content?.contactEmail}
           socials={plainEvent.content?.socials}
           builtBy={plainEvent.content?.builtBy}
