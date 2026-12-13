@@ -32,6 +32,7 @@ export default function OrganizerSignupPage() {
     type: 'student' as 'student' | 'faculty',
     duty: 'registration_desk' as
       | 'registration_desk'
+      | 'finance_verification'
       | 'tech_support'
       | 'hospitality'
       | 'logistics'
@@ -345,7 +346,10 @@ export default function OrganizerSignupPage() {
                 className="w-full px-3 py-2 bg-slate-900/80 border border-slate-800 rounded-xl text-sm text-slate-100 focus:outline-none focus:border-cyan-500 transition"
               >
                 <option value="registration_desk">
-                  Registration & Check-In Desk
+                  Registration &amp; Check-In Desk
+                </option>
+                <option value="finance_verification">
+                  Finance &amp; Payment Verification (Admin Approval Required)
                 </option>
                 <option value="tech_support">Technical Support & Mentorship</option>
                 <option value="hospitality">Hospitality & Refreshments</option>
