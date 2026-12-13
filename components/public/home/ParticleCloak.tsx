@@ -86,7 +86,7 @@ export default function ParticleCloak() {
 
     buildGrid();
 
-    if (prefersReducedMotion) {
+    if (prefersReducedMotion || isCoarsePointer) {
       drawStaticFrame();
       const onResize = () => {
         buildGrid();
@@ -99,6 +99,9 @@ export default function ParticleCloak() {
     const handlePointerMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') {
         isTouchDevice = true;
+        isPaused = true;
+        cancelAnimationFrame(rafId);
+        drawStaticFrame();
         return;
       }
       if (isTouchDevice) return;
