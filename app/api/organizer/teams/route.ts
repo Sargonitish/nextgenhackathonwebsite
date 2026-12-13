@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
     }
 
     await connectDB();
-    const event = await getActiveEvent();
+    const event = await getActiveEvent({ bypassCache: true });
     if (!event) {
       return NextResponse.json({ error: 'No active event found' }, { status: 404 });
     }
@@ -29,6 +29,7 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search')?.trim() || '';
     const track = searchParams.get('track')?.trim() || '';
     const status = searchParams.get('status')?.trim() || 'all'; // all | checkedIn | pending
+    const paymentStatus = searchParams.get('paymentStatus')?.trim() || 'all';
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.min(50, Math.max(1, parseInt(searchParams.get('limit') || '20', 10)));
     const skip = (page - 1) * limit;
@@ -45,6 +46,17 @@ export async function GET(request: NextRequest) {
       filter.checkedIn = false;
     }
 
+    if (organizer.permissions?.managePayments && paymentStatus && paymentStatus !== 'all') {
+      if (paymentStatus === 'free') {
+        filter.$and = [
+          ...(filter.$and || []),
+          { $or: [{ paymentStatus: 'free' }, { paymentStatus: { $exists: false } }] },
+        ];
+      } else if (['pending', 'verified', 'rejected'].includes(paymentStatus)) {
+        filter.paymentStatus = paymentStatus;
+      }
+    }
+
     if (search) {
       const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const searchRegex = new RegExp(escaped, 'i');
@@ -52,6 +64,9 @@ export async function GET(request: NextRequest) {
         { teamId: searchRegex },
         { teamName: searchRegex },
         { 'members.name': searchRegex },
+        ...(organizer.permissions?.managePayments
+          ? [{ paymentRef: searchRegex }, { leaderEmail: searchRegex }]
+          : []),
       ];
     }
 
@@ -126,6 +141,12 @@ export async function GET(request: NextRequest) {
       teams,
       trackStats,
       overallTeamsCount,
+      permissions: {
+        checkin: Boolean(organizer.permissions?.checkin),
+        viewTeams: Boolean(organizer.permissions?.viewTeams),
+        viewContacts: Boolean(organizer.permissions?.viewContacts),
+        managePayments: Boolean(organizer.permissions?.managePayments),
+      },
       pagination: {
         total,
         page,

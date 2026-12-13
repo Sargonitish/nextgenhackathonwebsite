@@ -59,7 +59,7 @@ export const organizerSignupSchema = z
     department: z.string().min(2, 'Department is required'),
     yearOrDesignation: z.string().min(1, 'Year or designation is required'),
     type: z.enum(['faculty', 'student']),
-    duty: z.enum(['registration_desk', 'tech_support', 'hospitality', 'logistics', 'other']),
+    duty: z.enum(['registration_desk', 'tech_support', 'hospitality', 'logistics', 'finance_verification', 'other']),
     note: z.string().optional(),
     username: z
       .string()
@@ -84,13 +84,14 @@ export const organizerLoginSchema = z.object({
 export const organizerDecisionSchema = z.object({
   action: z.enum(['approve', 'reject', 'suspend', 'reactivate', 'reset-password']),
   duty: z
-    .enum(['registration_desk', 'tech_support', 'hospitality', 'logistics', 'other'])
+    .enum(['registration_desk', 'tech_support', 'hospitality', 'logistics', 'finance_verification', 'other'])
     .optional(),
   permissions: z
     .object({
       checkin: z.boolean(),
       viewTeams: z.boolean(),
       viewContacts: z.boolean(),
+      managePayments: z.boolean().optional(),
     })
     .optional(),
   showOnWebsite: z.boolean().optional(),

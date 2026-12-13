@@ -38,7 +38,14 @@ export async function POST(
         organizer.approvedAt = new Date();
         organizer.approvedBy = admin.name;
         if (duty) organizer.duty = duty;
-        if (permissions) organizer.permissions = permissions;
+        if (permissions) {
+          organizer.permissions = {
+            checkin: Boolean(permissions.checkin),
+            viewTeams: Boolean(permissions.viewTeams),
+            viewContacts: Boolean(permissions.viewContacts),
+            managePayments: Boolean(permissions.managePayments),
+          };
+        }
         if (showOnWebsite !== undefined) organizer.showOnWebsite = showOnWebsite;
         break;
 

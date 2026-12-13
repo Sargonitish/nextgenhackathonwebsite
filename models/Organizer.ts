@@ -6,6 +6,7 @@ export type OrganizerDuty =
   | 'tech_support'
   | 'hospitality'
   | 'logistics'
+  | 'finance_verification'
   | 'other';
 export type OrganizerStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
 
@@ -13,6 +14,7 @@ export interface IOrganizerPermissions {
   checkin: boolean;
   viewTeams: boolean;
   viewContacts: boolean;
+  managePayments: boolean;
 }
 
 export interface IOrganizer extends Document {
@@ -61,7 +63,7 @@ const OrganizerSchema = new Schema<IOrganizer>(
     type: { type: String, enum: ['faculty', 'student'], required: true },
     duty: {
       type: String,
-      enum: ['registration_desk', 'tech_support', 'hospitality', 'logistics', 'other'],
+      enum: ['registration_desk', 'tech_support', 'hospitality', 'logistics', 'finance_verification', 'other'],
       required: true,
       default: 'registration_desk',
     },
@@ -85,6 +87,7 @@ const OrganizerSchema = new Schema<IOrganizer>(
       checkin: { type: Boolean, default: true },
       viewTeams: { type: Boolean, default: true },
       viewContacts: { type: Boolean, default: false },
+      managePayments: { type: Boolean, default: false },
     },
     showOnWebsite: { type: Boolean, default: false },
     sessionVersion: { type: Number, default: 0 },

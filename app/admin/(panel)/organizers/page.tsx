@@ -40,6 +40,7 @@ interface Organizer {
     checkin: boolean;
     viewTeams: boolean;
     viewContacts: boolean;
+    managePayments?: boolean;
   };
   showOnWebsite: boolean;
   checkinsDone: number;
@@ -66,6 +67,7 @@ export default function AdminOrganizersPage() {
     checkin: true,
     viewTeams: true,
     viewContacts: false,
+    managePayments: false,
   });
   const [showOnWebsite, setShowOnWebsite] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
@@ -92,7 +94,12 @@ export default function AdminOrganizersPage() {
   const openApproveModal = (org: Organizer) => {
     setSelectedOrg(org);
     setDuty(org.duty || 'registration_desk');
-    setPermissions(org.permissions || { checkin: true, viewTeams: true, viewContacts: false });
+    setPermissions({
+      checkin: org.permissions?.checkin ?? true,
+      viewTeams: org.permissions?.viewTeams ?? true,
+      viewContacts: org.permissions?.viewContacts ?? false,
+      managePayments: org.permissions?.managePayments ?? false,
+    });
     setShowOnWebsite(org.showOnWebsite || false);
     setModalMode('approve');
   };
@@ -100,7 +107,12 @@ export default function AdminOrganizersPage() {
   const openEditModal = (org: Organizer) => {
     setSelectedOrg(org);
     setDuty(org.duty || 'registration_desk');
-    setPermissions(org.permissions || { checkin: true, viewTeams: true, viewContacts: false });
+    setPermissions({
+      checkin: org.permissions?.checkin ?? true,
+      viewTeams: org.permissions?.viewTeams ?? true,
+      viewContacts: org.permissions?.viewContacts ?? false,
+      managePayments: org.permissions?.managePayments ?? false,
+    });
     setShowOnWebsite(org.showOnWebsite || false);
     setModalMode('edit');
   };
@@ -320,6 +332,11 @@ export default function AdminOrganizersPage() {
                       Check-ins: {org.checkinsDone || 0}
                     </span>
                   )}
+                  {org.permissions?.managePayments && (
+                    <span className="px-2 py-1 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                      Payments &amp; Mail
+                    </span>
+                  )}
                   {org.showOnWebsite && (
                     <span className="px-2 py-1 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">
                       🌐 Public Roster
@@ -464,6 +481,7 @@ export default function AdminOrganizersPage() {
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:outline-none focus:border-cyan-500"
                 >
                   <option value="registration_desk">Registration Desk</option>
+                  <option value="finance_verification">Finance &amp; Payment Verification</option>
                   <option value="tech_support">Tech Support</option>
                   <option value="hospitality">Hospitality</option>
                   <option value="logistics">Logistics</option>
@@ -472,9 +490,26 @@ export default function AdminOrganizersPage() {
               </div>
 
               <div className="space-y-2 pt-2 border-t border-slate-800">
-                <span className="block text-slate-400 uppercase tracking-wider text-[10px]">
-                  Permissions
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block text-slate-400 uppercase tracking-wider text-[10px]">
+                    Permissions
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDuty('finance_verification');
+                      setPermissions({
+                        checkin: false,
+                        viewTeams: true,
+                        viewContacts: true,
+                        managePayments: true,
+                      });
+                    }}
+                    className="px-2 py-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 text-[10px] font-bold"
+                  >
+                    Apply Payment &amp; Email Approver Preset
+                  </button>
+                </div>
                 <label className="flex items-center gap-2 cursor-pointer text-slate-300">
                   <input
                     type="checkbox"
@@ -501,6 +536,19 @@ export default function AdminOrganizersPage() {
                     className="rounded border-slate-800 bg-slate-900 text-cyan-500 focus:ring-0"
                   />
                   <span className="text-amber-400">View Unmasked Student Contacts</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(permissions.managePayments)}
+                    onChange={(e) =>
+                      setPermissions({ ...permissions, managePayments: e.target.checked })
+                    }
+                    className="rounded border-slate-800 bg-slate-900 text-cyan-500 focus:ring-0"
+                  />
+                  <span className="text-emerald-300">
+                    Approve Payments, View Screenshots &amp; Send Confirmation Emails
+                  </span>
                 </label>
               </div>
 

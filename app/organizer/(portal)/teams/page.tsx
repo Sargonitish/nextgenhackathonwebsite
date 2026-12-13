@@ -20,6 +20,7 @@ import {
   Layers,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 
 interface Member {
   _id?: string;
@@ -31,6 +32,7 @@ interface Member {
   present?: boolean;
   phone: string;
   email?: string;
+  registerNumber?: string;
 }
 
 interface TeamItem {
@@ -41,6 +43,15 @@ interface TeamItem {
   checkedIn: boolean;
   checkedInAt?: string;
   checkedInBy?: { name: string } | null;
+  paymentStatus?: 'free' | 'pending' | 'verified' | 'rejected';
+  paymentAmount?: number;
+  paymentRef?: string | null;
+  paymentScreenshotId?: string | null;
+  paymentRejectionReason?: string | null;
+  paymentVerifiedBy?: { name?: string; at?: string } | null;
+  emailStatus?: 'not_sent' | 'queued' | 'sent' | 'failed';
+  emailSentAt?: string | null;
+  emailLastError?: string | null;
   members: Member[];
 }
 
@@ -58,10 +69,16 @@ export default function OrganizerTeamsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<'all' | 'checkedIn' | 'pending'>('all');
+  const [paymentFilter, setPaymentFilter] = useState<'all' | 'pending' | 'verified' | 'rejected' | 'free'>('all');
+  const [canManagePayments, setCanManagePayments] = useState(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);
+  const [screenshotUrls, setScreenshotUrls] = useState<Record<string, string>>({});
+  const [loadingShotId, setLoadingShotId] = useState<string | null>(null);
+  const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
+  const [busyTeamId, setBusyTeamId] = useState<string | null>(null);
 
   const fetchTeams = useCallback(async () => {
     try {
@@ -69,6 +86,7 @@ export default function OrganizerTeamsPage() {
       const query = new URLSearchParams({
         search,
         status,
+        paymentStatus: paymentFilter,
         track: selectedTrack,
         page: page.toString(),
         limit: '15',
@@ -81,6 +99,7 @@ export default function OrganizerTeamsPage() {
       setTeams(data.teams || []);
       setTrackStats(data.trackStats || []);
       setOverallTeamsCount(data.overallTeamsCount ?? data.pagination?.total ?? 0);
+      setCanManagePayments(Boolean(data.permissions?.managePayments));
       setTotalPages(data.pagination?.pages || 1);
       setTotalCount(data.pagination?.total || 0);
     } catch (e) {
@@ -88,7 +107,77 @@ export default function OrganizerTeamsPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, status, selectedTrack, page]);
+  }, [search, status, paymentFilter, selectedTrack, page]);
+
+  const handleViewScreenshot = async (teamMongoId: string) => {
+    setLoadingShotId(teamMongoId);
+    try {
+      const res = await fetch(`/api/organizer/teams/${teamMongoId}/screenshot`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to load payment screenshot');
+        return;
+      }
+      setScreenshotUrls((prev) => ({ ...prev, [teamMongoId]: data.url }));
+    } catch {
+      toast.error('Network error loading payment screenshot');
+    } finally {
+      setLoadingShotId(null);
+    }
+  };
+
+  const handlePaymentDecision = async (teamMongoId: string, action: 'verify' | 'reject') => {
+    setBusyTeamId(teamMongoId);
+    try {
+      const res = await fetch(`/api/organizer/teams/${teamMongoId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action,
+          ...(action === 'reject'
+            ? { reason: rejectReasons[teamMongoId]?.trim() || 'Payment verification failed' }
+            : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || `Failed to ${action} payment`);
+        return;
+      }
+      if (data.emailWarning) {
+        toast.warning(data.emailWarning);
+      } else {
+        toast.success(action === 'verify' ? 'Payment verified!' : 'Payment rejected.');
+      }
+      fetchTeams();
+    } catch {
+      toast.error(`Network error during payment ${action}`);
+    } finally {
+      setBusyTeamId(null);
+    }
+  };
+
+  const handleSendConfirmationEmail = async (teamMongoId: string) => {
+    setBusyTeamId(teamMongoId);
+    try {
+      const res = await fetch(`/api/organizer/teams/${teamMongoId}/send-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templateKey: 'confirmation' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to send confirmation email');
+        return;
+      }
+      toast.success(data.message || 'Confirmation email sent');
+      fetchTeams();
+    } catch {
+      toast.error('Network error sending confirmation email');
+    } finally {
+      setBusyTeamId(null);
+    }
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -253,6 +342,22 @@ export default function OrganizerTeamsPage() {
               {s === 'checkedIn' && '✅ Checked-In'}
             </button>
           ))}
+          {canManagePayments && (
+            <select
+              value={paymentFilter}
+              onChange={(e) => {
+                setPaymentFilter(e.target.value as any);
+                setPage(1);
+              }}
+              className="px-3 py-2 rounded-lg text-xs font-mono bg-slate-950 border border-slate-800 text-slate-200 focus:outline-none focus:border-cyan-500"
+            >
+              <option value="all">All Payments</option>
+              <option value="pending">Payment Pending</option>
+              <option value="verified">Payment Verified</option>
+              <option value="rejected">Payment Rejected</option>
+              <option value="free">Free</option>
+            </select>
+          )}
         </div>
       </div>
 
@@ -301,7 +406,24 @@ export default function OrganizerTeamsPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-800/60">
+                  <div className="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-800/60">
+                    {canManagePayments && (
+                      <span
+                        className={`text-[10px] font-mono px-2.5 py-1 rounded-full uppercase tracking-wider font-semibold ${
+                          t.paymentStatus === 'verified'
+                            ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30'
+                            : t.paymentStatus === 'pending'
+                              ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30'
+                              : t.paymentStatus === 'rejected'
+                                ? 'bg-rose-500/10 text-rose-300 border border-rose-500/30'
+                                : 'bg-slate-800 text-slate-300 border border-slate-700'
+                        }`}
+                      >
+                        {t.paymentStatus && t.paymentStatus !== 'free'
+                          ? `${t.paymentStatus} (INR ${t.paymentAmount || 0})`
+                          : 'Free'}
+                      </span>
+                    )}
                     <span
                       className={`text-[10px] font-mono px-2.5 py-1 rounded-full uppercase tracking-wider font-semibold ${
                         t.checkedIn
@@ -372,10 +494,118 @@ export default function OrganizerTeamsPage() {
                               <Phone className="w-3.5 h-3.5 text-cyan-500/60" />
                               <span>{m.phone}</span>
                             </div>
+                            {m.email && (
+                              <div className="text-slate-400 flex items-center gap-1.5 font-mono">
+                                <Mail className="w-3.5 h-3.5 text-cyan-500/60" />
+                                <span>{m.email}</span>
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
                     </div>
+
+                    {canManagePayments && (
+                      <div className="p-3.5 rounded-xl border border-slate-800 bg-[#0b101d] space-y-3 text-xs font-mono">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="text-slate-400 block text-[10px] uppercase">
+                              Payment &amp; Email Status
+                            </span>
+                            <span className="text-slate-100 font-bold uppercase">
+                              {t.paymentStatus || 'free'}
+                              {t.paymentAmount ? ` — INR ${t.paymentAmount}` : ''}
+                            </span>
+                            {t.paymentRef && (
+                              <span className="text-cyan-400 block text-[11px] mt-0.5">
+                                UTR: {t.paymentRef}
+                              </span>
+                            )}
+                            <span className="text-slate-400 block text-[10px] mt-0.5">
+                              Confirmation Email: {t.emailStatus || 'not_sent'}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {t.paymentScreenshotId && (
+                              <button
+                                type="button"
+                                disabled={loadingShotId === t._id}
+                                onClick={() => handleViewScreenshot(t._id)}
+                                className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold"
+                              >
+                                {loadingShotId === t._id ? 'Loading...' : 'View Screenshot'}
+                              </button>
+                            )}
+                            {(t.paymentStatus === 'free' || t.paymentStatus === 'verified' || !t.paymentStatus) && (
+                              <button
+                                type="button"
+                                disabled={busyTeamId === t._id}
+                                onClick={() => handleSendConfirmationEmail(t._id)}
+                                className="px-3 py-1.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/30 font-bold disabled:opacity-40"
+                              >
+                                Send Confirmation Email
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {screenshotUrls[t._id] && (
+                          <div className="space-y-1.5">
+                            <img
+                              src={screenshotUrls[t._id]}
+                              alt="Payment Screenshot"
+                              className="max-h-60 rounded border border-slate-700 bg-black object-contain"
+                            />
+                            <a
+                              href={screenshotUrls[t._id]}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block text-[11px] text-cyan-400 underline"
+                            >
+                              Open signed screenshot in new tab
+                            </a>
+                          </div>
+                        )}
+
+                        {(t.paymentStatus === 'pending' || t.paymentStatus === 'rejected') && (
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800">
+                            <button
+                              type="button"
+                              disabled={busyTeamId === t._id}
+                              onClick={() => handlePaymentDecision(t._id, 'verify')}
+                              className="px-3 py-1.5 rounded bg-emerald-500 text-black font-bold hover:bg-emerald-400 disabled:opacity-40"
+                            >
+                              Verify &amp; Send Ticket
+                            </button>
+                            {t.paymentStatus === 'pending' && (
+                              <>
+                                <input
+                                  type="text"
+                                  value={rejectReasons[t._id] || ''}
+                                  onChange={(e) =>
+                                    setRejectReasons((prev) => ({
+                                      ...prev,
+                                      [t._id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Rejection reason..."
+                                  className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-200"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={busyTeamId === t._id}
+                                  onClick={() => handlePaymentDecision(t._id, 'reject')}
+                                  className="px-3 py-1.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:bg-rose-500/30 font-bold disabled:opacity-40"
+                                >
+                                  Reject Pending
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <div className="pt-2 flex justify-end">
                       <Link
