@@ -20,6 +20,9 @@ import {
   Lock,
   IndianRupee,
   Upload,
+  Copy,
+  Check,
+  Smartphone,
 } from 'lucide-react';
 import { teamRegistrationSchema } from '@/lib/validators';
 import { toast } from 'sonner';
@@ -60,6 +63,9 @@ export default function RegisterPage() {
   const [paymentScreenshotId, setPaymentScreenshotId] = useState('');
   const [paymentScreenshotName, setPaymentScreenshotName] = useState('');
   const [uploadingPayment, setUploadingPayment] = useState(false);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [upiCopied, setUpiCopied] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const { user, ticket, login, logout, refreshTicket } = useStudentAuth();
 
@@ -69,9 +75,12 @@ export default function RegisterPage() {
     handleSubmit,
     setValue,
     watch,
+    trigger,
+    setError,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(teamRegistrationSchema),
+    shouldUnregister: false,
     defaultValues: {
       teamName: '',
       track: '',
@@ -180,11 +189,73 @@ export default function RegisterPage() {
 
   const isPaidMode = Boolean(config?.settings?.payment?.isPaid);
   const paymentCfg = config?.settings?.payment;
+  const totalSteps = isPaidMode ? 3 : 2;
   const payableAmount = isPaidMode
     ? paymentCfg?.feeMode === 'per_member'
       ? (paymentCfg?.amount || 0) * (fields.length || 1)
       : paymentCfg?.amount || 0
     : 0;
+  const upiDeepLink = paymentCfg?.upiId
+    ? `upi://pay?pa=${encodeURIComponent(paymentCfg.upiId)}&pn=${encodeURIComponent(
+        config?.name || 'HACKX 2026'
+      )}&am=${encodeURIComponent(String(payableAmount))}&cu=INR`
+    : '';
+
+  const copyUpiId = async () => {
+    if (!paymentCfg?.upiId) return;
+    try {
+      await navigator.clipboard.writeText(paymentCfg.upiId);
+      setUpiCopied(true);
+      toast.success('UPI ID copied');
+      setTimeout(() => setUpiCopied(false), 2000);
+    } catch {
+      toast.error('Failed to copy UPI ID');
+    }
+  };
+
+  const handleNextStep = async () => {
+    setServerError(null);
+    if (step === 1) {
+      const ok = await trigger(['teamName', 'track']);
+      if (!ok) {
+        toast.error('Please enter your team name and select an innovation track.');
+        return;
+      }
+      setStep(2);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (step === 2 && isPaidMode) {
+      const ok = await trigger('members');
+      const currentMembers = watch('members') || [];
+      const seenEmails = new Map<string, number>();
+      let hasDupEmail = false;
+      currentMembers.forEach((m: any, idx: number) => {
+        const em = (m?.email || '').trim().toLowerCase();
+        if (!em) return;
+        if (seenEmails.has(em)) {
+          hasDupEmail = true;
+          setError(`members.${idx}.email` as any, {
+            type: 'manual',
+            message: 'Duplicate email address within team',
+          });
+        } else {
+          seenEmails.set(em, idx);
+        }
+      });
+
+      if (!ok || hasDupEmail) {
+        toast.error(
+          hasDupEmail
+            ? 'Duplicate email addresses are not allowed within the same team.'
+            : 'Please fix the highlighted member details before continuing.'
+        );
+        return;
+      }
+      setStep(3);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const handlePaymentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -272,7 +343,22 @@ export default function RegisterPage() {
               'Your Google sign-in session expired. Please sign in again to submit (your form data is preserved).'
           );
         } else {
-          toast.error(data.error || 'Failed to complete registration');
+          const errMsg: string = data.error || 'Failed to complete registration';
+          setServerError(errMsg);
+          if (/team name|track/i.test(errMsg)) {
+            setStep(1);
+            if (/team name/i.test(errMsg)) {
+              setError('teamName', { type: 'server', message: errMsg });
+            } else if (/track/i.test(errMsg)) {
+              setError('track', { type: 'server', message: errMsg });
+            }
+          } else if (/utr|payment|screenshot|upi/i.test(errMsg) && isPaidMode) {
+            setStep(3);
+          } else if (/member|email|phone|leader|register|college|department|team size/i.test(errMsg)) {
+            setStep(2);
+          }
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          toast.error(errMsg);
         }
         setSubmitState('error');
         setSubmitting(false);
@@ -517,12 +603,73 @@ export default function RegisterPage() {
           </p>
         </div>
 
+        {/* Step Progress Indicator */}
+        <div
+          className={`grid gap-2 ${isPaidMode ? 'grid-cols-3' : 'grid-cols-2'}`}
+          aria-label="Registration progress"
+        >
+          {[
+            { num: 1 as const, label: 'Team & Track' },
+            { num: 2 as const, label: 'Team Roster' },
+            ...(isPaidMode ? [{ num: 3 as const, label: 'Registration Fee' }] : []),
+          ].map((item) => {
+            const isActive = step === item.num;
+            const isCompleted = step > item.num;
+            return (
+              <button
+                key={item.num}
+                type="button"
+                disabled={item.num > step}
+                onClick={() => {
+                  if (item.num < step) {
+                    setServerError(null);
+                    setStep(item.num);
+                  }
+                }}
+                className={`p-3 border text-left transition-all min-h-[44px] ${
+                  isActive
+                    ? 'border-yellow bg-yellow/10 text-yellow shadow-hard-sm'
+                    : isCompleted
+                      ? 'border-yellow/40 bg-[#0c223f] text-offwhite hover:border-yellow cursor-pointer'
+                      : 'border-line bg-[#0c223f]/60 text-offwhite/40 cursor-not-allowed'
+                }`}
+              >
+                <div className="text-[10px] uppercase tracking-widest">
+                  STEP 0{item.num} / 0{totalSteps}
+                </div>
+                <div className="font-bold uppercase text-[11px] mt-0.5 truncate">
+                  {item.label}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {serverError && (
+          <div className="p-4 border border-red-500/60 bg-red-500/10 text-red-300 text-xs">
+            {serverError}
+          </div>
+        )}
+
         {/* Form Container */}
-        <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-6">
+        <form
+          onSubmit={(e) => {
+            if (step < totalSteps) {
+              e.preventDefault();
+              handleNextStep();
+              return;
+            }
+            setServerError(null);
+            handleSubmit(onSubmit)(e);
+          }}
+          noValidate
+          className="space-y-6"
+        >
           {/* Honeypot field */}
           <input type="text" {...register('honeypot')} className="hidden" />
 
           {/* Section 1: Team & Track */}
+          {step === 1 && (
           <div className="p-6 border border-line bg-[#0c223f] shadow-hard-sm space-y-4">
             <div className="flex items-center justify-between border-b border-line pb-3">
               <h2 className="text-sm font-bold text-offwhite flex items-center gap-2 uppercase tracking-wider">
@@ -573,8 +720,10 @@ export default function RegisterPage() {
               </div>
             </div>
           </div>
+          )}
 
           {/* Section 2: Dynamic Member Cards */}
+          {step === 2 && (
           <div className="space-y-4">
             <div className="flex items-center justify-between pt-2">
               <h2 className="text-sm font-bold text-offwhite uppercase tracking-wider">
@@ -800,36 +949,18 @@ export default function RegisterPage() {
               );
             })}
           </div>
+          )}
 
-          {/* Section 3: Rules Agreement */}
-          <div className="p-5 border border-line bg-[#0c223f]">
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                {...register('agreeRules')}
-                className="mt-0.5 w-4 h-4 border border-line bg-navy text-yellow accent-yellow focus:ring-0 cursor-pointer"
-              />
-              <span className="text-offwhite/80 leading-relaxed text-xs">
-                I hereby declare that our team will adhere to the hackathon code of conduct, all code will be written during the 24-hour sprint, and all registered members will bring valid college ID cards for registration desk check-in.
-              </span>
-            </label>
-            {errors.agreeRules && (
-              <span className="text-red-400 text-[10px] mt-1 block">
-                {errors.agreeRules.message}
-              </span>
-            )}
-          </div>
-
-          {/* Section 4: Registration Fee & UPI Payment (Paid Mode Only) */}
-          {isPaidMode && paymentCfg && (
-            <div className="p-6 border border-yellow/40 bg-[#0c223f] space-y-5">
+          {/* Section 3: Registration Fee & UPI Payment (Paid Mode Step 3) */}
+          {step === 3 && isPaidMode && paymentCfg && (
+            <div className="p-6 border border-yellow/40 bg-[#0c223f] shadow-hard-sm space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
                 <div className="flex items-center gap-2 text-yellow font-bold uppercase tracking-wider text-xs">
                   <IndianRupee className="w-4 h-4" />
-                  <span>Registration Fee &amp; UPI Payment</span>
+                  <span>3. Registration Fee &amp; UPI Payment</span>
                 </div>
                 <div className="text-right">
-                  <div className="text-base font-black text-yellow">INR {payableAmount}</div>
+                  <div className="text-lg font-black text-yellow">INR {payableAmount}</div>
                   {paymentCfg.feeMode === 'per_member' && (
                     <div className="text-[10px] text-offwhite/60">
                       INR {paymentCfg.amount} x {fields.length || 1} members
@@ -838,90 +969,136 @@ export default function RegisterPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-                <div className="space-y-3">
-                  {paymentCfg.upiQrUrl && (
-                    <div className="inline-block p-3 bg-white border border-line">
-                      <img
-                        src={paymentCfg.upiQrUrl}
-                        alt="Official UPI Payment QR Code"
-                        className="w-44 h-44 object-contain"
-                      />
-                    </div>
-                  )}
-                  {paymentCfg.upiId && (
-                    <div className="text-xs">
-                      <span className="text-offwhite/60 block text-[10px] uppercase">UPI ID</span>
-                      <code className="text-yellow font-bold select-all">{paymentCfg.upiId}</code>
-                    </div>
-                  )}
-                  {paymentCfg.instructions && (
-                    <p className="text-[11px] text-offwhite/75 leading-relaxed">
-                      {paymentCfg.instructions}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-[11px] uppercase tracking-wider text-offwhite/70 mb-1.5">
-                      UTR / UPI Transaction Reference *
-                    </label>
-                    <input
-                      type="text"
-                      value={paymentRef}
-                      onChange={(e) => setPaymentRef(e.target.value.toUpperCase())}
-                      placeholder="e.g. 412345678901"
-                      maxLength={24}
-                      className="w-full px-3 py-2.5 bg-navy border border-line text-offwhite text-xs font-mono uppercase focus:outline-none focus:border-yellow"
+              {/* Centered Large Scannable UPI QR */}
+              <div className="flex flex-col items-center text-center space-y-4 py-2">
+                {paymentCfg.upiQrUrl && (
+                  <div className="p-4 bg-white border-2 border-yellow shadow-hard mx-auto">
+                    <img
+                      src={paymentCfg.upiQrUrl}
+                      alt="Official UPI Payment QR Code"
+                      className="w-64 h-64 sm:w-72 sm:h-72 object-contain"
                     />
-                    <p className="text-[10px] text-offwhite/50 mt-1">
-                      8-24 alphanumeric characters from your UPI app receipt.
-                    </p>
                   </div>
+                )}
 
-                  <div>
-                    <label className="block text-[11px] uppercase tracking-wider text-offwhite/70 mb-1.5">
-                      Payment Screenshot (JPG / PNG / WebP, max 3 MB) *
-                    </label>
-                    <label className="flex items-center justify-center gap-2 px-4 py-3 border border-dashed border-line bg-navy/60 hover:border-yellow cursor-pointer transition-colors text-xs">
-                      {uploadingPayment ? (
-                        <>
-                          <RefreshCw className="w-4 h-4 animate-spin text-yellow" />
-                          <span>UPLOADING SCREENSHOT...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Upload className="w-4 h-4 text-yellow" />
-                          <span>
-                            {paymentScreenshotId
-                              ? `UPLOADED: ${paymentScreenshotName}`
-                              : 'CHOOSE PAYMENT SCREENSHOT'}
-                          </span>
-                        </>
-                      )}
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        onChange={handlePaymentUpload}
-                        disabled={uploadingPayment}
-                        className="hidden"
-                      />
-                    </label>
-                    {paymentScreenshotId && (
-                      <p className="text-[10px] text-green-400 mt-1 flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Screenshot attached securely</span>
-                      </p>
+                {paymentCfg.upiId && (
+                  <div className="space-y-2 w-full max-w-sm">
+                    <span className="text-offwhite/60 block text-[10px] uppercase tracking-wider">
+                      Scan QR above or pay via UPI ID
+                    </span>
+                    <div className="flex items-center justify-center gap-2">
+                      <code className="px-3 py-2 bg-navy border border-line text-yellow font-bold select-all text-xs">
+                        {paymentCfg.upiId}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={copyUpiId}
+                        className="px-3 py-2 min-h-[44px] border border-yellow bg-yellow/10 text-yellow hover:bg-yellow hover:text-navy font-bold uppercase text-[11px] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        {upiCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{upiCopied ? 'Copied' : 'Copy UPI ID'}</span>
+                      </button>
+                    </div>
+
+                    {upiDeepLink && (
+                      <a
+                        href={upiDeepLink}
+                        className="sm:hidden w-full min-h-[44px] py-3 px-4 bg-yellow text-navy font-bold uppercase tracking-wider text-xs inline-flex items-center justify-center gap-2 border border-yellow shadow-hard-sm"
+                      >
+                        <Smartphone className="w-4 h-4" />
+                        <span>Pay INR {payableAmount} with UPI App</span>
+                      </a>
                     )}
                   </div>
+                )}
+
+                {paymentCfg.instructions && (
+                  <p className="text-[11px] text-offwhite/75 leading-relaxed max-w-md">
+                    {paymentCfg.instructions}
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-line">
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider text-offwhite/70 mb-1.5">
+                    UTR / UPI Transaction Reference *
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentRef}
+                    onChange={(e) => setPaymentRef(e.target.value.toUpperCase())}
+                    placeholder="e.g. 412345678901"
+                    maxLength={24}
+                    className="w-full px-3 py-2.5 bg-navy border border-line text-offwhite text-xs font-mono uppercase focus:outline-none focus:border-yellow"
+                  />
+                  <p className="text-[10px] text-offwhite/50 mt-1">
+                    8-24 alphanumeric characters from your UPI app receipt.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider text-offwhite/70 mb-1.5">
+                    Payment Screenshot (JPG / PNG / WebP, max 3 MB) *
+                  </label>
+                  <label className="flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] border border-dashed border-line bg-navy/60 hover:border-yellow cursor-pointer transition-colors text-xs">
+                    {uploadingPayment ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin text-yellow" />
+                        <span>UPLOADING SCREENSHOT...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4 text-yellow" />
+                        <span className="truncate">
+                          {paymentScreenshotId
+                            ? `UPLOADED: ${paymentScreenshotName}`
+                            : 'CHOOSE PAYMENT SCREENSHOT'}
+                        </span>
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handlePaymentUpload}
+                      disabled={uploadingPayment}
+                      className="hidden"
+                    />
+                  </label>
+                  {paymentScreenshotId && (
+                    <p className="text-[10px] text-green-400 mt-1 flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Screenshot attached securely</span>
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
           )}
 
+          {/* Rules Agreement (Final Step) */}
+          {step === totalSteps && (
+            <div className="p-5 border border-line bg-[#0c223f]">
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  {...register('agreeRules')}
+                  className="mt-0.5 w-4 h-4 border border-line bg-navy text-yellow accent-yellow focus:ring-0 cursor-pointer"
+                />
+                <span className="text-offwhite/80 leading-relaxed text-xs">
+                  I hereby declare that our team will adhere to the hackathon code of conduct, all code will be written during the 24-hour sprint, and all registered members will bring valid college ID cards for registration desk check-in.
+                </span>
+              </label>
+              {errors.agreeRules && (
+                <span className="text-red-400 text-[10px] mt-1 block">
+                  {errors.agreeRules.message}
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Re-Auth Prompt if Google Token Missing or Expired (Preserves all form data) */}
-          {(reauthNeeded || errors.googleToken) && (
+          {step === totalSteps && (reauthNeeded || errors.googleToken) && (
             <div className="p-5 border border-yellow bg-yellow/10 space-y-3">
               <div className="text-xs font-bold text-yellow uppercase tracking-wider flex items-center gap-2">
                 <Lock className="w-4 h-4" />
@@ -948,30 +1125,68 @@ export default function RegisterPage() {
             </div>
           )}
 
-          {/* Submit Button */}
-          <DynamicButton
-            type="submit"
-            state={submitState}
-            disabled={submitting || submitState === 'success'}
-            idleLabel={
-              <>
+          {/* Wizard Navigation & Submit Controls */}
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+            {step > 1 && (
+              <button
+                type="button"
+                key={`back-step-${step}`}
+                onClick={() => {
+                  setServerError(null);
+                  setStep((prev) => (prev === 3 ? 2 : 1));
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="sm:w-1/3 min-h-[48px] py-4 px-5 border border-line bg-[#0c223f] text-offwhite hover:border-yellow hover:text-yellow font-bold uppercase tracking-wider text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>BACK</span>
+              </button>
+            )}
+
+            {step < totalSteps ? (
+              <button
+                type="button"
+                key={`next-step-${step}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNextStep();
+                }}
+                className="flex-1 min-h-[48px] py-4 px-6 bg-yellow text-navy font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 border border-yellow shadow-hard hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-hard-sm transition-all cursor-pointer"
+              >
                 <span>
-                  {isPaidMode
-                    ? 'SUBMIT REGISTRATION & PAYMENT'
-                    : 'CONFIRM & SUBMIT TEAM REGISTRATION'}
+                  {step === 1
+                    ? 'NEXT: TEAM ROSTER'
+                    : 'NEXT: REGISTRATION FEE'}
                 </span>
                 <ArrowRight className="w-4 h-4" />
-              </>
-            }
-            loadingLabel={
-              isPaidMode
-                ? 'VALIDATING PAYMENT & SUBMITTING...'
-                : 'VALIDATING & ISSUING OFFICIAL TEAM QR...'
-            }
-            successLabel={isPaidMode ? 'SUBMITTED — REDIRECTING...' : 'PASS ISSUED — REDIRECTING...'}
-            errorLabel="REGISTRATION FAILED — TRY AGAIN"
-            className="w-full py-4 bg-yellow text-navy font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 border border-yellow shadow-hard hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-hard-sm transition-all cursor-pointer"
-          />
+              </button>
+            ) : (
+              <DynamicButton
+                key={`submit-step-${step}`}
+                type="submit"
+                state={submitState}
+                disabled={submitting || submitState === 'success'}
+                idleLabel={
+                  <>
+                    <span>
+                      {isPaidMode
+                        ? 'SUBMIT REGISTRATION & PAYMENT'
+                        : 'CONFIRM & SUBMIT TEAM REGISTRATION'}
+                    </span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                }
+                loadingLabel={
+                  isPaidMode
+                    ? 'VALIDATING PAYMENT & SUBMITTING...'
+                    : 'VALIDATING & ISSUING OFFICIAL TEAM QR...'
+                }
+                successLabel={isPaidMode ? 'SUBMITTED — REDIRECTING...' : 'PASS ISSUED — REDIRECTING...'}
+                errorLabel="REGISTRATION FAILED — TRY AGAIN"
+                className="flex-1 min-h-[48px] py-4 bg-yellow text-navy font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 border border-yellow shadow-hard hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-hard-sm transition-all cursor-pointer"
+              />
+            )}
+          </div>
         </form>
       </div>
     </div>

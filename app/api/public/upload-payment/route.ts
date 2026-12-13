@@ -49,7 +49,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const formData = await request.formData();
+    let formData: FormData;
+    try {
+      formData = await request.formData();
+    } catch {
+      return NextResponse.json(
+        { error: 'Invalid upload request. Expected multipart/form-data.' },
+        { status: 400 }
+      );
+    }
     const googleToken = String(formData.get('googleToken') || '').trim();
     const file = formData.get('file') as File | null;
 
