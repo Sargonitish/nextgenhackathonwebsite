@@ -8,6 +8,11 @@ import { teamRegistrationSchema } from '@/lib/validators';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
+import {
+  computePaymentAmount,
+  isScreenshotOwnedByUser,
+  normalizeUtr,
+} from '@/lib/payment';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +31,9 @@ function mapDuplicateKeyError(error: any, teamName: string): string {
   }
   if (keyPattern.leaderEmail || msg.includes('leaderEmail')) {
     return 'This leader email has already registered a team for this event.';
+  }
+  if (keyPattern.paymentRef || msg.includes('paymentRef')) {
+    return 'This transaction ID (UTR) has already been used by another team.';
   }
   if (keyPattern.teamId || msg.includes('teamId')) {
     return 'A concurrent registration collided on team ID. Please click submit again.';
@@ -61,7 +69,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { teamName, track, members, googleToken, googleAvatar } = validation.data;
+    const {
+      teamName,
+      track,
+      members,
+      googleToken,
+      googleAvatar,
+      paymentRef,
+      paymentScreenshotId,
+    } = validation.data;
 
     // 1. Cryptographically verify Google ID token on the server using jose + Google JWKS
     let verifiedUser;
@@ -106,8 +122,8 @@ export async function POST(request: NextRequest) {
 
     await connectDB();
 
-    // 4. Cached active event lookup (30s TTL)
-    const event = await getActiveEvent();
+    // 4. Fresh active event lookup (bypass cache so payment settings are always current)
+    const event = await getActiveEvent({ bypassCache: true });
     if (!event) {
       return NextResponse.json(
         { error: 'No active hackathon edition currently accepting registrations.' },
@@ -188,6 +204,37 @@ export async function POST(request: NextRequest) {
       present: false,
     }));
 
+    // 6b. Validate paid mode fields from fresh Event settings
+    const paymentSettings = event.settings?.payment;
+    const isPaid = Boolean(paymentSettings?.isPaid);
+    let paymentStatus: 'free' | 'pending' = 'free';
+    let paymentAmount = 0;
+    let cleanPaymentRef: string | null = null;
+    let cleanScreenshotId: string | null = null;
+
+    if (isPaid) {
+      const normalizedUtr = normalizeUtr(paymentRef || '');
+      if (!normalizedUtr) {
+        return NextResponse.json(
+          { error: 'Valid UTR / Transaction ID (8-24 alphanumeric characters) is required for paid registration.' },
+          { status: 400 }
+        );
+      }
+      if (
+        !paymentScreenshotId ||
+        !isScreenshotOwnedByUser(paymentScreenshotId, verifiedUser.googleId, event.slug)
+      ) {
+        return NextResponse.json(
+          { error: 'Please upload your own payment screenshot before submitting.' },
+          { status: 403 }
+        );
+      }
+      paymentStatus = 'pending';
+      paymentAmount = computePaymentAmount(paymentSettings, formattedMembers.length);
+      cleanPaymentRef = normalizedUtr;
+      cleanScreenshotId = paymentScreenshotId;
+    }
+
     // 7. Insert directly; rely on unique MongoDB indexes and catch 11000 -> 409
     try {
       const newTeam = await Team.create({
@@ -205,10 +252,18 @@ export async function POST(request: NextRequest) {
         checkedIn: false,
         checkedInAt: null,
         checkedInBy: null,
+        paymentStatus,
+        paymentAmount,
+        paymentRef: cleanPaymentRef,
+        paymentScreenshotId: cleanScreenshotId,
       });
 
-      // Auto confirmation email with hard 8-second timeout (never fails registration)
-      if (event.emailSettings?.enabled && event.emailSettings?.confirmationMode === 'auto') {
+      // Auto confirmation email ONLY for free teams (paid teams wait for Admin verification)
+      if (
+        paymentStatus === 'free' &&
+        event.emailSettings?.enabled &&
+        event.emailSettings?.confirmationMode === 'auto'
+      ) {
         try {
           const emailRes = await Promise.race([
             sendTeamTemplateEmail({
@@ -243,9 +298,21 @@ export async function POST(request: NextRequest) {
         } catch {}
       }
 
+      if (paymentStatus === 'pending') {
+        // Never expose checkinToken/QR for pending teams
+        return NextResponse.json({
+          success: true,
+          teamId: newTeam.teamId,
+          teamName: newTeam.teamName,
+          paymentStatus: 'pending',
+          paymentAmount,
+        });
+      }
+
       return NextResponse.json({
         success: true,
         teamId: newTeam.teamId,
+        paymentStatus: 'free',
         token: checkinToken,
       });
     } catch (insertError: any) {

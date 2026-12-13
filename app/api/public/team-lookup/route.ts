@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import connectDB from '@/lib/db';
 import Event from '@/models/Event';
 import Team from '@/models/Team';
+import { getEffectivePaymentStatus, isTicketAllowed } from '@/lib/payment';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,6 +44,18 @@ export async function GET(request: NextRequest) {
       !crypto.timingSafeEqual(tokenBuf, expectedBuf)
     ) {
       return NextResponse.json({ error: 'Invalid verification token' }, { status: 403 });
+    }
+
+    if (!isTicketAllowed(team)) {
+      return NextResponse.json(
+        {
+          error: 'QR ticket is locked until payment verification is completed by the admin.',
+          paymentStatus: getEffectivePaymentStatus(team),
+          paymentAmount: team.paymentAmount ?? 0,
+          paymentRejectionReason: team.paymentRejectionReason || null,
+        },
+        { status: 403 }
+      );
     }
 
     // Return safe fields

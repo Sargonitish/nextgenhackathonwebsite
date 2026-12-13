@@ -4,6 +4,7 @@ import Event from '@/models/Event';
 import Team from '@/models/Team';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
+import { getEffectivePaymentStatus, isTicketAllowed } from '@/lib/payment';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,10 +79,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const paymentStatus = getEffectivePaymentStatus(team);
+
+    if (!isTicketAllowed(team)) {
+      // Never return checkinToken/QR for pending or rejected teams
+      return NextResponse.json({
+        success: true,
+        teamId: team.teamId,
+        teamName: team.teamName,
+        paymentStatus,
+        paymentAmount: team.paymentAmount ?? 0,
+        paymentRejectionReason: team.paymentRejectionReason || null,
+      });
+    }
+
     return NextResponse.json({
       success: true,
       teamId: team.teamId,
       teamName: team.teamName,
+      paymentStatus,
       token: team.checkinToken,
     });
   } catch (error) {

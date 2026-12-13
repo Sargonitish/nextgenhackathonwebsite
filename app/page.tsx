@@ -22,6 +22,7 @@ import {
 import { SwissSponsorsGallery } from '@/components/public/home/SwissSponsorsGallery';
 import SwissFooter from '@/components/public/home/SwissFooter';
 import ParticleCloak from '@/components/public/home/ParticleCloak';
+import { formatFeeLabel } from '@/lib/payment';
 
 export const revalidate = 60;
 
@@ -94,6 +95,9 @@ export default async function HomePage() {
   const maxTeams = plainEvent.settings?.maxTeams || 150;
   const registrationOpen = plainEvent.settings?.registrationOpen ?? true;
   const durationLabel = plainEvent.content?.durationLabel || '24 Hours';
+  const payment = plainEvent.settings?.payment;
+  const isPaid = Boolean(payment?.isPaid && payment?.amount && payment.amount > 0);
+  const feeLabel = formatFeeLabel(payment);
   const scheduleTitle = plainEvent.content?.scheduleTitle || '24-Hour Schedule';
   const scheduleSubtitle =
     plainEvent.content?.scheduleSubtitle ||
@@ -125,6 +129,7 @@ export default async function HomePage() {
             prizePool={plainEvent.content?.prizePool}
             registrationOpen={registrationOpen}
             durationLabel={durationLabel}
+            payment={payment}
           />
         )}
 
@@ -155,6 +160,7 @@ export default async function HomePage() {
             rulesText={plainEvent.content?.rulesText || ''}
             minTeamSize={minTeamSize}
             maxTeamSize={maxTeamSize}
+            payment={payment}
           />
         )}
 
@@ -187,8 +193,9 @@ export default async function HomePage() {
                 Ready to Ship in {durationLabel}?
               </h2>
               <p className="text-base sm:text-lg text-muted">
-                Lock your spot before the {maxTeams}-team cap fills. Free
-                registration, instant QR check-in ticket.
+                Lock your spot before the {maxTeams}-team cap fills.{' '}
+                {isPaid ? `Entry fee ${feeLabel} via UPI.` : 'Free registration,'}{' '}
+                instant QR check-in ticket{isPaid ? ' after verification' : ''}.
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-3 shrink-0">

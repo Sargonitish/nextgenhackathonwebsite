@@ -13,8 +13,13 @@ import {
   AlertTriangle,
   RotateCcw,
   Printer,
+  Clock,
+  Upload,
+  RefreshCw,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import GoogleSignInButton from '@/components/public/GoogleSignInButton';
+import { useStudentAuth } from '@/context/StudentAuthContext';
 import {
   ReceiptPrinter,
   type ReceiptPrinterStage,
@@ -25,12 +30,26 @@ function RegisterSuccessContent() {
   const searchParams = useSearchParams();
   const teamId = params.teamId as string;
   const token = searchParams.get('token');
+  const statusParam = searchParams.get('status');
+  const amountParam = searchParams.get('amount');
+  const reasonParam = searchParams.get('reason');
+  const { user, login } = useStudentAuth();
 
   const [eventName, setEventName] = useState<string>('HACKX 2026');
   const [team, setTeam] = useState<any>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [paymentView, setPaymentView] = useState<{
+    status: 'pending' | 'rejected';
+    amount?: string | null;
+    reason?: string | null;
+  } | null>(null);
+  const [resubmitUtr, setResubmitUtr] = useState('');
+  const [resubmitScreenshotId, setResubmitScreenshotId] = useState('');
+  const [resubmitScreenshotName, setResubmitScreenshotName] = useState('');
+  const [uploadingResubmit, setUploadingResubmit] = useState(false);
+  const [submittingResubmit, setSubmittingResubmit] = useState(false);
   const [copied, setCopied] = useState(false);
   const [stage, setStage] = useState<ReceiptPrinterStage>('processing');
 
@@ -57,6 +76,18 @@ function RegisterSuccessContent() {
     let isMounted = true;
 
     async function loadTeam() {
+      if (statusParam === 'pending' || statusParam === 'rejected') {
+        if (isMounted) {
+          setPaymentView({
+            status: statusParam,
+            amount: amountParam,
+            reason: reasonParam,
+          });
+          setLoading(false);
+        }
+        return;
+      }
+
       if (!teamId || !token) {
         if (isMounted) {
           setError('Missing team identifier or security verification token.');
@@ -70,6 +101,20 @@ function RegisterSuccessContent() {
         const data = await res.json();
 
         if (!res.ok) {
+          if (
+            res.status === 403 &&
+            (data.paymentStatus === 'pending' || data.paymentStatus === 'rejected')
+          ) {
+            if (isMounted) {
+              setPaymentView({
+                status: data.paymentStatus,
+                amount: data.paymentAmount ? String(data.paymentAmount) : null,
+                reason: data.paymentRejectionReason || null,
+              });
+              setLoading(false);
+            }
+            return;
+          }
           if (isMounted) {
             setError(data.error || 'Failed to verify team registration');
             setLoading(false);
@@ -120,7 +165,7 @@ function RegisterSuccessContent() {
       isMounted = false;
       clearPrintTimers();
     };
-  }, [teamId, token]);
+  }, [teamId, token, statusParam, amountParam, reasonParam]);
 
   const copyTeamId = () => {
     navigator.clipboard.writeText(teamId);
@@ -139,6 +184,209 @@ function RegisterSuccessContent() {
     document.body.removeChild(a);
     toast.success('QR Code downloaded as PNG');
   };
+
+  const handleResubmitScreenshotUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!user?.token) {
+      toast.error('Please sign in with Google first.');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      toast.error('Payment screenshot must be 3 MB or smaller.');
+      return;
+    }
+    setUploadingResubmit(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('googleToken', user.token);
+      const res = await fetch('/api/public/upload-payment', { method: 'POST', body: formData });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to upload screenshot');
+        return;
+      }
+      setResubmitScreenshotId(data.publicId);
+      setResubmitScreenshotName(file.name);
+      toast.success('Screenshot uploaded');
+    } catch {
+      toast.error('Network error uploading screenshot');
+    } finally {
+      setUploadingResubmit(false);
+    }
+  };
+
+  const handleResubmitSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user?.token) {
+      toast.error('Please sign in with the team leader Google account.');
+      return;
+    }
+    const cleanUtr = resubmitUtr.trim().toUpperCase();
+    if (!/^[A-Z0-9]{8,24}$/.test(cleanUtr)) {
+      toast.error('Enter a valid 8-24 character alphanumeric UTR.');
+      return;
+    }
+    if (!resubmitScreenshotId) {
+      toast.error('Please upload your payment screenshot.');
+      return;
+    }
+    setSubmittingResubmit(true);
+    try {
+      const res = await fetch('/api/public/resubmit-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          teamId,
+          googleToken: user.token,
+          paymentRef: cleanUtr,
+          paymentScreenshotId: resubmitScreenshotId,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to resubmit payment');
+        return;
+      }
+      toast.success('Payment resubmitted! Verification is now pending.');
+      setPaymentView({
+        status: 'pending',
+        amount: paymentView?.amount || null,
+        reason: null,
+      });
+    } catch {
+      toast.error('Network error resubmitting payment');
+    } finally {
+      setSubmittingResubmit(false);
+    }
+  };
+
+  if (!loading && paymentView) {
+    const isRejected = paymentView.status === 'rejected';
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-navy bg-[linear-gradient(to_right,rgba(242,239,230,0.06)_1px,transparent_1px),linear-gradient(to_bottom,rgba(242,239,230,0.06)_1px,transparent_1px)] bg-[size:48px_48px] text-offwhite font-mono text-xs">
+        <div className="max-w-lg w-full p-8 border border-line bg-[#0c223f] shadow-hard space-y-5">
+          <div className="text-center space-y-2">
+            {isRejected ? (
+              <AlertTriangle className="w-10 h-10 mx-auto text-red-400" />
+            ) : (
+              <Clock className="w-10 h-10 mx-auto text-yellow" />
+            )}
+            <div className="text-[11px] uppercase tracking-widest text-yellow">
+              TEAM ID: {teamId}
+            </div>
+            <h1 className="font-display text-xl font-black uppercase text-offwhite">
+              {isRejected ? 'Payment Verification Rejected' : 'Payment Verification Pending'}
+            </h1>
+            {paymentView.amount && (
+              <div className="text-xs text-offwhite/80 font-bold">
+                Payable Amount: INR {paymentView.amount}
+              </div>
+            )}
+          </div>
+
+          {isRejected ? (
+            <div className="space-y-4">
+              {paymentView.reason && (
+                <div className="p-3 border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
+                  Reason: {paymentView.reason}
+                </div>
+              )}
+              <p className="text-offwhite/75 leading-relaxed">
+                Sign in with your team leader Google account to submit a corrected UTR and payment screenshot without registering again.
+              </p>
+
+              {!user?.token ? (
+                <div className="pt-1">
+                  <GoogleSignInButton
+                    label="SIGN IN WITH GOOGLE TO RESUBMIT"
+                    onSuccess={async (u) => {
+                      await login(u);
+                    }}
+                  />
+                </div>
+              ) : (
+                <form onSubmit={handleResubmitSubmit} className="space-y-4 pt-2 border-t border-line">
+                  <div className="text-[11px] text-green-400">
+                    Signed in as {user.email}
+                  </div>
+                  <div>
+                    <label className="block text-[11px] uppercase text-offwhite/70 mb-1">
+                      New UTR / Transaction Reference *
+                    </label>
+                    <input
+                      type="text"
+                      value={resubmitUtr}
+                      onChange={(e) => setResubmitUtr(e.target.value.toUpperCase())}
+                      placeholder="e.g. 412345678901"
+                      maxLength={24}
+                      className="w-full px-3 py-2 bg-navy border border-line text-offwhite font-mono uppercase focus:outline-none focus:border-yellow"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] uppercase text-offwhite/70 mb-1">
+                      New Payment Screenshot (JPG/PNG/WebP, max 3 MB) *
+                    </label>
+                    <label className="flex items-center justify-center gap-2 px-4 py-2.5 border border-dashed border-line bg-navy/60 hover:border-yellow cursor-pointer text-xs">
+                      {uploadingResubmit ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin text-yellow" />
+                          <span>UPLOADING...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-4 h-4 text-yellow" />
+                          <span>
+                            {resubmitScreenshotId
+                              ? `UPLOADED: ${resubmitScreenshotName}`
+                              : 'CHOOSE SCREENSHOT'}
+                          </span>
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handleResubmitScreenshotUpload}
+                        disabled={uploadingResubmit}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={submittingResubmit || uploadingResubmit}
+                    className="w-full py-3 bg-yellow text-navy font-bold uppercase tracking-wider border border-yellow shadow-hard hover:opacity-95 disabled:opacity-50"
+                  >
+                    {submittingResubmit ? 'RESUBMITTING...' : 'RESUBMIT PAYMENT DETAILS'}
+                  </button>
+                </form>
+              )}
+            </div>
+          ) : (
+            <p className="text-offwhite/75 text-center leading-relaxed">
+              Your registration is saved. Once our organizing team verifies your UPI payment, your official QR entry pass will be emailed to you and unlocked via Find Registration.
+            </p>
+          )}
+
+          <div className="flex flex-wrap justify-center gap-3 pt-2 border-t border-line">
+            <Link
+              href="/find-registration"
+              className="py-2 px-4 border border-line text-offwhite hover:text-yellow transition-colors uppercase"
+            >
+              Check Status
+            </Link>
+            <Link
+              href="/"
+              className="py-2 px-4 bg-yellow text-navy font-bold uppercase tracking-wider"
+            >
+              Return Home
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!loading && (error || !team)) {
     return (

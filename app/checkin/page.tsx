@@ -44,6 +44,7 @@ function CheckinDeskContent() {
   const [checkedInBy, setCheckedInBy] = useState<any>(null);
   const [presentMemberIds, setPresentMemberIds] = useState<string[]>([]);
   const [lookupError, setLookupError] = useState<string | null>(null);
+  const [adminOverride, setAdminOverride] = useState(false);
 
   const fetchDeskContext = async () => {
     try {
@@ -183,6 +184,7 @@ function CheckinDeskContent() {
           action: 'confirm',
           teamId: team.teamId,
           presentMemberIds,
+          adminOverride,
         }),
       });
 
@@ -448,6 +450,32 @@ function CheckinDeskContent() {
               </div>
             </div>
 
+            {/* Payment Verification Gate */}
+            {(team.paymentStatus === 'pending' || team.paymentStatus === 'rejected') && (
+              <div className="p-3.5 rounded-xl border border-red-500/40 bg-red-500/10 text-red-200 space-y-2">
+                <div className="font-bold uppercase text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-400" />
+                  <span>
+                    Payment {team.paymentStatus.toUpperCase()} (INR {team.paymentAmount || 0}) — Check-In Blocked
+                  </span>
+                </div>
+                <p className="text-[11px] text-red-200/80">
+                  This team&apos;s UPI payment has not been verified by an admin yet.
+                </p>
+                {staffInfo?.role === 'admin' && (
+                  <label className="flex items-center gap-2 pt-1 cursor-pointer text-xs text-amber-300 font-bold">
+                    <input
+                      type="checkbox"
+                      checked={adminOverride}
+                      onChange={(e) => setAdminOverride(e.target.checked)}
+                      className="w-4 h-4 accent-amber-400"
+                    />
+                    <span>Admin Override: Allow check-in without verified payment (audit logged)</span>
+                  </label>
+                )}
+              </div>
+            )}
+
             {/* Action Buttons */}
             <div className="flex gap-3 pt-2">
               <button
@@ -455,6 +483,7 @@ function CheckinDeskContent() {
                 onClick={() => {
                   setTeam(null);
                   setLookupError(null);
+                  setAdminOverride(false);
                 }}
                 className="w-1/3 py-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-white font-bold"
               >
@@ -463,7 +492,11 @@ function CheckinDeskContent() {
               <button
                 type="button"
                 onClick={handleConfirmCheckin}
-                disabled={confirming}
+                disabled={
+                  confirming ||
+                  ((team.paymentStatus === 'pending' || team.paymentStatus === 'rejected') &&
+                    !(staffInfo?.role === 'admin' && adminOverride))
+                }
                 className="w-2/3 py-3 rounded-xl bg-primary text-black font-extrabold flex items-center justify-center gap-2 hover:opacity-90 shadow-lg shadow-primary/25 disabled:opacity-40"
               >
                 {confirming ? (

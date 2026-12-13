@@ -38,6 +38,16 @@ export interface ITeam extends Document {
   emailSentAt: Date | null;
   emailLastError: string | null;
   emailSendCount: number;
+  paymentStatus: 'free' | 'pending' | 'verified' | 'rejected';
+  paymentAmount: number;
+  paymentRef: string | null;
+  paymentScreenshotId: string | null;
+  paymentRejectionReason: string | null;
+  paymentVerifiedBy: {
+    id: string;
+    name: string;
+    at: Date;
+  } | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -87,6 +97,24 @@ const TeamSchema = new Schema<ITeam>(
     emailSentAt: { type: Date, default: null },
     emailLastError: { type: String, default: null },
     emailSendCount: { type: Number, default: 0 },
+    paymentStatus: {
+      type: String,
+      enum: ['free', 'pending', 'verified', 'rejected'],
+      default: 'free',
+    },
+    paymentAmount: { type: Number, default: 0 },
+    paymentRef: { type: String, default: null, uppercase: true, trim: true },
+    paymentScreenshotId: { type: String, default: null },
+    paymentRejectionReason: { type: String, default: null },
+    paymentVerifiedBy: {
+      type: {
+        id: { type: String, required: true },
+        name: { type: String, required: true },
+        at: { type: Date, required: true },
+      },
+      _id: false,
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -105,6 +133,13 @@ TeamSchema.index(
   }
 );
 TeamSchema.index({ eventId: 1, emailStatus: 1 });
+TeamSchema.index(
+  { eventId: 1, paymentRef: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { paymentRef: { $type: 'string' } },
+  }
+);
 
 export const Team: Model<ITeam> =
   mongoose.models.Team || mongoose.model<ITeam>('Team', TeamSchema);

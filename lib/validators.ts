@@ -125,6 +125,8 @@ export const teamRegistrationSchema = z
     leaderGoogleId: z.string().optional(),
     isGoogleVerified: z.boolean().optional(),
     googleAvatar: z.string().optional(),
+    paymentRef: z.string().optional(),
+    paymentScreenshotId: z.string().optional(),
   })
   .refine(
     (data) => {
@@ -136,6 +138,13 @@ export const teamRegistrationSchema = z
       path: ['members'],
     }
   );
+
+export const resubmitPaymentSchema = z.object({
+  teamId: z.string().min(1, 'Team ID is required'),
+  googleToken: z.string().min(1, 'Please sign in with Google'),
+  paymentRef: z.string().min(8, 'UTR / Transaction ID must be 8-24 alphanumeric characters'),
+  paymentScreenshotId: z.string().min(1, 'Payment screenshot is required'),
+});
 
 // ================= Event & Timer Schemas =================
 

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
+import { formatFeeLabel, type PaymentSettings } from '@/lib/payment';
 
 interface SwissHeroProps {
   title: string;
@@ -11,6 +12,7 @@ interface SwissHeroProps {
   prizePool?: string;
   registrationOpen: boolean;
   durationLabel?: string;
+  payment?: PaymentSettings;
 }
 
 export default function SwissHero({
@@ -23,7 +25,10 @@ export default function SwissHero({
   prizePool,
   registrationOpen,
   durationLabel = '24 Hours',
+  payment,
 }: SwissHeroProps) {
+  const feeLabel = formatFeeLabel(payment);
+  const isPaid = Boolean(payment?.isPaid && payment?.amount && payment.amount > 0);
   const formattedDate = scheduledStart
     ? new Date(scheduledStart).toLocaleString('en-IN', {
         month: 'short',
@@ -42,7 +47,10 @@ export default function SwissHero({
               Build Autonomous Agents.
             </h1>
             <p className="text-base sm:text-xl text-muted max-w-2xl leading-relaxed mb-8">
-              {tagline || `${title}: ${durationLabel} campus hackathon in Chennai. Free student entry.`}
+              {tagline ||
+                `${title}: ${durationLabel} campus hackathon in Chennai. ${
+                  isPaid ? `Entry fee: ${feeLabel}.` : 'Free student entry.'
+                }`}
             </p>
 
             <div className="flex flex-col sm:flex-row gap-3">
@@ -68,7 +76,9 @@ export default function SwissHero({
           >
             <div className="text-sm font-medium pb-3 mb-3 border-b border-rule flex justify-between text-ink">
               <span>Event Logistics</span>
-              <span className="text-muted">Free Entry</span>
+              <span className={isPaid ? 'font-mono text-signal font-bold' : 'text-muted'}>
+                {feeLabel}
+              </span>
             </div>
             <dl className="divide-y divide-rule text-sm">
               <div className="py-2.5 flex justify-between gap-4">

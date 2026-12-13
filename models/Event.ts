@@ -142,6 +142,14 @@ export interface IEvent extends Document {
     maxTeamSize: number;
     organizerSignupOpen: boolean;
     organizerSignupCode: string | null;
+    payment?: {
+      isPaid: boolean;
+      amount: number;
+      feeMode: 'per_team' | 'per_member';
+      upiId?: string;
+      upiQrUrl?: string;
+      instructions?: string;
+    };
   };
   emailSettings?: {
     enabled: boolean;
@@ -314,6 +322,18 @@ const EventSchema = new Schema<IEvent>(
       maxTeamSize: { type: Number, default: 4 },
       organizerSignupOpen: { type: Boolean, default: true },
       organizerSignupCode: { type: String, default: null },
+      payment: {
+        isPaid: { type: Boolean, default: false },
+        amount: { type: Number, default: 0 },
+        feeMode: {
+          type: String,
+          enum: ['per_team', 'per_member'],
+          default: 'per_team',
+        },
+        upiId: { type: String, default: '' },
+        upiQrUrl: { type: String, default: '' },
+        instructions: { type: String, default: '' },
+      },
     },
     emailSettings: {
       enabled: { type: Boolean, default: false },

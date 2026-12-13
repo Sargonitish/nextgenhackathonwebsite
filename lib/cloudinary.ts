@@ -53,4 +53,49 @@ export async function uploadStreamToCloudinary(
   });
 }
 
+export async function uploadAuthenticatedPaymentToCloudinary(
+  buffer: Buffer,
+  folder: string,
+  publicId: string
+): Promise<{ publicId: string }> {
+  if (!isCloudinaryConfigured()) {
+    throw new Error(
+      'Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET.'
+    );
+  }
+
+  return new Promise((resolve, reject) => {
+    const uploadStream = cloudinary.uploader.upload_stream(
+      {
+        folder,
+        public_id: publicId,
+        type: 'authenticated',
+        resource_type: 'image',
+        overwrite: false,
+      },
+      (error, result) => {
+        if (error || !result) {
+          reject(new Error(error?.message || 'Cloudinary authenticated upload failed'));
+        } else {
+          resolve({ publicId: result.public_id });
+        }
+      }
+    );
+
+    uploadStream.end(buffer);
+  });
+}
+
+export function getSignedPaymentDownloadUrl(publicId: string): string {
+  if (!isCloudinaryConfigured()) {
+    throw new Error('Cloudinary is not configured.');
+  }
+  const expiresAt = Math.floor(Date.now() / 1000) + 5 * 60; // 5 minutes
+  return cloudinary.utils.private_download_url(publicId, '', {
+    type: 'authenticated',
+    resource_type: 'image',
+    expires_at: expiresAt,
+  });
+}
+
 export default cloudinary;

@@ -29,6 +29,8 @@ export function toOrganizerTeamView(
     checkedIn: team.checkedIn,
     checkedInAt: team.checkedInAt,
     checkedInBy: team.checkedInBy ? { name: team.checkedInBy.name } : null,
+    paymentStatus: team.paymentStatus || 'free',
+    paymentAmount: team.paymentAmount ?? 0,
     members: (team.members || []).map((m: any) => ({
       _id: m._id?.toString(),
       name: m.name,

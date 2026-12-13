@@ -7,6 +7,7 @@ import EmailLog, { getMidnightIstDate } from '@/models/EmailLog';
 import { requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
+import { isTicketAllowed } from '@/lib/payment';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 10;
@@ -52,6 +53,13 @@ export async function POST(request: NextRequest) {
     });
     if (!team) {
       return NextResponse.json({ error: 'Team not found' }, { status: 404 });
+    }
+
+    if (templateKey === 'confirmation' && !isTicketAllowed(team)) {
+      return NextResponse.json(
+        { error: 'Cannot send confirmation QR ticket while payment is pending or rejected.' },
+        { status: 400 }
+      );
     }
 
     // Limit resends to max 3 per team per day

@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Register for HACKX 2026 | 24-Hour Autonomous Agents Hackathon',
     description:
-      'Form your team of 2-4 engineers and secure your spot at HACKX 2026 in Chennai. Free registration, mentorship, and prize pool.',
+      'Form your team of 2-4 engineers and secure your spot at HACKX 2026 in Chennai. Mentorship, tracks, and prize pool.',
     url: `${getSiteUrl()}/register`,
     type: 'website',
   },
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Register for HACKX 2026 | 24-Hour Autonomous Agents Hackathon',
     description:
-      'Form your team of 2-4 engineers and secure your spot at HACKX 2026 in Chennai. Free registration, mentorship, and prize pool.',
+      'Form your team of 2-4 engineers and secure your spot at HACKX 2026 in Chennai. Mentorship, tracks, and prize pool.',
   },
 };
 

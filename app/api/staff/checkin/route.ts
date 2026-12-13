@@ -4,8 +4,10 @@ import connectDB from '@/lib/db';
 import Event from '@/models/Event';
 import Team from '@/models/Team';
 import Organizer from '@/models/Organizer';
+import LoginLog from '@/models/LoginLog';
 import { requireRole } from '@/lib/auth';
 import { toOrganizerTeamView } from '@/lib/permissions';
+import { getEffectivePaymentStatus, isTicketAllowed } from '@/lib/payment';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,7 +71,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { action, teamId, token, presentMemberIds } = body;
+    const { action, teamId, token, presentMemberIds, adminOverride } = body;
 
     if (!teamId) {
       return NextResponse.json({ error: 'Team ID is required' }, { status: 400 });
@@ -125,6 +127,33 @@ export async function POST(request: NextRequest) {
 
     // Step 2: Confirm Check-In
     if (action === 'confirm') {
+      const paymentStatus = getEffectivePaymentStatus(team);
+      if (!isTicketAllowed(team)) {
+        if (user.role !== 'admin' || adminOverride !== true) {
+          return NextResponse.json(
+            {
+              error: `Check-in blocked: team payment status is "${paymentStatus}". Admin verification or explicit admin override is required.`,
+              code: 'PAYMENT_UNVERIFIED',
+              paymentStatus,
+            },
+            { status: 403 }
+          );
+        }
+
+        // Log explicit admin override
+        const ip =
+          request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+        const userAgent = request.headers.get('user-agent') || '';
+        await LoginLog.create({
+          username: user.name,
+          role: 'admin',
+          ip,
+          userAgent,
+          success: true,
+          reason: `CHECKIN_PAYMENT_OVERRIDE:${team.teamId}:${paymentStatus}`,
+        }).catch((err) => console.error('Failed to log check-in override:', err));
+      }
+
       const now = new Date();
       team.checkedIn = true;
       team.checkedInAt = team.checkedInAt || now;

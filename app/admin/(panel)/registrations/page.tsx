@@ -36,6 +36,7 @@ export default function RegistrationsPage() {
   const [track, setTrack] = useState('');
   const [checkedIn, setCheckedIn] = useState('');
   const [emailStatusFilter, setEmailStatusFilter] = useState('');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
 
   // Email Dispatch State
@@ -52,6 +53,10 @@ export default function RegistrationsPage() {
   // Detail Modal
   const [selectedTeam, setSelectedTeam] = useState<any>(null);
   const [deleting, setDeleting] = useState(false);
+  const [paymentActionLoading, setPaymentActionLoading] = useState(false);
+  const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null);
+  const [screenshotLoading, setScreenshotLoading] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
 
   const fetchTeams = async (targetPage = page) => {
     setLoading(true);
@@ -64,6 +69,7 @@ export default function RegistrationsPage() {
       if (track) params.set('track', track);
       if (checkedIn) params.set('checkedIn', checkedIn);
       if (emailStatusFilter) params.set('emailStatus', emailStatusFilter);
+      if (paymentStatusFilter) params.set('paymentStatus', paymentStatusFilter);
 
       const res = await fetch(`/api/admin/teams?${params.toString()}`);
       if (res.ok) {
@@ -82,7 +88,7 @@ export default function RegistrationsPage() {
 
   useEffect(() => {
     fetchTeams(1);
-  }, [eventId, track, checkedIn, emailStatusFilter]);
+  }, [eventId, track, checkedIn, emailStatusFilter, paymentStatusFilter]);
 
   const toggleSelectTeam = (teamId: string) => {
     setSelectedTeamIds((prev) =>
@@ -210,6 +216,60 @@ export default function RegistrationsPage() {
     toast.success('Downloading CSV export...');
   };
 
+  const handlePaymentAction = async (
+    teamMongoId: string,
+    action: 'verify' | 'reject',
+    reason?: string
+  ) => {
+    setPaymentActionLoading(true);
+    try {
+      const res = await fetch(`/api/admin/teams/${teamMongoId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action,
+          ...(action === 'reject' ? { reason: reason || 'Payment could not be verified' } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || `Failed to ${action} payment`);
+        return;
+      }
+      if (data.team) {
+        setSelectedTeam(data.team);
+      }
+      if (data.emailWarning) {
+        toast.warning(data.emailWarning);
+      } else {
+        toast.success(action === 'verify' ? 'Payment verified!' : 'Payment rejected.');
+      }
+      fetchTeams(page);
+    } catch {
+      toast.error(`Network error while trying to ${action} payment`);
+    } finally {
+      setPaymentActionLoading(false);
+    }
+  };
+
+  const loadPaymentScreenshot = async (teamMongoId: string) => {
+    setScreenshotLoading(true);
+    setScreenshotUrl(null);
+    try {
+      const res = await fetch(`/api/admin/teams/${teamMongoId}/screenshot`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to load payment screenshot');
+        return;
+      }
+      setScreenshotUrl(data.url);
+    } catch {
+      toast.error('Network error loading payment screenshot');
+    } finally {
+      setScreenshotLoading(false);
+    }
+  };
+
   const handleDeleteTeam = async (id: string, name: string) => {
     setDeleting(true);
     try {
@@ -287,6 +347,18 @@ export default function RegistrationsPage() {
             <option value="not_sent">Not Sent</option>
             <option value="sent">Sent</option>
             <option value="failed">Failed</option>
+          </select>
+
+          <select
+            value={paymentStatusFilter}
+            onChange={(e) => setPaymentStatusFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary text-xs"
+          >
+            <option value="">All Payments</option>
+            <option value="free">Free</option>
+            <option value="pending">Payment Pending</option>
+            <option value="verified">Payment Verified</option>
+            <option value="rejected">Payment Rejected</option>
           </select>
 
           <button
@@ -390,6 +462,7 @@ export default function RegistrationsPage() {
                   <th className="p-3.5 font-normal">Leader Email</th>
                   <th className="p-3.5 font-normal">Members</th>
                   <th className="p-3.5 font-normal">Check-in Status</th>
+                  <th className="p-3.5 font-normal">Payment</th>
                   <th className="p-3.5 font-normal">Email Status</th>
                   <th className="p-3.5 font-normal">Registered</th>
                   <th className="p-3.5 font-normal text-right">Actions</th>
@@ -399,7 +472,11 @@ export default function RegistrationsPage() {
                 {teams.map((t) => (
                   <tr
                     key={t._id}
-                    onClick={() => setSelectedTeam(t)}
+                    onClick={() => {
+                      setSelectedTeam(t);
+                      setScreenshotUrl(null);
+                      setRejectReason(t.paymentRejectionReason || '');
+                    }}
                     className="hover:bg-white/5 transition-colors cursor-pointer"
                   >
                     <td className="p-3.5" onClick={(e) => e.stopPropagation()}>
@@ -441,6 +518,34 @@ export default function RegistrationsPage() {
                       >
                         {t.checkedIn ? 'Checked-In' : 'Pending'}
                       </span>
+                    </td>
+                    <td className="p-3.5">
+                      {t.paymentStatus === 'pending' ? (
+                        <span
+                          className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                          title={t.paymentRef ? `UTR: ${t.paymentRef}` : undefined}
+                        >
+                          Pending (INR {t.paymentAmount || 0})
+                        </span>
+                      ) : t.paymentStatus === 'verified' ? (
+                        <span
+                          className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                          title={t.paymentRef ? `UTR: ${t.paymentRef}` : undefined}
+                        >
+                          Verified (INR {t.paymentAmount || 0})
+                        </span>
+                      ) : t.paymentStatus === 'rejected' ? (
+                        <span
+                          className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/30"
+                          title={t.paymentRejectionReason || undefined}
+                        >
+                          Rejected
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded text-[10px] bg-neutral-800 text-neutral-400">
+                          Free
+                        </span>
+                      )}
                     </td>
                     <td className="p-3.5">
                       {t.emailStatus === 'sent' ? (
@@ -566,6 +671,88 @@ export default function RegistrationsPage() {
                 Registered: {new Date(selectedTeam.createdAt).toLocaleDateString()}
               </span>
             </div>
+
+            {/* Payment Verification Panel (Paid Registrations) */}
+            {(selectedTeam.paymentStatus && selectedTeam.paymentStatus !== 'free') && (
+              <div className="p-4 rounded-xl border border-white/10 bg-black/40 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-neutral-400 block text-[11px]">Payment Status:</span>
+                    <span className="text-white font-bold uppercase">
+                      {selectedTeam.paymentStatus} — INR {selectedTeam.paymentAmount || 0}
+                    </span>
+                    {selectedTeam.paymentRef && (
+                      <div className="text-[11px] text-primary mt-0.5">
+                        UTR: <code className="select-all">{selectedTeam.paymentRef}</code>
+                      </div>
+                    )}
+                    {selectedTeam.paymentVerifiedBy?.name && (
+                      <div className="text-[10px] text-neutral-400">
+                        Reviewed by: {selectedTeam.paymentVerifiedBy.name}
+                      </div>
+                    )}
+                  </div>
+                  {selectedTeam.paymentScreenshotId && (
+                    <button
+                      type="button"
+                      disabled={screenshotLoading}
+                      onClick={() => loadPaymentScreenshot(selectedTeam._id)}
+                      className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white font-bold"
+                    >
+                      {screenshotLoading ? 'Loading...' : 'View Payment Screenshot'}
+                    </button>
+                  )}
+                </div>
+
+                {screenshotUrl && (
+                  <div className="space-y-2">
+                    <img
+                      src={screenshotUrl}
+                      alt="Payment Screenshot"
+                      className="max-h-64 rounded-lg border border-white/15 object-contain bg-black"
+                    />
+                    <a
+                      href={screenshotUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-block text-[11px] text-primary underline"
+                    >
+                      Open signed image in new tab
+                    </a>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+                  {selectedTeam.paymentStatus !== 'verified' && (
+                    <button
+                      type="button"
+                      disabled={paymentActionLoading}
+                      onClick={() => handlePaymentAction(selectedTeam._id, 'verify')}
+                      className="px-3.5 py-2 rounded-lg bg-emerald-500 text-black font-bold hover:opacity-90 disabled:opacity-40"
+                    >
+                      {paymentActionLoading ? 'Working...' : 'Verify & Send Ticket'}
+                    </button>
+                  )}
+                  <input
+                    type="text"
+                    value={rejectReason}
+                    onChange={(e) => setRejectReason(e.target.value)}
+                    placeholder="Rejection reason (if rejecting)"
+                    className="flex-1 min-w-[180px] px-3 py-2 rounded-lg bg-black/50 border border-white/15 text-white text-xs"
+                  />
+                  {selectedTeam.paymentStatus !== 'rejected' && (
+                    <button
+                      type="button"
+                      disabled={paymentActionLoading}
+                      onClick={() => handlePaymentAction(selectedTeam._id, 'reject', rejectReason)}
+                      className="px-3.5 py-2 rounded-lg bg-red-500/20 text-red-300 border border-red-500/30 font-bold hover:bg-red-500/30 disabled:opacity-40"
+                    >
+                      Reject Payment
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Member List */}
             <div className="space-y-3">

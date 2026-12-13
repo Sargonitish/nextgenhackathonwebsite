@@ -34,6 +34,20 @@ export default function FindRegistrationPage() {
         return;
       }
 
+      if (!data.token) {
+        toast.info(
+          data.paymentStatus === 'rejected'
+            ? 'Payment verification was rejected. Please resubmit payment details.'
+            : 'Registration found! Payment verification is pending.'
+        );
+        router.push(
+          `/register/success/${data.teamId}?status=${data.paymentStatus || 'pending'}&amount=${
+            data.paymentAmount || 0
+          }&reason=${encodeURIComponent(data.paymentRejectionReason || '')}`
+        );
+        return;
+      }
+
       toast.success('Registration pass located via Google verification!');
       router.push(`/register/success/${data.teamId}?token=${data.token}`);
     } catch {
@@ -61,6 +75,20 @@ export default function FindRegistrationPage() {
       if (!res.ok) {
         toast.error(data.error || 'Team not found with provided credentials.');
         setLoading(false);
+        return;
+      }
+
+      if (!data.token) {
+        toast.info(
+          data.paymentStatus === 'rejected'
+            ? 'Payment verification was rejected. Please resubmit payment details.'
+            : 'Registration found! Payment verification is pending.'
+        );
+        router.push(
+          `/register/success/${data.teamId}?status=${data.paymentStatus || 'pending'}&amount=${
+            data.paymentAmount || 0
+          }&reason=${encodeURIComponent(data.paymentRejectionReason || '')}`
+        );
         return;
       }
 

@@ -95,6 +95,11 @@ export interface EventDataForSeo {
   settings?: {
     registrationOpen?: boolean;
     registrationDeadline?: string | Date | null;
+    payment?: {
+      isPaid?: boolean;
+      amount?: number;
+      feeMode?: 'per_team' | 'per_member';
+    };
   };
   faqs?: Array<{
     question: string;
@@ -236,7 +241,9 @@ export function generateEventJsonLd(event: EventDataForSeo | null) {
         offers: {
           '@type': 'Offer',
           url: `${siteUrl}/register`,
-          price: '0',
+          price: event?.settings?.payment?.isPaid
+            ? String(event.settings.payment.amount || 0)
+            : '0',
           priceCurrency: 'INR',
           availability:
             event?.settings?.registrationOpen !== false

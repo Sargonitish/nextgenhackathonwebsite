@@ -68,6 +68,9 @@ export async function POST(request: NextRequest) {
     };
 
     const query = buildTeamQuery(event._id, filter, teamIds);
+    if (templateKey === 'confirmation') {
+      query.paymentStatus = { $nin: ['pending', 'rejected'] };
+    }
 
     if (dryRun) {
       const matchingTeams = await Team.find(query, { members: 1 }).lean();

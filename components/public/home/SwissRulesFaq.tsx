@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { formatFeeLabel, type PaymentSettings } from '@/lib/payment';
 
 interface RuleItem {
   title: string;
@@ -42,12 +43,16 @@ export function SwissRulesSection({
   rulesText,
   minTeamSize,
   maxTeamSize,
+  payment,
 }: {
   rulesText: string;
   minTeamSize: number;
   maxTeamSize: number;
+  payment?: PaymentSettings;
 }) {
   const rules = useMemo(() => parseRulesMarkdown(rulesText), [rulesText]);
+  const isPaid = Boolean(payment?.isPaid && payment?.amount && payment.amount > 0);
+  const feeLabel = isPaid ? formatFeeLabel(payment) : 'Free';
 
   return (
     <section id="rules" className="border-b border-rule scroll-mt-28 md:scroll-mt-20">
@@ -75,7 +80,7 @@ export function SwissRulesSection({
               </div>
               <div className="flex justify-between gap-4">
                 <span className="text-muted">Registration Fee</span>
-                <span className="font-mono font-medium text-signal">Free</span>
+                <span className="font-mono font-medium text-signal">{feeLabel}</span>
               </div>
               <div className="flex justify-between gap-4">
                 <span className="text-muted">Check-in Method</span>

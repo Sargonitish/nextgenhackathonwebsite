@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Sliders, Save, RefreshCw, AlertCircle, Key, Mail } from 'lucide-react';
+import { Sliders, Save, RefreshCw, AlertCircle, Key, Mail, IndianRupee, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 
 export default function SettingsPage() {
@@ -32,6 +32,15 @@ export default function SettingsPage() {
   const [eventDateText, setEventDateText] = useState('');
   const [smtpConfigured, setSmtpConfigured] = useState(true);
   const [sentToday, setSentToday] = useState(0);
+
+  // Payment Settings State
+  const [isPaid, setIsPaid] = useState(false);
+  const [paymentAmount, setPaymentAmount] = useState<number>(0);
+  const [feeMode, setFeeMode] = useState<'per_team' | 'per_member'>('per_team');
+  const [upiId, setUpiId] = useState('');
+  const [upiQrUrl, setUpiQrUrl] = useState('');
+  const [paymentInstructions, setPaymentInstructions] = useState('');
+  const [uploadingQr, setUploadingQr] = useState(false);
 
   useEffect(() => {
     async function loadEvent() {
@@ -63,6 +72,13 @@ export default function SettingsPage() {
             setReplyTo(es.replyTo || '');
             setDailyLimit(es.dailyLimit ?? 450);
             setEventDateText(es.eventDateText || '');
+            const pay = s.payment || {};
+            setIsPaid(Boolean(pay.isPaid));
+            setPaymentAmount(Number(pay.amount) || 0);
+            setFeeMode(pay.feeMode === 'per_member' ? 'per_member' : 'per_team');
+            setUpiId(pay.upiId || '');
+            setUpiQrUrl(pay.upiQrUrl || '');
+            setPaymentInstructions(pay.instructions || '');
           }
         }
         const tplRes = await fetch(
@@ -95,6 +111,11 @@ export default function SettingsPage() {
       return;
     }
 
+    if (isPaid && (Number(paymentAmount) <= 0 || !upiId.trim() || !upiQrUrl.trim())) {
+      toast.error('To enable Paid Mode, set Amount > 0, UPI ID, and upload the UPI QR code.');
+      return;
+    }
+
     setSaving(true);
     try {
       const res = await fetch(`/api/admin/events/${idToUpdate}`, {
@@ -110,6 +131,14 @@ export default function SettingsPage() {
             maxTeamSize: Number(maxTeamSize),
             organizerSignupOpen,
             organizerSignupCode: organizerSignupCode.trim() ? organizerSignupCode.trim() : null,
+            payment: {
+              isPaid,
+              amount: Number(paymentAmount) || 0,
+              feeMode,
+              upiId: upiId.trim(),
+              upiQrUrl: upiQrUrl.trim(),
+              instructions: paymentInstructions.trim(),
+            },
           },
         }),
       });
@@ -425,6 +454,136 @@ export default function SettingsPage() {
               placeholder="e.g. Oct 24-25, 2026"
               className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
             />
+          </div>
+        </div>
+      </div>
+
+      {/* Registration Fee & UPI Payment */}
+      <div className="p-6 rounded-xl border border-white/10 bg-[#12121c] space-y-5 text-xs">
+        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+          <h2 className="text-sm font-bold text-white flex items-center gap-2">
+            <IndianRupee className="w-4 h-4 text-primary" />
+            Registration Fee &amp; UPI Payment
+          </h2>
+          <span className="text-[11px] text-neutral-400">
+            {isPaid ? `Paid: INR ${paymentAmount} (${feeMode === 'per_member' ? 'per member' : 'per team'})` : 'Free Event'}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between p-3.5 rounded-lg border border-white/10 bg-black/30">
+          <div>
+            <span className="text-sm font-bold text-white block">Enable Paid Registration (UPI)</span>
+            <span className="text-[11px] text-neutral-400">
+              Requires Amount &gt; 0, UPI ID, and UPI QR before enabling.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (!isPaid && (Number(paymentAmount) <= 0 || !upiId.trim() || !upiQrUrl.trim())) {
+                toast.error('Set Amount > 0, UPI ID, and upload a UPI QR first.');
+                return;
+              }
+              setIsPaid(!isPaid);
+            }}
+            className={`w-12 h-6 rounded-full p-1 transition-colors ${
+              isPaid ? 'bg-primary' : 'bg-neutral-700'
+            }`}
+          >
+            <div
+              className={`w-4 h-4 rounded-full bg-black transition-transform ${
+                isPaid ? 'translate-x-6' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-neutral-400 mb-1">Fee Amount (INR)</label>
+            <input
+              type="number"
+              min={0}
+              value={paymentAmount}
+              onChange={(e) => setPaymentAmount(Number(e.target.value))}
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-neutral-400 mb-1">Fee Mode</label>
+            <select
+              value={feeMode}
+              onChange={(e) => setFeeMode(e.target.value as 'per_team' | 'per_member')}
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
+            >
+              <option value="per_team">Per Team</option>
+              <option value="per_member">Per Member</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-neutral-400 mb-1">Official UPI ID</label>
+            <input
+              type="text"
+              value={upiId}
+              onChange={(e) => setUpiId(e.target.value)}
+              placeholder="e.g. marvelzhack@okaxis"
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-neutral-400 mb-1">Payment Instructions (Optional)</label>
+            <input
+              type="text"
+              value={paymentInstructions}
+              onChange={(e) => setPaymentInstructions(e.target.value)}
+              placeholder="Include your team name in UPI remarks"
+              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4 pt-2">
+          {upiQrUrl && (
+            <img
+              src={upiQrUrl}
+              alt="UPI QR Preview"
+              className="w-24 h-24 rounded-lg border border-white/20 bg-white object-contain p-1"
+            />
+          )}
+          <div className="space-y-2">
+            <label className="block text-neutral-400">UPI QR Code Image</label>
+            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-white/15 bg-black/40 hover:border-primary cursor-pointer text-white">
+              <Upload className="w-3.5 h-3.5 text-primary" />
+              <span>{uploadingQr ? 'Uploading QR...' : upiQrUrl ? 'Replace UPI QR' : 'Upload UPI QR'}</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/svg+xml"
+                disabled={uploadingQr}
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setUploadingQr(true);
+                  try {
+                    const fd = new FormData();
+                    fd.append('file', file);
+                    fd.append('eventSlug', eventData?.slug || 'common');
+                    const r = await fetch('/api/admin/upload', { method: 'POST', body: fd });
+                    const d = await r.json().catch(() => ({}));
+                    if (!r.ok) {
+                      toast.error(d.error || 'Failed to upload QR');
+                      return;
+                    }
+                    setUpiQrUrl(d.url);
+                    toast.success('UPI QR uploaded');
+                  } catch {
+                    toast.error('Network error uploading QR');
+                  } finally {
+                    setUploadingQr(false);
+                  }
+                }}
+              />
+            </label>
           </div>
         </div>
       </div>

@@ -18,6 +18,8 @@ import {
   QrCode,
   LogOut,
   Lock,
+  IndianRupee,
+  Upload,
 } from 'lucide-react';
 import { teamRegistrationSchema } from '@/lib/validators';
 import { toast } from 'sonner';
@@ -34,6 +36,14 @@ interface EventConfig {
     maxTeams?: number;
     minTeamSize: number;
     maxTeamSize: number;
+    payment?: {
+      isPaid?: boolean;
+      amount?: number;
+      feeMode?: 'per_team' | 'per_member';
+      upiId?: string;
+      upiQrUrl?: string;
+      instructions?: string;
+    };
   };
 }
 
@@ -46,6 +56,10 @@ export default function RegisterPage() {
   const [closedReason, setClosedReason] = useState<string | null>(null);
   const [manualMode, setManualMode] = useState(false);
   const [reauthNeeded, setReauthNeeded] = useState(false);
+  const [paymentRef, setPaymentRef] = useState('');
+  const [paymentScreenshotId, setPaymentScreenshotId] = useState('');
+  const [paymentScreenshotName, setPaymentScreenshotName] = useState('');
+  const [uploadingPayment, setUploadingPayment] = useState(false);
 
   const { user, ticket, login, logout, refreshTicket } = useStudentAuth();
 
@@ -164,7 +178,68 @@ export default function RegisterPage() {
     return () => clearTimeout(timer);
   }, [submitState]);
 
+  const isPaidMode = Boolean(config?.settings?.payment?.isPaid);
+  const paymentCfg = config?.settings?.payment;
+  const payableAmount = isPaidMode
+    ? paymentCfg?.feeMode === 'per_member'
+      ? (paymentCfg?.amount || 0) * (fields.length || 1)
+      : paymentCfg?.amount || 0
+    : 0;
+
+  const handlePaymentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!user?.token) {
+      setReauthNeeded(true);
+      toast.error('Please sign in with Google before uploading your payment screenshot.');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      toast.error('Payment screenshot must be 3 MB or smaller.');
+      return;
+    }
+    setUploadingPayment(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('googleToken', user.token);
+      const res = await fetch('/api/public/upload-payment', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401) {
+          setReauthNeeded(true);
+        }
+        toast.error(data.error || 'Failed to upload payment screenshot');
+        return;
+      }
+      setPaymentScreenshotId(data.publicId);
+      setPaymentScreenshotName(file.name);
+      toast.success('Payment screenshot uploaded');
+    } catch {
+      toast.error('Network error uploading payment screenshot');
+    } finally {
+      setUploadingPayment(false);
+    }
+  };
+
   const onSubmit = async (values: any) => {
+    if (isPaidMode) {
+      const cleanUtr = paymentRef.trim().toUpperCase();
+      if (!/^[A-Z0-9]{8,24}$/.test(cleanUtr)) {
+        toast.error('Please enter a valid 8-24 character alphanumeric UTR / Transaction ID.');
+        setSubmitState('error');
+        return;
+      }
+      if (!paymentScreenshotId) {
+        toast.error('Please upload your UPI payment screenshot before submitting.');
+        setSubmitState('error');
+        return;
+      }
+    }
+
     setSubmitting(true);
     setSubmitState('loading');
     try {
@@ -174,6 +249,12 @@ export default function RegisterPage() {
         leaderGoogleId: user?.googleId || undefined,
         isGoogleVerified: Boolean(user),
         googleAvatar: user?.avatar || undefined,
+        ...(isPaidMode
+          ? {
+              paymentRef: paymentRef.trim().toUpperCase(),
+              paymentScreenshotId,
+            }
+          : {}),
       };
 
       const res = await fetch('/api/public/register', {
@@ -202,8 +283,15 @@ export default function RegisterPage() {
       await refreshTicket();
 
       setSubmitState('success');
-      toast.success('Registration successful! Generating QR pass...');
-      router.push(`/register/success/${data.teamId}?token=${data.token}`);
+      if (data.paymentStatus === 'pending' || !data.token) {
+        toast.success('Registration submitted! Payment verification is pending.');
+        router.push(
+          `/register/success/${data.teamId}?status=pending&amount=${data.paymentAmount ?? payableAmount}`
+        );
+      } else {
+        toast.success('Registration successful! Generating QR pass...');
+        router.push(`/register/success/${data.teamId}?token=${data.token}`);
+      }
     } catch {
       toast.error('Network error during registration');
       setSubmitState('error');
@@ -732,6 +820,106 @@ export default function RegisterPage() {
             )}
           </div>
 
+          {/* Section 4: Registration Fee & UPI Payment (Paid Mode Only) */}
+          {isPaidMode && paymentCfg && (
+            <div className="p-6 border border-yellow/40 bg-[#0c223f] space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                <div className="flex items-center gap-2 text-yellow font-bold uppercase tracking-wider text-xs">
+                  <IndianRupee className="w-4 h-4" />
+                  <span>Registration Fee &amp; UPI Payment</span>
+                </div>
+                <div className="text-right">
+                  <div className="text-base font-black text-yellow">INR {payableAmount}</div>
+                  {paymentCfg.feeMode === 'per_member' && (
+                    <div className="text-[10px] text-offwhite/60">
+                      INR {paymentCfg.amount} x {fields.length || 1} members
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+                <div className="space-y-3">
+                  {paymentCfg.upiQrUrl && (
+                    <div className="inline-block p-3 bg-white border border-line">
+                      <img
+                        src={paymentCfg.upiQrUrl}
+                        alt="Official UPI Payment QR Code"
+                        className="w-44 h-44 object-contain"
+                      />
+                    </div>
+                  )}
+                  {paymentCfg.upiId && (
+                    <div className="text-xs">
+                      <span className="text-offwhite/60 block text-[10px] uppercase">UPI ID</span>
+                      <code className="text-yellow font-bold select-all">{paymentCfg.upiId}</code>
+                    </div>
+                  )}
+                  {paymentCfg.instructions && (
+                    <p className="text-[11px] text-offwhite/75 leading-relaxed">
+                      {paymentCfg.instructions}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-wider text-offwhite/70 mb-1.5">
+                      UTR / UPI Transaction Reference *
+                    </label>
+                    <input
+                      type="text"
+                      value={paymentRef}
+                      onChange={(e) => setPaymentRef(e.target.value.toUpperCase())}
+                      placeholder="e.g. 412345678901"
+                      maxLength={24}
+                      className="w-full px-3 py-2.5 bg-navy border border-line text-offwhite text-xs font-mono uppercase focus:outline-none focus:border-yellow"
+                    />
+                    <p className="text-[10px] text-offwhite/50 mt-1">
+                      8-24 alphanumeric characters from your UPI app receipt.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-wider text-offwhite/70 mb-1.5">
+                      Payment Screenshot (JPG / PNG / WebP, max 3 MB) *
+                    </label>
+                    <label className="flex items-center justify-center gap-2 px-4 py-3 border border-dashed border-line bg-navy/60 hover:border-yellow cursor-pointer transition-colors text-xs">
+                      {uploadingPayment ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin text-yellow" />
+                          <span>UPLOADING SCREENSHOT...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-4 h-4 text-yellow" />
+                          <span>
+                            {paymentScreenshotId
+                              ? `UPLOADED: ${paymentScreenshotName}`
+                              : 'CHOOSE PAYMENT SCREENSHOT'}
+                          </span>
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handlePaymentUpload}
+                        disabled={uploadingPayment}
+                        className="hidden"
+                      />
+                    </label>
+                    {paymentScreenshotId && (
+                      <p className="text-[10px] text-green-400 mt-1 flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Screenshot attached securely</span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Re-Auth Prompt if Google Token Missing or Expired (Preserves all form data) */}
           {(reauthNeeded || errors.googleToken) && (
             <div className="p-5 border border-yellow bg-yellow/10 space-y-3">
@@ -767,12 +955,20 @@ export default function RegisterPage() {
             disabled={submitting || submitState === 'success'}
             idleLabel={
               <>
-                <span>CONFIRM &amp; SUBMIT TEAM REGISTRATION</span>
+                <span>
+                  {isPaidMode
+                    ? 'SUBMIT REGISTRATION & PAYMENT'
+                    : 'CONFIRM & SUBMIT TEAM REGISTRATION'}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </>
             }
-            loadingLabel="VALIDATING & ISSUING OFFICIAL TEAM QR..."
-            successLabel="PASS ISSUED — REDIRECTING..."
+            loadingLabel={
+              isPaidMode
+                ? 'VALIDATING PAYMENT & SUBMITTING...'
+                : 'VALIDATING & ISSUING OFFICIAL TEAM QR...'
+            }
+            successLabel={isPaidMode ? 'SUBMITTED — REDIRECTING...' : 'PASS ISSUED — REDIRECTING...'}
             errorLabel="REGISTRATION FAILED — TRY AGAIN"
             className="w-full py-4 bg-yellow text-navy font-bold uppercase tracking-wider text-sm flex items-center justify-center gap-2 border border-yellow shadow-hard hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-hard-sm transition-all cursor-pointer"
           />

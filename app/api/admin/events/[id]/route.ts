@@ -121,6 +121,20 @@ export async function PATCH(
     } else if (section === 'content') {
       event.content = { ...event.content, ...data };
     } else if (section === 'settings') {
+      if (data?.payment?.isPaid) {
+        const amt = Number(data.payment.amount);
+        const upiId = String(data.payment.upiId || '').trim();
+        const upiQrUrl = String(data.payment.upiQrUrl || '').trim();
+        if (!Number.isFinite(amt) || amt <= 0 || !upiId || !upiQrUrl) {
+          return NextResponse.json(
+            {
+              error:
+                'Paid mode requires Fee Amount > 0, a valid UPI ID, and a UPI QR image.',
+            },
+            { status: 400 }
+          );
+        }
+      }
       event.settings = { ...event.settings, ...data };
     } else if (section === 'emailSettings') {
       event.emailSettings = {
