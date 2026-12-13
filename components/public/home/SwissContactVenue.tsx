@@ -217,7 +217,7 @@ export function SwissVenueSection({
   contactPhone?: string;
 }) {
   return (
-    <section id="venue" className="scroll-mt-28 md:scroll-mt-20">
+    <section id="venue" className="border-b border-rule scroll-mt-28 md:scroll-mt-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-8 py-14 sm:py-20">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           <div className="lg:col-span-7 flex flex-col justify-between">

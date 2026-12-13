@@ -164,13 +164,6 @@ export default async function HomePage() {
           />
         )}
 
-        {sections.faq !== false && (
-          <SwissFaqSection
-            faqs={plainEvent.faqs || []}
-            durationLabel={durationLabel}
-          />
-        )}
-
         <SwissCoordinatorsSection
           coordinators={plainEvent.coordinators || []}
           organizers={organizers}
@@ -224,6 +217,13 @@ export default async function HomePage() {
             mapEmbedUrl={plainEvent.content?.mapEmbedUrl}
             contactEmail={plainEvent.content?.contactEmail}
             contactPhone={plainEvent.content?.contactPhone}
+          />
+        )}
+
+        {sections.faq !== false && (
+          <SwissFaqSection
+            faqs={plainEvent.faqs || []}
+            durationLabel={durationLabel}
           />
         )}
       </main>

@@ -70,7 +70,7 @@ export default function SwissFooter({
   const hasConnectColumn = Boolean(cleanEmail) || socialItems.length > 0;
 
   return (
-    <footer className="relative z-20 bg-paper text-muted border-t border-rule">
+    <footer className="relative z-20 -mt-px bg-paper text-muted border-t border-rule">
       <div className="mx-auto max-w-7xl px-4 sm:px-8 py-12 space-y-10">
         {/* Top Brand & Action Row */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -139,16 +139,16 @@ export default function SwissFooter({
                 Rules
               </a>
               <a
-                href="/#faq"
-                className="min-h-[40px] inline-flex items-center text-muted hover:text-ink transition-colors"
-              >
-                FAQ
-              </a>
-              <a
                 href="/#venue"
                 className="min-h-[40px] inline-flex items-center text-muted hover:text-ink transition-colors"
               >
                 Venue
+              </a>
+              <a
+                href="/#faq"
+                className="min-h-[40px] inline-flex items-center text-muted hover:text-ink transition-colors"
+              >
+                FAQ
               </a>
             </nav>
           </div>

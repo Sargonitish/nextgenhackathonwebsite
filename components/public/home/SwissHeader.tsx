@@ -113,12 +113,12 @@ export default function SwissHeader({
     sections.tracks !== false && { href: '#tracks', label: 'Tracks' },
     sections.schedule !== false && { href: '#schedule', label: 'Schedule' },
     sections.rules !== false && { href: '#rules', label: 'Rules' },
-    sections.faq !== false && { href: '#faq', label: 'FAQ' },
     (sections.coordinators !== false || sections.organizers !== false) && {
       href: '#contact',
       label: 'Coordinators',
     },
     sections.venue !== false && { href: '#venue', label: 'Venue' },
+    sections.faq !== false && { href: '#faq', label: 'FAQ' },
   ].filter(Boolean) as { href: string; label: string }[];
 
   return (
