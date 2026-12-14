@@ -478,6 +478,28 @@ export default function ContentPage() {
               className="w-full px-3 py-1.5 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
             />
           </div>
+
+          <div>
+            <label className="block text-neutral-400 mb-1">WhatsApp Group / Invite URL</label>
+            <input
+              type="url"
+              value={socials.whatsapp}
+              onChange={(e) => setSocials({ ...socials, whatsapp: e.target.value })}
+              placeholder="Leave empty to hide in footer"
+              className="w-full px-3 py-1.5 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
+            />
+          </div>
+
+          <div>
+            <label className="block text-neutral-400 mb-1">Event Website URL</label>
+            <input
+              type="url"
+              value={socials.website}
+              onChange={(e) => setSocials({ ...socials, website: e.target.value })}
+              placeholder="Leave empty to hide in footer"
+              className="w-full px-3 py-1.5 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"
+            />
+          </div>
         </div>
       </div>
 
