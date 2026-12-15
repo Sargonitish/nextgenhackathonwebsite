@@ -74,11 +74,11 @@ export default function CustomCursor() {
         className="opacity-90"
       >
         {/* Horizontal hairline */}
-        <line x1="0" y1="10.5" x2="21" y2="10.5" stroke="#F2EFE6" strokeWidth="1" />
+        <line x1="0" y1="10.5" x2="21" y2="10.5" stroke="#F5F5F7" strokeWidth="1" />
         {/* Vertical hairline */}
-        <line x1="10.5" y1="0" x2="10.5" y2="21" stroke="#F2EFE6" strokeWidth="1" />
+        <line x1="10.5" y1="0" x2="10.5" y2="21" stroke="#F5F5F7" strokeWidth="1" />
         {/* Center tiny dot */}
-        <rect x="9.5" y="9.5" width="2" height="2" fill="#FFD23F" />
+        <rect x="9.5" y="9.5" width="2" height="2" fill="#EA580C" />
       </svg>
     </div>
   );

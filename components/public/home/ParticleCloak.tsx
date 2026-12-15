@@ -12,7 +12,17 @@ interface Particle {
   r: number;
 }
 
-export default function ParticleCloak() {
+interface ParticleCloakProps {
+  dotColor?: string;
+  dotOpacity?: number;
+  staticOpacity?: number;
+}
+
+export default function ParticleCloak({
+  dotColor = '17, 24, 39',
+  dotOpacity = 0.28,
+  staticOpacity,
+}: ParticleCloakProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -73,11 +83,14 @@ export default function ParticleCloak() {
       particles = next;
     };
 
+    const resolvedStaticOpacity =
+      staticOpacity ?? Math.max(0.12, dotOpacity * 0.7);
+
     const drawStaticFrame = () => {
       ctx.clearRect(0, 0, w, h);
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        ctx.fillStyle = 'rgba(17, 24, 39, 0.2)';
+        ctx.fillStyle = `rgba(${dotColor}, ${resolvedStaticOpacity.toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(p.homeX, p.homeY, p.r, 0, Math.PI * 2);
         ctx.fill();
@@ -168,7 +181,7 @@ export default function ParticleCloak() {
         const alpha = Math.max(0, 0.72 - distFromHome / 70);
         if (alpha <= 0.01) continue;
 
-        ctx.fillStyle = `rgba(17, 24, 39, ${(alpha * 0.28).toFixed(3)})`;
+        ctx.fillStyle = `rgba(${dotColor}, ${(alpha * dotOpacity).toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fill();
@@ -196,7 +209,7 @@ export default function ParticleCloak() {
       window.removeEventListener('resize', buildGrid);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, []);
+  }, [dotColor, dotOpacity, staticOpacity]);
 
   return (
     <canvas

@@ -66,11 +66,11 @@ function OrganizerLoginContent() {
   };
 
   return (
-    <div className="min-h-screen bg-[#05070F] text-slate-100 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 relative selection:bg-cyan-500/30">
+    <div className="min-h-screen bg-navy text-offwhite flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 relative selection:bg-signal/30">
       <div className="absolute top-6 left-6">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 text-xs font-mono text-slate-400 hover:text-cyan-400 transition"
+          className="inline-flex items-center gap-2 text-xs font-mono text-muted hover:text-signal transition"
         >
           <ArrowLeft className="w-4 h-4" /> Home
         </Link>
@@ -78,20 +78,20 @@ function OrganizerLoginContent() {
 
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <div className="flex justify-center">
-          <div className="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+          <div className="w-12 h-12 rounded-xl bg-signal/15 border border-signal/35 flex items-center justify-center text-signal">
             <ShieldCheck className="w-6 h-6" />
           </div>
         </div>
-        <h2 className="mt-4 text-center text-2xl font-bold font-mono tracking-tight text-white">
+        <h2 className="mt-4 text-center text-2xl font-bold font-mono tracking-tight text-offwhite">
           Organizer Portal
         </h2>
-        <p className="mt-2 text-center text-xs text-slate-400">
+        <p className="mt-2 text-center text-xs text-muted">
           Sign in to access desk check-in, rosters, and live participant ops
         </p>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-[#0a0f1d]/90 border border-slate-800/80 backdrop-blur-xl py-8 px-6 sm:px-10 shadow-2xl rounded-2xl">
+        <div className="bg-[#12141C] border border-rule py-8 px-6 sm:px-10 shadow-2xl rounded-2xl">
           {error && (
             <div
               className={`mb-6 p-4 rounded-xl border text-xs sm:text-sm flex items-start gap-3 ${
@@ -118,7 +118,7 @@ function OrganizerLoginContent() {
                   value={usernameOrEmail}
                   onChange={(e) => setUsernameOrEmail(e.target.value)}
                   placeholder="organizer / staff@college.edu"
-                  className="w-full pl-10 pr-3 py-2 bg-slate-900/80 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500 transition"
+                  className="w-full pl-10 pr-3 py-2 bg-navy border border-rule rounded-xl text-sm text-offwhite placeholder-slate-500 focus:outline-none focus:border-signal transition"
                 />
               </div>
             </div>
@@ -135,7 +135,7 @@ function OrganizerLoginContent() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full pl-10 pr-3 py-2 bg-slate-900/80 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-cyan-500 transition"
+                  className="w-full pl-10 pr-3 py-2 bg-navy border border-rule rounded-xl text-sm text-offwhite placeholder-slate-500 focus:outline-none focus:border-signal transition"
                 />
               </div>
             </div>
@@ -143,7 +143,7 @@ function OrganizerLoginContent() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black font-bold text-sm tracking-wide shadow-lg shadow-cyan-500/20 transition-all duration-200 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed mt-2"
+              className="w-full py-2.5 px-4 rounded-xl bg-signal hover:opacity-90 text-signal-ink font-bold text-sm tracking-wide shadow-lg transition-all duration-200 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed mt-2"
             >
               {loading ? (
                 <>
@@ -158,12 +158,12 @@ function OrganizerLoginContent() {
             </button>
           </form>
 
-          <div className="mt-6 pt-6 border-t border-slate-800/80 flex flex-col gap-3 text-center text-xs text-slate-400 font-mono">
+          <div className="mt-6 pt-6 border-t border-rule flex flex-col gap-3 text-center text-xs text-muted font-mono">
             <div>
               Need access?{' '}
               <Link
                 href="/organizer/signup"
-                className="text-cyan-400 hover:text-cyan-300 font-semibold underline underline-offset-4"
+                className="text-signal hover:opacity-90 font-semibold underline underline-offset-4"
               >
                 Apply for Organizer Access
               </Link>
@@ -188,7 +188,7 @@ export default function OrganizerLoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#05070F] flex items-center justify-center text-cyan-400 font-mono text-xs">
+        <div className="min-h-screen bg-navy flex items-center justify-center text-signal font-mono text-xs">
           Loading organizer portal...
         </div>
       }

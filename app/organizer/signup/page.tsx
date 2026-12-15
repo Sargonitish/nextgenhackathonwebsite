@@ -87,8 +87,8 @@ export default function OrganizerSignupPage() {
 
   if (submitted) {
     return (
-      <div className="min-h-screen bg-[#05070F] text-slate-100 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-[#0a0f1d]/90 border border-emerald-500/30 rounded-2xl p-8 backdrop-blur-xl shadow-2xl text-center space-y-6">
+      <div className="min-h-screen bg-navy text-offwhite flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-[#12141C] border border-emerald-500/30 rounded-2xl p-8 shadow-2xl text-center space-y-6">
           <div className="w-16 h-16 bg-emerald-500/10 border border-emerald-500/30 rounded-full flex items-center justify-center mx-auto text-emerald-400">
             <CheckCircle2 className="w-8 h-8" />
           </div>
@@ -118,7 +118,7 @@ export default function OrganizerSignupPage() {
           <div className="pt-2 flex flex-col gap-3">
             <Link
               href="/organizer/login"
-              className="w-full py-2.5 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-sm transition-all duration-200 flex items-center justify-center gap-2"
+              className="w-full py-2.5 px-4 rounded-xl bg-signal hover:opacity-90 text-signal-ink font-semibold text-sm transition-all duration-200 flex items-center justify-center gap-2"
             >
               Go to Organizer Login <ArrowRight className="w-4 h-4" />
             </Link>
@@ -135,11 +135,11 @@ export default function OrganizerSignupPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#05070F] text-slate-100 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 relative selection:bg-cyan-500/30">
+    <div className="min-h-screen bg-navy text-offwhite flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 relative selection:bg-signal/30">
       <div className="absolute top-6 left-6">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 text-xs font-mono text-slate-400 hover:text-cyan-400 transition"
+          className="inline-flex items-center gap-2 text-xs font-mono text-muted hover:text-signal transition"
         >
           <ArrowLeft className="w-4 h-4" /> Home
         </Link>
@@ -147,20 +147,20 @@ export default function OrganizerSignupPage() {
 
       <div className="sm:mx-auto sm:w-full sm:max-w-2xl">
         <div className="flex justify-center">
-          <div className="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+          <div className="w-12 h-12 rounded-xl bg-signal/15 border border-signal/35 flex items-center justify-center text-signal">
             <ShieldCheck className="w-6 h-6" />
           </div>
         </div>
-        <h2 className="mt-4 text-center text-2xl sm:text-3xl font-extrabold font-mono tracking-tight text-white">
+        <h2 className="mt-4 text-center text-2xl sm:text-3xl font-extrabold font-mono tracking-tight text-offwhite">
           Join Organizing Crew
         </h2>
-        <p className="mt-2 text-center text-xs sm:text-sm text-slate-400">
+        <p className="mt-2 text-center text-xs sm:text-sm text-muted">
           Apply for volunteer, coordinator, or desk staff access for the hackathon
         </p>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-2xl">
-        <div className="bg-[#0a0f1d]/90 border border-slate-800/80 backdrop-blur-xl py-8 px-6 sm:px-10 shadow-2xl rounded-2xl">
+        <div className="bg-[#12141C] border border-rule py-8 px-6 sm:px-10 shadow-2xl rounded-2xl">
           {error && (
             <div className="mb-6 bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs sm:text-sm p-4 rounded-xl flex items-start gap-3">
               <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />

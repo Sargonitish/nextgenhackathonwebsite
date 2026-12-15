@@ -135,9 +135,9 @@ function AdminPanelContent({
   ];
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-[#f0f0f5] flex flex-col md:flex-row">
+    <div className="min-h-screen bg-navy text-offwhite flex flex-col md:flex-row">
       {/* Mobile Top Header */}
-      <div className="md:hidden flex items-center justify-between p-4 border-b border-white/10 bg-[#101018]">
+      <div className="md:hidden flex items-center justify-between p-4 border-b border-rule bg-[#12141C]">
         <div className="flex items-center gap-2">
           <div className="w-7 h-7 rounded-lg bg-primary/10 border border-primary/30 flex items-center justify-center text-primary font-mono font-bold text-xs">
             HX
@@ -154,18 +154,18 @@ function AdminPanelContent({
 
       {/* Sidebar Navigation */}
       <aside
-        className={`fixed md:sticky top-0 z-40 h-screen w-64 flex-shrink-0 flex flex-col border-r border-white/10 bg-[#0d0d14] transition-transform duration-200 ${
+        className={`fixed md:sticky top-0 z-40 h-screen w-64 flex-shrink-0 flex flex-col border-r border-rule bg-[#12141C] transition-transform duration-200 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
         {/* Brand */}
-        <div className="p-5 border-b border-white/10 flex items-center justify-between">
+        <div className="p-5 border-b border-rule flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/30 flex items-center justify-center text-primary font-mono font-bold text-sm">
-              ⚡
+            <div className="w-8 h-8 rounded-lg bg-primary/15 border border-primary/35 flex items-center justify-center text-primary font-mono font-bold text-xs">
+              HX
             </div>
             <div>
-              <span className="font-mono font-bold text-sm tracking-tight text-white block">
+              <span className="font-mono font-bold text-sm tracking-tight text-offwhite block">
                 HACKX ADMIN
               </span>
               <span className="text-[10px] font-mono text-neutral-400 block">v2026 Core Suite</span>
@@ -233,7 +233,7 @@ function AdminPanelContent({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Topbar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between px-6 py-3 border-b border-white/10 bg-[#0d0d14]/80 backdrop-blur-md">
+        <header className="sticky top-0 z-30 flex items-center justify-between px-6 py-3 border-b border-rule bg-[#12141C]">
           {/* Edition Switcher */}
           <div className="flex items-center gap-3">
             <span className="text-xs font-mono text-neutral-400 hidden sm:inline">Active Edition:</span>

@@ -128,10 +128,10 @@ export default function BlueprintBackground() {
     // If user prefers reduced motion, draw once and stop
     if (prefersReducedMotion) {
       // Draw static graph paper grid
-      ctx.fillStyle = '#0B1F3A';
+      ctx.fillStyle = '#0A0B0F';
       ctx.fillRect(0, 0, width, height);
 
-      ctx.strokeStyle = 'rgba(242, 239, 230, 0.06)';
+      ctx.strokeStyle = 'rgba(245, 245, 247, 0.06)';
       ctx.lineWidth = 1;
 
       for (let x = 0; x <= width; x += CELL_SIZE) {
@@ -147,8 +147,8 @@ export default function BlueprintBackground() {
         ctx.stroke();
       }
 
-      // Static yellow points
-      ctx.fillStyle = '#FFD23F';
+      // Static terracotta points
+      ctx.fillStyle = '#EA580C';
       for (let i = 0; i < 15; i++) {
         const x = snapToGrid(Math.random() * width);
         const y = snapToGrid(Math.random() * height);
@@ -164,8 +164,8 @@ export default function BlueprintBackground() {
       const dt = Math.min((currentTime - lastTime) / 1000, 0.1); // seconds
       lastTime = currentTime;
 
-      // 1. Clear with base Navy
-      ctx.fillStyle = '#0B1F3A';
+      // 1. Clear with base Studio Black
+      ctx.fillStyle = '#0A0B0F';
       ctx.fillRect(0, 0, width, height);
 
       // Parallax grid offset (shifts up to 12px)
@@ -339,7 +339,7 @@ export default function BlueprintBackground() {
 
         // Draw agent square (3x3px normal, 5x5px if packet)
         const size = agent.isPacket ? 5 : 3;
-        ctx.fillStyle = '#FFD23F';
+        ctx.fillStyle = '#EA580C';
         ctx.fillRect(agent.x - size / 2, agent.y - size / 2, size, size);
       }
 

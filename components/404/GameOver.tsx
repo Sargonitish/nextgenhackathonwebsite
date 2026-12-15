@@ -184,7 +184,7 @@ export default function GameOver({
         ) : (
           <>
             <div>
-              <h2 className="font-display font-black text-6xl sm:text-7xl text-offwhite tracking-tight drop-shadow-[6px_6px_0_#FFD23F]">
+              <h2 className="font-display font-black text-6xl sm:text-7xl text-offwhite tracking-tight drop-shadow-[6px_6px_0_#EA580C]">
                 GG.
               </h2>
               <p className="mt-3 text-base sm:text-lg text-yellow font-bold min-h-[28px]">
