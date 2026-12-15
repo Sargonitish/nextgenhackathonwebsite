@@ -19,13 +19,13 @@
   --accent: #F2EFE6;
 
   /* Swiss Paper Manifesto palette (Homepage) */
-  --swiss-paper: #F7F4EB;
-  --swiss-paper-2: #EFEAE0;
+  --swiss-paper: #FAFAFA;
+  --swiss-paper-2: #F1F2F4;
   --swiss-ink: #111827;
   --swiss-muted: #4B5563;
-  --swiss-rule: #D1CBC0;
+  --swiss-rule: #D6D9DF;
   --swiss-signal: #9A3412;
-  --swiss-signal-ink: #FFFBF5;
+  --swiss-signal-ink: #FFFFFF;
   --swiss-live: #15803D;
 }
 
