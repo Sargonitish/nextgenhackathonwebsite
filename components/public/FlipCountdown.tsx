@@ -11,6 +11,16 @@ interface FlipCountdownProps {
   showProgress?: boolean;
 }
 
+function formatDurationCountdownLabel(durationMs?: number): string {
+  const ms = typeof durationMs === 'number' && durationMs > 0 ? durationMs : 86400000;
+  const totalMinutes = Math.round(ms / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  if (hours > 0 && mins > 0) return `${hours}h ${mins}m Countdown`;
+  if (hours > 0) return `${hours}h Countdown`;
+  return `${mins}m Countdown`;
+}
+
 function DigitCard({ value, label, size = 'md' }: { value: number; label: string; size: string }) {
   const formatted = String(value).padStart(2, '0');
 
@@ -112,6 +122,12 @@ export default function FlipCountdown({
     };
   }, [eventId]);
 
+  useEffect(() => {
+    if (initialTimer) {
+      setTimerState(initialTimer);
+    }
+  }, [initialTimer]);
+
   // Tick local view every 1s
   useEffect(() => {
     const tick = () => {
@@ -164,7 +180,7 @@ export default function FlipCountdown({
         <div className="w-full max-w-md sm:max-w-lg mt-6 space-y-1.5">
           <div className="flex justify-between font-mono text-[11px] text-neutral-400">
             <span>Marathon Elapsed: {view.progressPercent}%</span>
-            <span>24h Countdown</span>
+            <span>{formatDurationCountdownLabel(timerState?.durationMs)}</span>
           </div>
           <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden backdrop-blur-md">
             <div
