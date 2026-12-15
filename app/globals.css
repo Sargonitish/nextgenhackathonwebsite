@@ -188,3 +188,129 @@ html.blueprint-inverted {
     }
   }
 }
+
+/* Dark Architectural Studio prototype theme (scoped to / on feat/3d-dark-studio-public) */
+.studio-theme {
+  color-scheme: dark;
+  --swiss-paper: #0A0B0F;
+  --swiss-paper-2: #12141C;
+  --swiss-ink: #F5F5F7;
+  --swiss-muted: #9CA3AF;
+  --swiss-rule: rgba(255, 255, 255, 0.09);
+  --swiss-signal: #EA580C;
+  --swiss-signal-ink: #0A0B0F;
+  --swiss-live: #22C55E;
+  --studio-surface-2: #181B26;
+}
+
+.studio-theme .shadow-hard-ink {
+  box-shadow: 4px 4px 0 rgba(245, 245, 247, 0.22);
+}
+
+.studio-theme :is(a, button, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--swiss-signal);
+  outline-offset: 2px;
+}
+
+/* Scroll progress bar with explicit static fallback for browsers without animation-timeline */
+.studio-scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background-color: var(--swiss-signal);
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 60;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll(root block)) {
+    .studio-scroll-progress {
+      opacity: 1;
+      animation: cad-scroll-progress linear both;
+      animation-timeline: scroll(root block);
+    }
+  }
+}
+
+/* 3D Floating Metallic Hackathon Badge */
+.studio-badge-perspective {
+  perspective: 1100px;
+}
+
+.studio-badge-3d {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+  transform: rotateX(var(--rx, 8deg)) rotateY(var(--ry, -12deg)) translateY(0px);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (pointer: coarse) {
+  .studio-badge-3d {
+    transform: rotateX(6deg) rotateY(-10deg);
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-badge-3d[data-animated='true'] {
+    animation: studio-badge-float 6.5s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-badge-3d {
+    animation: none;
+    transition: none;
+    transform: rotateX(4deg) rotateY(-6deg);
+  }
+}
+
+@keyframes studio-badge-float {
+  0%,
+  100% {
+    transform: rotateX(var(--rx, 8deg)) rotateY(var(--ry, -12deg)) translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: rotateX(calc(var(--rx, 8deg) - 2.5deg)) rotateY(calc(var(--ry, -12deg) + 3deg)) translate3d(0, -8px, 0);
+  }
+}
+
+.studio-badge-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  background: linear-gradient(155deg, #181B26 0%, #101219 60%, #0D0F15 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.studio-badge-sheen {
+  background: radial-gradient(
+    circle at var(--sx, 35%) var(--sy, 25%),
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(234, 88, 12, 0.1) 28%,
+    transparent 62%
+  );
+  pointer-events: none;
+}
+
+.studio-badge-depth {
+  transform: translateZ(-14px);
+  background: #0D0F15;
+  border: 1px solid rgba(234, 88, 12, 0.45);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.studio-badge-layer-mid {
+  transform: translateZ(14px);
+}
+
+.studio-badge-layer-top {
+  transform: translateZ(26px);
+}

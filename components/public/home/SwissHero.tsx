@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import { formatFeeLabel, type PaymentSettings } from '@/lib/payment';
+import HeroBadge3D from '@/components/public/home/HeroBadge3D';
 
 interface SwissHeroProps {
   title: string;
@@ -63,17 +64,27 @@ export default function SwissHero({
               </Link>
               <a
                 href="#tracks"
-                className="inline-flex items-center justify-center min-h-[48px] px-7 text-sm font-medium border border-ink text-ink hover:bg-black/5 transition-colors"
+                className="inline-flex items-center justify-center min-h-[48px] px-7 text-sm font-medium border border-ink text-ink hover:bg-white/5 transition-colors"
               >
                 See Tracks and Prizes
               </a>
             </div>
           </div>
 
-          <aside
-            aria-label="Event logistics"
-            className="lg:col-span-4 border border-ink bg-paper-2 p-5"
-          >
+          <div className="lg:col-span-4">
+            <HeroBadge3D
+              title={title}
+              durationLabel={durationLabel}
+              feeLabel={feeLabel}
+              minTeamSize={minTeamSize}
+              maxTeamSize={maxTeamSize}
+              registrationOpen={registrationOpen}
+            />
+
+            <aside
+              aria-label="Event logistics"
+              className="border border-ink bg-paper-2 p-5"
+            >
             <div className="text-sm font-medium pb-3 mb-3 border-b border-rule flex justify-between text-ink">
               <span>Event Logistics</span>
               <span className={isPaid ? 'font-mono text-signal font-bold' : 'text-muted'}>
@@ -104,7 +115,8 @@ export default function SwissHero({
                 </dd>
               </div>
             </dl>
-          </aside>
+            </aside>
+          </div>
         </div>
       </div>
     </section>

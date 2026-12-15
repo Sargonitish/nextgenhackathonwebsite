@@ -21,7 +21,6 @@ import {
 } from '@/components/public/home/SwissContactVenue';
 import { SwissSponsorsGallery } from '@/components/public/home/SwissSponsorsGallery';
 import SwissFooter from '@/components/public/home/SwissFooter';
-import ParticleCloak from '@/components/public/home/ParticleCloak';
 import { formatFeeLabel } from '@/lib/payment';
 
 export const revalidate = 60;
@@ -104,8 +103,8 @@ export default async function HomePage() {
     'From check-in breakfast and architecture mentorship to midnight pizza and live jury demos.';
 
   return (
-    <div className="min-h-screen bg-paper text-ink font-inter flex flex-col relative selection:bg-signal selection:text-signal-ink">
-      <ParticleCloak />
+    <div className="studio-theme min-h-screen bg-paper text-ink font-inter flex flex-col relative selection:bg-signal selection:text-signal-ink">
+      <div aria-hidden="true" className="studio-scroll-progress" />
 
       <div className="relative z-10 flex flex-col flex-1">
       <SwissHeader
@@ -201,7 +200,7 @@ export default async function HomePage() {
               </Link>
               <Link
                 href="/find-registration"
-                className="inline-flex items-center justify-center min-h-[48px] px-6 border border-ink text-sm font-medium text-ink hover:bg-black/5 transition-colors"
+                className="inline-flex items-center justify-center min-h-[48px] px-6 border border-ink text-sm font-medium text-ink hover:bg-white/5 transition-colors"
               >
                 Find My Ticket
               </Link>
