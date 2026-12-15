@@ -9,16 +9,16 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        navy: '#0B1F3A',
-        offwhite: '#F2EFE6',
-        yellow: '#FFD23F',
-        line: 'rgba(242, 239, 230, 0.2)',
-        background: '#0B1F3A',
+        navy: '#0A0B0F',
+        offwhite: '#F5F5F7',
+        yellow: '#EA580C',
+        line: 'rgba(255, 255, 255, 0.09)',
+        background: '#0A0B0F',
         primary: {
-          DEFAULT: '#FFD23F',
+          DEFAULT: '#EA580C',
         },
         accent: {
-          DEFAULT: '#F2EFE6',
+          DEFAULT: '#F5F5F7',
         },
         paper: 'var(--swiss-paper)',
         'paper-2': 'var(--swiss-paper-2)',
@@ -47,10 +47,10 @@ module.exports = {
         '3xl': '2px',
       },
       boxShadow: {
-        hard: '6px 6px 0 #FFD23F',
-        'hard-sm': '4px 4px 0 rgba(242, 239, 230, 0.3)',
-        'hard-dark': '4px 4px 0 #0B1F3A',
-        'hard-hover': '2px 2px 0 #FFD23F',
+        hard: '6px 6px 0 #EA580C',
+        'hard-sm': '4px 4px 0 rgba(245, 245, 247, 0.22)',
+        'hard-dark': '4px 4px 0 #0A0B0F',
+        'hard-hover': '2px 2px 0 #EA580C',
         'hard-ink': '6px 6px 0 0 var(--swiss-ink)',
       },
       animation: {

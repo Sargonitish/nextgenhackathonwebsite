@@ -29,7 +29,7 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
-  themeColor: '#0B1F3A',
+  themeColor: '#0A0B0F',
   colorScheme: 'dark',
 };
 

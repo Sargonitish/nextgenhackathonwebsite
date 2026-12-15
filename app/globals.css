@@ -4,35 +4,36 @@
 
 :root {
   color-scheme: dark;
-  --navy: #0B1F3A;
-  --offwhite: #F2EFE6;
-  --yellow: #FFD23F;
-  --line: rgba(242, 239, 230, 0.2);
+  --navy: #0A0B0F;
+  --offwhite: #F5F5F7;
+  --yellow: #EA580C;
+  --line: rgba(255, 255, 255, 0.09);
 
   --font-display: 'Bricolage Grotesque', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 
-  /* Compatibility mapped to Blueprint palette */
-  --background: #0B1F3A;
-  --foreground: #F2EFE6;
-  --primary: #FFD23F;
-  --accent: #F2EFE6;
+  /* Compatibility mapped to Dark Architectural Studio palette */
+  --background: #0A0B0F;
+  --foreground: #F5F5F7;
+  --primary: #EA580C;
+  --accent: #F5F5F7;
 
-  /* Swiss Paper Manifesto palette (Homepage) */
-  --swiss-paper: #FAFAFA;
-  --swiss-paper-2: #F1F2F4;
-  --swiss-ink: #111827;
-  --swiss-muted: #4B5563;
-  --swiss-rule: #D6D9DF;
-  --swiss-signal: #9A3412;
-  --swiss-signal-ink: #FFFFFF;
-  --swiss-live: #15803D;
+  /* Dark Architectural Studio tokens */
+  --swiss-paper: #0A0B0F;
+  --swiss-paper-2: #12141C;
+  --swiss-ink: #F5F5F7;
+  --swiss-muted: #9CA3AF;
+  --swiss-rule: rgba(255, 255, 255, 0.09);
+  --swiss-signal: #EA580C;
+  --swiss-signal-ink: #0A0B0F;
+  --swiss-live: #22C55E;
+  --studio-surface-2: #181B26;
 }
 
 html {
   scrollbar-gutter: stable;
-  background-color: #0B1F3A;
-  color: #F2EFE6;
+  background-color: #0A0B0F;
+  color: #F5F5F7;
   scroll-behavior: smooth;
 }
 
@@ -57,14 +58,14 @@ body.custom-cursor-active textarea {
 
 /* Outlined typography for 2026 */
 .text-outline {
-  -webkit-text-stroke: 2px #F2EFE6;
+  -webkit-text-stroke: 2px #F5F5F7;
   color: transparent;
   font-family: var(--font-display);
 }
 
 @media (min-width: 1024px) {
   .text-outline {
-    -webkit-text-stroke: 3px #F2EFE6;
+    -webkit-text-stroke: 3px #F5F5F7;
   }
 }
 
@@ -88,15 +89,15 @@ body.custom-cursor-active textarea {
 
 /* Hard offset shadow utility */
 .shadow-hard {
-  box-shadow: 6px 6px 0 #FFD23F;
+  box-shadow: 6px 6px 0 #EA580C;
 }
 
 .shadow-hard-sm {
-  box-shadow: 4px 4px 0 rgba(242, 239, 230, 0.3);
+  box-shadow: 4px 4px 0 rgba(245, 245, 247, 0.22);
 }
 
 .shadow-hard-dark {
-  box-shadow: 4px 4px 0 #0B1F3A;
+  box-shadow: 4px 4px 0 #0A0B0F;
 }
 
 /* Button active push interaction */
@@ -106,12 +107,12 @@ body.custom-cursor-active textarea {
 
 .btn-blueprint:hover {
   transform: translate(3px, 3px);
-  box-shadow: 2px 2px 0 rgba(242, 239, 230, 0.3);
+  box-shadow: 2px 2px 0 rgba(245, 245, 247, 0.22);
 }
 
 .btn-blueprint-yellow:hover {
   transform: translate(3px, 3px);
-  box-shadow: 2px 2px 0 #FFD23F;
+  box-shadow: 2px 2px 0 #EA580C;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -131,13 +132,13 @@ a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid #FFD23F !important;
+  outline: 2px solid #EA580C !important;
   outline-offset: 2px !important;
 }
 
 /* Technical hairlines */
 .border-line {
-  border-color: rgba(242, 239, 230, 0.2);
+  border-color: rgba(255, 255, 255, 0.09);
 }
 
 /* Scroll margin offset for sticky navbar */
@@ -158,16 +159,16 @@ html.blueprint-inverted {
 }
 
 ::-webkit-scrollbar-track {
-  background: #0B1F3A;
+  background: #0A0B0F;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(242, 239, 230, 0.25);
+  background: rgba(245, 245, 247, 0.22);
   border-radius: 0px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #FFD23F;
+  background: #EA580C;
 }
 
 /* Native CSS scroll-driven 2px progress bar (GSAP fallback when unsupported) */

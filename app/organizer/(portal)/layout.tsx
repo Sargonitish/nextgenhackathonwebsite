@@ -130,18 +130,18 @@ function OrganizerPortalShell({
   ].filter((item) => item.show);
 
   return (
-    <div className="min-h-screen bg-[#07090f] text-slate-100 flex flex-col lg:flex-row selection:bg-cyan-500/30">
+    <div className="min-h-screen bg-navy text-offwhite flex flex-col lg:flex-row selection:bg-signal/30">
       {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[#0b0e17] border-r border-white/10">
-        <div className="px-5 py-5 border-b border-white/10 flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[#12141C] border-r border-rule">
+        <div className="px-5 py-5 border-b border-rule flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-signal/15 border border-signal/35 flex items-center justify-center text-signal">
             <Shield className="w-4 h-4" />
           </div>
           <div>
-            <div className="font-mono font-bold text-sm tracking-tight text-white">
-              HACKX <span className="text-cyan-400">CREW</span>
+            <div className="font-mono font-bold text-sm tracking-tight text-offwhite">
+              HACKX <span className="text-signal">CREW</span>
             </div>
-            <div className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">
+            <div className="text-[10px] font-mono text-muted uppercase tracking-wider">
               Operations Console
             </div>
           </div>
@@ -169,12 +169,12 @@ function OrganizerPortalShell({
           })}
         </nav>
 
-        <div className="p-4 border-t border-white/10 space-y-3">
+        <div className="p-4 border-t border-rule space-y-3">
           {profile && (
-            <div className="px-3 py-2.5 rounded-xl bg-white/[0.03] border border-white/10">
-              <div className="text-xs font-semibold text-white truncate">{profile.name}</div>
-              <div className="text-[11px] font-mono text-cyan-400 truncate">@{profile.username}</div>
-              <div className="text-[10px] font-mono text-slate-400 uppercase mt-1">
+            <div className="px-3 py-2.5 rounded-xl bg-white/[0.03] border border-rule">
+              <div className="text-xs font-semibold text-offwhite truncate">{profile.name}</div>
+              <div className="text-[11px] font-mono text-signal truncate">@{profile.username}</div>
+              <div className="text-[10px] font-mono text-muted uppercase mt-1">
                 {profile.duty.replace('_', ' ')}
               </div>
             </div>
@@ -191,13 +191,13 @@ function OrganizerPortalShell({
       </aside>
 
       {/* Mobile Top Header */}
-      <header className="lg:hidden sticky top-0 z-40 bg-[#0b0e17]/95 backdrop-blur-md border-b border-white/10">
+      <header className="lg:hidden sticky top-0 z-40 bg-[#12141C] border-b border-rule">
         <div className="px-4 py-3 flex items-center justify-between gap-3">
-          <Link href="/organizer" className="flex items-center gap-2 font-mono font-bold text-white text-sm">
-            <div className="w-7 h-7 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+          <Link href="/organizer" className="flex items-center gap-2 font-mono font-bold text-offwhite text-sm">
+            <div className="w-7 h-7 rounded-lg bg-signal/15 border border-signal/35 flex items-center justify-center text-signal">
               <Shield className="w-4 h-4" />
             </div>
-            <span>HACKX <span className="text-cyan-400">CREW</span></span>
+            <span>HACKX <span className="text-signal">CREW</span></span>
           </Link>
 
           <div className="flex items-center gap-2">

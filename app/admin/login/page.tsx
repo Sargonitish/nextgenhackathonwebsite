@@ -152,7 +152,7 @@ function AdminLoginContent() {
       {/* Background neon ambient */}
       <div className="fixed inset-0 -z-10 bg-[radial-gradient(ellipse_at_top,rgba(0,255,157,0.06)_0%,transparent_60%)]" />
 
-      <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#101018]/90 backdrop-blur-2xl p-8 shadow-2xl relative overflow-hidden">
+      <div className="w-full max-w-md rounded-2xl border border-rule bg-[#12141C] p-8 shadow-2xl relative overflow-hidden">
         {/* Terminal Header Bar */}
         <div className="flex items-center justify-between pb-4 mb-6 border-b border-white/10 font-mono text-xs text-neutral-400">
           <div className="flex items-center gap-2">
