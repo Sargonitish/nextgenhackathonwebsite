@@ -21,6 +21,7 @@ import {
 } from '@/components/public/home/SwissContactVenue';
 import { SwissSponsorsGallery } from '@/components/public/home/SwissSponsorsGallery';
 import SwissFooter from '@/components/public/home/SwissFooter';
+import ParticleCloak from '@/components/public/home/ParticleCloak';
 import { formatFeeLabel } from '@/lib/payment';
 
 export const revalidate = 60;
@@ -104,6 +105,7 @@ export default async function HomePage() {
 
   return (
     <div className="studio-theme min-h-screen bg-paper text-ink font-inter flex flex-col relative selection:bg-signal selection:text-signal-ink">
+      <ParticleCloak dotColor="245, 245, 247" dotOpacity={0.24} staticOpacity={0.16} />
       <div aria-hidden="true" className="studio-scroll-progress" />
 
       <div className="relative z-10 flex flex-col flex-1">
