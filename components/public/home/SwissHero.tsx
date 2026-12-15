@@ -41,8 +41,8 @@ export default function SwissHero({
 
   return (
     <section className="border-b border-rule">
-      <div className="mx-auto max-w-7xl px-4 sm:px-8 py-12 sm:py-20 lg:py-24">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-end">
+      <div className="mx-auto max-w-7xl px-4 sm:px-8 py-10 sm:py-14 lg:py-16">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           <div className="lg:col-span-8">
             <h1 className="font-grotesk text-[2.75rem] sm:text-7xl lg:text-[5.25rem] font-bold tracking-tight leading-[0.95] text-ink mb-6">
               Build Autonomous Agents.
