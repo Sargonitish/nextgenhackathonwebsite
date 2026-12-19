@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
+import { revalidatePath } from 'next/cache';
+import { eq } from 'drizzle-orm';
+import { db, events } from '@/db';
 import { requireRole } from '@/lib/auth';
+import { invalidateActiveEventCache } from '@/lib/activeEvent';
+import { withId } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,9 +14,9 @@ export async function POST(
 ) {
   try {
     await requireRole('admin');
-    await connectDB();
 
-    const targetEvent = await Event.findById(params.id);
+    const rows = await db.select().from(events).where(eq(events.id, params.id)).limit(1);
+    const targetEvent = rows[0];
     if (!targetEvent) {
       return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
     }
@@ -25,15 +28,24 @@ export async function POST(
       );
     }
 
-    // Two-step atomic update ensuring strictly ONE active event
-    await Event.updateMany({}, { isActive: false });
-    targetEvent.isActive = true;
-    await targetEvent.save();
+    await db.update(events).set({ isActive: false });
+    const updatedRows = await db
+      .update(events)
+      .set({ isActive: true, updatedAt: new Date() })
+      .where(eq(events.id, targetEvent.id))
+      .returning();
+
+    invalidateActiveEventCache();
+    try {
+      revalidatePath('/');
+      revalidatePath('/register');
+      revalidatePath('/live');
+    } catch {}
 
     return NextResponse.json({
       success: true,
       message: `Edition "${targetEvent.name}" is now the active live event.`,
-      event: targetEvent,
+      event: withId(updatedRows[0]),
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {

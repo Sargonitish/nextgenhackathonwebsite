@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Team from '@/models/Team';
-import EmailLog, { getMidnightIstDate } from '@/models/EmailLog';
+import { and, asc, count, eq, gte, sql } from 'drizzle-orm';
+import { db, emailLogs, events, teamMembers, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
+import { getMidnightIstDate, serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
 import { isTicketAllowed } from '@/lib/payment';
 
@@ -33,9 +32,11 @@ export async function POST(request: NextRequest) {
     }
 
     const { teamId, templateKey, eventId } = parsed.data;
-    await connectDB();
 
-    const event = eventId ? await Event.findById(eventId).lean() : await getActiveEvent();
+    const event = eventId
+      ? (await db.select().from(events).where(eq(events.id, eventId)).limit(1))[0]
+      : await getActiveEvent();
+
     if (!event) {
       return NextResponse.json({ error: 'Event not found' }, { status: 404 });
     }
@@ -47,54 +48,76 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const team = await Team.findOne({
-      eventId: event._id,
-      teamId: teamId.toUpperCase().trim(),
-    });
-    if (!team) {
+    const teamRows = await db
+      .select()
+      .from(teams)
+      .where(and(eq(teams.eventId, event.id), eq(teams.teamId, teamId.toUpperCase().trim())))
+      .limit(1);
+    const teamRow = teamRows[0];
+    if (!teamRow) {
       return NextResponse.json({ error: 'Team not found' }, { status: 404 });
     }
 
-    if (templateKey === 'confirmation' && !isTicketAllowed(team)) {
+    if (templateKey === 'confirmation' && !isTicketAllowed(teamRow)) {
       return NextResponse.json(
         { error: 'Cannot send confirmation QR ticket while payment is pending or rejected.' },
         { status: 400 }
       );
     }
 
-    // Limit resends to max 3 per team per day
     const sinceMidnight = getMidnightIstDate();
-    const sentTodayForTeam = await EmailLog.countDocuments({
-      eventId: event._id,
-      teamId: team.teamId,
-      status: 'sent',
-      createdAt: { $gte: sinceMidnight },
-    });
+    const sentTodayRows = await db
+      .select({ value: count() })
+      .from(emailLogs)
+      .where(
+        and(
+          eq(emailLogs.eventId, event.id),
+          eq(emailLogs.teamId, teamRow.teamId),
+          eq(emailLogs.status, 'sent'),
+          gte(emailLogs.createdAt, sinceMidnight)
+        )
+      );
+    const sentTodayForTeam = Number(sentTodayRows[0]?.value ?? 0);
+
     if (sentTodayForTeam >= 3) {
       return NextResponse.json(
-        { error: `Resend limit reached for ${team.teamId} (max 3 per day).` },
+        { error: `Resend limit reached for ${teamRow.teamId} (max 3 per day).` },
         { status: 429 }
       );
     }
 
+    const members = await db
+      .select()
+      .from(teamMembers)
+      .where(eq(teamMembers.teamRecordId, teamRow.id))
+      .orderBy(asc(teamMembers.order));
+    const fullTeam = serializeTeamWithMembers(teamRow, members);
+
     const res = await sendTeamTemplateEmail({
-      event,
-      team,
+      event: { ...event, _id: event.id },
+      team: fullTeam,
       templateKey,
       triggeredBy: { type: 'admin', id: admin.id, name: admin.name },
     });
 
-    await Team.updateOne(
-      { _id: team._id },
-      res.ok
-        ? {
-            $set: { emailStatus: 'sent', emailSentAt: new Date(), emailLastError: null },
-            $inc: { emailSendCount: 1 },
-          }
-        : {
-            $set: { emailStatus: 'failed', emailLastError: res.error || 'Send failed' },
-          }
-    );
+    await db
+      .update(teams)
+      .set(
+        res.ok
+          ? {
+              emailStatus: 'sent',
+              emailSentAt: new Date(),
+              emailLastError: null,
+              emailSendCount: sql`${teams.emailSendCount} + 1`,
+              updatedAt: new Date(),
+            }
+          : {
+              emailStatus: 'failed',
+              emailLastError: res.error || 'Send failed',
+              updatedAt: new Date(),
+            }
+      )
+      .where(eq(teams.id, teamRow.id));
 
     if (!res.ok) {
       return NextResponse.json(
@@ -105,7 +128,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Email sent to ${team.teamId}`,
+      message: `Email sent to ${teamRow.teamName} (${teamRow.teamId})`,
       messageId: res.messageId,
     });
   } catch (error: any) {

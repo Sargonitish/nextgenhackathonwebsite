@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Organizer from '@/models/Organizer';
-import LoginLog from '@/models/LoginLog';
+import { eq, or } from 'drizzle-orm';
+import { db, loginLogs, organizers } from '@/db';
 import { verifyPassword, signSession } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rateLimit';
 
@@ -12,7 +11,6 @@ export async function POST(request: NextRequest) {
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
     const userAgent = request.headers.get('user-agent') || 'Unknown';
 
-    // Rate limit: 30 attempts per 5 minutes
     const rateCheck = await checkRateLimit(`org-login:${ip}`, 30, 5 * 60 * 1000);
     if (!rateCheck.allowed) {
       return NextResponse.json(
@@ -31,16 +29,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await connectDB();
     const cleanIdent = usernameOrEmail.toLowerCase().trim();
 
-    const organizer = await Organizer.findOne({
-      $or: [{ username: cleanIdent }, { email: cleanIdent }],
-    });
+    const rows = await db
+      .select()
+      .from(organizers)
+      .where(or(eq(organizers.username, cleanIdent), eq(organizers.email, cleanIdent)))
+      .limit(1);
+    const organizer = rows[0];
 
     if (!organizer) {
       await verifyPassword(password, '$2a$12$e8Yk1m3d8sK6V5lZ9m1K1.1111111111111111111111111111111');
-      await LoginLog.create({
+      await db.insert(loginLogs).values({
         username: cleanIdent,
         role: 'organizer',
         ip,
@@ -51,7 +51,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
 
-    // Check account lockout
     if (organizer.lockUntil && organizer.lockUntil > new Date()) {
       const waitMins = Math.ceil((organizer.lockUntil.getTime() - Date.now()) / (60 * 1000));
       return NextResponse.json(
@@ -62,13 +61,14 @@ export async function POST(request: NextRequest) {
 
     const isMatch = await verifyPassword(password, organizer.passwordHash);
     if (!isMatch) {
-      organizer.failedAttempts = (organizer.failedAttempts || 0) + 1;
-      if (organizer.failedAttempts >= 5) {
-        organizer.lockUntil = new Date(Date.now() + 15 * 60 * 1000);
-      }
-      await organizer.save();
+      const nextFailed = (organizer.failedAttempts || 0) + 1;
+      const nextLock = nextFailed >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+      await db
+        .update(organizers)
+        .set({ failedAttempts: nextFailed, lockUntil: nextLock, updatedAt: new Date() })
+        .where(eq(organizers.id, organizer.id));
 
-      await LoginLog.create({
+      await db.insert(loginLogs).values({
         username: organizer.username,
         role: 'organizer',
         ip,
@@ -80,7 +80,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
 
-    // Password is correct. Now enforce status workflow!
     if (organizer.status === 'pending') {
       return NextResponse.json(
         { error: '⏳ Your request is waiting for admin approval.' },
@@ -106,13 +105,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Status is 'approved' -> reset lockout & issue 12h session token
-    organizer.failedAttempts = 0;
-    organizer.lockUntil = null;
-    organizer.lastLoginAt = new Date();
-    await organizer.save();
+    await db
+      .update(organizers)
+      .set({
+        failedAttempts: 0,
+        lockUntil: null,
+        lastLoginAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(organizers.id, organizer.id));
 
-    await LoginLog.create({
+    await db.insert(loginLogs).values({
       username: organizer.username,
       role: 'organizer',
       ip,
@@ -123,7 +126,7 @@ export async function POST(request: NextRequest) {
 
     const sessionToken = await signSession(
       {
-        sub: organizer._id.toString(),
+        sub: organizer.id,
         role: 'organizer',
         name: organizer.name,
         ver: organizer.sessionVersion || 0,
@@ -143,7 +146,7 @@ export async function POST(request: NextRequest) {
       secure: isHttps,
       sameSite: 'lax',
       path: '/',
-      maxAge: 12 * 60 * 60, // 12 hours
+      maxAge: 12 * 60 * 60,
     });
 
     return response;

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Team from '@/models/Team';
+import { and, asc, count, desc, eq, ilike, inArray, or } from 'drizzle-orm';
+import { db, teamMembers, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
+import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { toOrganizerTeamView } from '@/lib/permissions';
 
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    await connectDB();
     const event = await getActiveEvent({ bypassCache: true });
     if (!event) {
       return NextResponse.json({ error: 'No active event found' }, { status: 404 });
@@ -28,82 +28,106 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('search')?.trim() || '';
     const track = searchParams.get('track')?.trim() || '';
-    const status = searchParams.get('status')?.trim() || 'all'; // all | checkedIn | pending
+    const status = searchParams.get('status')?.trim() || 'all';
     const paymentStatus = searchParams.get('paymentStatus')?.trim() || 'all';
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.min(50, Math.max(1, parseInt(searchParams.get('limit') || '20', 10)));
-    const skip = (page - 1) * limit;
+    const offset = (page - 1) * limit;
 
-    const filter: Record<string, any> = { eventId: event._id };
+    const conditions = [eq(teams.eventId, event.id)];
 
     if (track && track !== 'all') {
-      filter.track = track;
+      conditions.push(eq(teams.track, track));
     }
 
     if (status === 'checkedIn') {
-      filter.checkedIn = true;
+      conditions.push(eq(teams.checkedIn, true));
     } else if (status === 'pending') {
-      filter.checkedIn = false;
+      conditions.push(eq(teams.checkedIn, false));
     }
 
     if (organizer.permissions?.managePayments && paymentStatus && paymentStatus !== 'all') {
-      if (paymentStatus === 'free') {
-        filter.$and = [
-          ...(filter.$and || []),
-          { $or: [{ paymentStatus: 'free' }, { paymentStatus: { $exists: false } }] },
-        ];
-      } else if (['pending', 'verified', 'rejected'].includes(paymentStatus)) {
-        filter.paymentStatus = paymentStatus;
+      if (['free', 'pending', 'verified', 'rejected'].includes(paymentStatus)) {
+        conditions.push(
+          eq(teams.paymentStatus, paymentStatus as 'free' | 'pending' | 'verified' | 'rejected')
+        );
       }
     }
 
     if (search) {
-      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const searchRegex = new RegExp(escaped, 'i');
-      filter.$or = [
-        { teamId: searchRegex },
-        { teamName: searchRegex },
-        { 'members.name': searchRegex },
-        ...(organizer.permissions?.managePayments
-          ? [{ paymentRef: searchRegex }, { leaderEmail: searchRegex }]
-          : []),
-      ];
+      const pattern = `%${search}%`;
+      const memberMatches = await db
+        .select({ teamRecordId: teamMembers.teamRecordId })
+        .from(teamMembers)
+        .where(and(eq(teamMembers.eventId, event.id), ilike(teamMembers.name, pattern)));
+      const matchedIds = memberMatches.map((m) => m.teamRecordId);
+
+      const searchOr = [ilike(teams.teamId, pattern), ilike(teams.teamName, pattern)];
+      if (matchedIds.length > 0) {
+        searchOr.push(inArray(teams.id, matchedIds));
+      }
+      if (organizer.permissions?.managePayments) {
+        searchOr.push(ilike(teams.paymentRef, pattern));
+        searchOr.push(ilike(teams.leaderEmail, pattern));
+      }
+      conditions.push(or(...searchOr)!);
     }
 
-    const total = await Team.countDocuments(filter);
-    const rawTeams = await Team.find(filter)
-      .populate('checkedInBy', 'name')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
+    const whereClause = and(...conditions);
 
-    const teams = rawTeams.map((t) =>
-      toOrganizerTeamView(t, organizer.permissions)
+    const [totalRows, rawTeams, allEventTeams, allEventMembers] = await Promise.all([
+      db.select({ value: count() }).from(teams).where(whereClause),
+      db
+        .select()
+        .from(teams)
+        .where(whereClause)
+        .orderBy(desc(teams.createdAt))
+        .limit(limit)
+        .offset(offset),
+      db.select({ id: teams.id, track: teams.track }).from(teams).where(eq(teams.eventId, event.id)),
+      db.select({ teamRecordId: teamMembers.teamRecordId }).from(teamMembers).where(eq(teamMembers.eventId, event.id)),
+    ]);
+
+    const total = Number(totalRows[0]?.value ?? 0);
+    const pageTeamIds = rawTeams.map((t) => t.id);
+    const pageMembers =
+      pageTeamIds.length > 0
+        ? await db
+            .select()
+            .from(teamMembers)
+            .where(inArray(teamMembers.teamRecordId, pageTeamIds))
+            .orderBy(asc(teamMembers.order))
+        : [];
+
+    const membersByTeam = new Map<string, (typeof teamMembers.$inferSelect)[]>();
+    for (const m of pageMembers) {
+      const list = membersByTeam.get(m.teamRecordId) || [];
+      list.push(m);
+      membersByTeam.set(m.teamRecordId, list);
+    }
+
+    const formattedTeams = rawTeams.map((t) =>
+      toOrganizerTeamView(
+        serializeTeamWithMembers(t, membersByTeam.get(t.id) || []),
+        organizer.permissions
+      )
     );
 
-    // Aggregate per-track team and participant counts for the active event
-    const trackAgg = await Team.aggregate([
-      { $match: { eventId: event._id } },
-      {
-        $group: {
-          _id: '$track',
-          teamCount: { $sum: 1 },
-          participantCount: { $sum: { $size: { $ifNull: ['$members', []] } } },
-        },
-      },
-    ]);
+    const memberCountByTeam = new Map<string, number>();
+    for (const m of allEventMembers) {
+      memberCountByTeam.set(m.teamRecordId, (memberCountByTeam.get(m.teamRecordId) || 0) + 1);
+    }
 
     const aggMap = new Map<string, { teamCount: number; participantCount: number }>();
     let overallTeamsCount = 0;
-    for (const row of trackAgg) {
-      const key = String(row._id || '').trim();
+    for (const row of allEventTeams) {
+      const key = String(row.track || '').trim();
       if (!key) continue;
-      aggMap.set(key, {
-        teamCount: row.teamCount || 0,
-        participantCount: row.participantCount || 0,
-      });
-      overallTeamsCount += row.teamCount || 0;
+      const cur = aggMap.get(key) || { teamCount: 0, participantCount: 0 };
+      cur.teamCount += 1;
+      cur.participantCount += memberCountByTeam.get(row.id) || 0;
+      aggMap.set(key, cur);
+      overallTeamsCount += 1;
     }
 
     const configuredTracks = Array.isArray(event.tracks)
@@ -125,7 +149,6 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // Include any legacy/renamed tracks present on registered teams
     aggMap.forEach((counts, title) => {
       if (!seenTracks.has(title)) {
         seenTracks.add(title);
@@ -138,7 +161,7 @@ export async function GET(request: NextRequest) {
     });
 
     return NextResponse.json({
-      teams,
+      teams: formattedTeams,
       trackStats,
       overallTeamsCount,
       permissions: {

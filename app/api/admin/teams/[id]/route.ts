@@ -1,11 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Team from '@/models/Team';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { db, events, teamMembers, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
+import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
 
 export const dynamic = 'force-dynamic';
+
+async function loadTeamWithMembers(teamRow: typeof teams.$inferSelect) {
+  const members = await db
+    .select()
+    .from(teamMembers)
+    .where(eq(teamMembers.teamRecordId, teamRow.id))
+    .orderBy(asc(teamMembers.order));
+  return serializeTeamWithMembers(teamRow, members);
+}
 
 export async function GET(
   request: NextRequest,
@@ -13,14 +22,14 @@ export async function GET(
 ) {
   try {
     await requireRole('admin');
-    await connectDB();
 
-    const team = await Team.findById(params.id).lean();
+    const rows = await db.select().from(teams).where(eq(teams.id, params.id)).limit(1);
+    const team = rows[0];
     if (!team) {
       return NextResponse.json({ error: 'Team not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ team });
+    return NextResponse.json({ team: await loadTeamWithMembers(team) });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -35,34 +44,35 @@ export async function PATCH(
 ) {
   try {
     const admin = await requireRole('admin');
-    await connectDB();
 
     const body = await request.json();
     const { action, reason } = body;
 
     if (action === 'verify') {
-      // Atomic transition: only first change from pending/rejected -> verified triggers ticket email
-      const updated = await Team.findOneAndUpdate(
-        {
-          _id: params.id,
-          paymentStatus: { $in: ['pending', 'rejected'] },
-        },
-        {
-          $set: {
-            paymentStatus: 'verified',
-            paymentRejectionReason: null,
-            paymentVerifiedBy: {
-              id: admin.id,
-              name: admin.name,
-              at: new Date(),
-            },
+      const updatedRows = await db
+        .update(teams)
+        .set({
+          paymentStatus: 'verified',
+          paymentRejectionReason: null,
+          paymentVerifiedBy: {
+            id: admin.id,
+            name: admin.name,
+            at: new Date().toISOString(),
           },
-        },
-        { new: true }
-      );
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(teams.id, params.id),
+            inArray(teams.paymentStatus, ['pending', 'rejected'])
+          )
+        )
+        .returning();
 
+      const updated = updatedRows[0];
       if (!updated) {
-        const existing = await Team.findById(params.id).lean();
+        const existingRows = await db.select().from(teams).where(eq(teams.id, params.id)).limit(1);
+        const existing = existingRows[0];
         if (!existing) {
           return NextResponse.json({ error: 'Team not found' }, { status: 404 });
         }
@@ -70,14 +80,21 @@ export async function PATCH(
           success: true,
           alreadyVerified: true,
           emailSent: false,
-          team: existing,
+          team: await loadTeamWithMembers(existing),
           message: 'Payment is already verified.',
         });
       }
 
+      const fullTeam = await loadTeamWithMembers(updated);
       let emailSent = false;
       let emailWarning: string | null = null;
-      const event = await Event.findById(updated.eventId).lean();
+
+      const eventRows = await db
+        .select()
+        .from(events)
+        .where(eq(events.id, updated.eventId))
+        .limit(1);
+      const event = eventRows[0];
 
       if (!event?.emailSettings?.enabled) {
         emailWarning =
@@ -86,8 +103,8 @@ export async function PATCH(
         try {
           const emailRes = await Promise.race([
             sendTeamTemplateEmail({
-              event,
-              team: updated,
+              event: { ...event, _id: event.id },
+              team: fullTeam,
               templateKey: 'confirmation',
               triggeredBy: { type: 'admin', id: admin.id, name: admin.name },
             }),
@@ -98,41 +115,41 @@ export async function PATCH(
 
           if (emailRes.ok) {
             emailSent = true;
-            await Team.updateOne(
-              { _id: updated._id },
-              {
-                $set: {
-                  emailStatus: 'sent',
-                  emailSentAt: new Date(),
-                  emailLastError: null,
-                },
-                $inc: { emailSendCount: 1 },
-              }
-            );
+            await db
+              .update(teams)
+              .set({
+                emailStatus: 'sent',
+                emailSentAt: new Date(),
+                emailLastError: null,
+                emailSendCount: sql`${teams.emailSendCount} + 1`,
+                updatedAt: new Date(),
+              })
+              .where(eq(teams.id, updated.id));
           } else {
             emailWarning = `Payment verified, but ticket email failed: ${emailRes.error || 'Unknown error'}. You can retry with Resend.`;
-            await Team.updateOne(
-              { _id: updated._id },
-              {
-                $set: {
-                  emailStatus: 'failed',
-                  emailLastError: emailRes.error || 'Failed to send confirmation email',
-                },
-              }
-            );
+            await db
+              .update(teams)
+              .set({
+                emailStatus: 'failed',
+                emailLastError: emailRes.error || 'Failed to send confirmation email',
+                updatedAt: new Date(),
+              })
+              .where(eq(teams.id, updated.id));
           }
         } catch (err: any) {
           emailWarning = `Payment verified, but ticket email failed: ${err?.message || 'Error'}`;
         }
       }
 
-      const refreshed = await Team.findById(updated._id).lean();
+      const refreshedRows = await db.select().from(teams).where(eq(teams.id, updated.id)).limit(1);
+      const refreshed = refreshedRows[0] ? await loadTeamWithMembers(refreshedRows[0]) : fullTeam;
+
       return NextResponse.json({
         success: true,
         alreadyVerified: false,
         emailSent,
         emailWarning,
-        team: refreshed || updated,
+        team: refreshed,
       });
     }
 
@@ -141,25 +158,25 @@ export async function PATCH(
         String(reason || '').trim() ||
         'Payment verification failed. Please resubmit a valid UTR and screenshot.';
 
-      const updated = await Team.findByIdAndUpdate(
-        params.id,
-        {
-          $set: {
-            paymentStatus: 'rejected',
-            paymentRejectionReason: cleanReason,
-            paymentVerifiedBy: null,
-          },
-        },
-        { new: true }
-      ).lean();
+      const updatedRows = await db
+        .update(teams)
+        .set({
+          paymentStatus: 'rejected',
+          paymentRejectionReason: cleanReason,
+          paymentVerifiedBy: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(teams.id, params.id))
+        .returning();
 
+      const updated = updatedRows[0];
       if (!updated) {
         return NextResponse.json({ error: 'Team not found' }, { status: 404 });
       }
 
       return NextResponse.json({
         success: true,
-        team: updated,
+        team: await loadTeamWithMembers(updated),
       });
     }
 
@@ -178,9 +195,13 @@ export async function DELETE(
 ) {
   try {
     await requireRole('admin');
-    await connectDB();
 
-    const team = await Team.findByIdAndDelete(params.id);
+    const deleted = await db
+      .delete(teams)
+      .where(eq(teams.id, params.id))
+      .returning({ teamName: teams.teamName, teamId: teams.teamId });
+
+    const team = deleted[0];
     if (!team) {
       return NextResponse.json({ error: 'Team not found' }, { status: 404 });
     }

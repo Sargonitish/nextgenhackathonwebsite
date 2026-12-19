@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Admin from '@/models/Admin';
-import Event from '@/models/Event';
+import { count, eq } from 'drizzle-orm';
+import { db, admins, events } from '@/db';
 import { generateTotpSecret, getTotpKeyUri, generateQrDataUrl, verifyTotpCode } from '@/lib/totp';
 import { hashPassword, signSetupTotp, verifySetupTotp, signSession } from '@/lib/auth';
 import { adminSetupSchema } from '@/lib/validators';
@@ -10,22 +9,26 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
-    await connectDB();
-    const count = await Admin.countDocuments();
-    if (count > 0) {
+    const countRows = await db.select({ value: count() }).from(admins);
+    if (Number(countRows[0]?.value ?? 0) > 0) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
     const requiredKey = process.env.ADMIN_SETUP_KEY;
     if (requiredKey) {
-      const providedKey = request.headers.get('x-setup-key') || new URL(request.url).searchParams.get('key');
+      const providedKey =
+        request.headers.get('x-setup-key') || new URL(request.url).searchParams.get('key');
       if (providedKey !== requiredKey) {
         return NextResponse.json({ error: 'Setup key required' }, { status: 403 });
       }
     }
 
-    const activeEvent = await Event.findOne({ isActive: true });
-    const eventName = activeEvent?.name || 'Hackathon';
+    const activeRows = await db
+      .select({ name: events.name })
+      .from(events)
+      .where(eq(events.isActive, true))
+      .limit(1);
+    const eventName = activeRows[0]?.name || 'Hackathon';
 
     const secret = generateTotpSecret();
     const keyuri = getTotpKeyUri('admin', `${eventName} Admin`, secret);
@@ -46,7 +49,7 @@ export async function GET(request: NextRequest) {
       secure: isHttps,
       sameSite: 'lax',
       path: '/',
-      maxAge: 600, // 10 minutes
+      maxAge: 600,
     });
 
     return response;
@@ -58,11 +61,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await connectDB();
-
-    // Permanent 404 once an admin exists
-    const adminCount = await Admin.countDocuments();
-    if (adminCount > 0) {
+    const countRows = await db.select({ value: count() }).from(admins);
+    if (Number(countRows[0]?.value ?? 0) > 0) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
@@ -74,6 +74,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Invalid or missing ADMIN_SETUP_KEY' }, { status: 403 });
       }
     }
+
     const validation = adminSetupSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json(
@@ -110,17 +111,21 @@ export async function POST(request: NextRequest) {
 
     const passwordHash = await hashPassword(password);
 
-    const newAdmin = await Admin.create({
-      username: username.toLowerCase().trim(),
-      passwordHash,
-      totpSecret: setupPayload.secret,
-      totpEnabled: true,
-      failedAttempts: 0,
-    });
+    const inserted = await db
+      .insert(admins)
+      .values({
+        username: username.toLowerCase().trim(),
+        passwordHash,
+        totpSecret: setupPayload.secret,
+        totpEnabled: true,
+        failedAttempts: 0,
+      })
+      .returning();
+    const newAdmin = inserted[0];
 
     const sessionToken = await signSession(
       {
-        sub: newAdmin._id.toString(),
+        sub: newAdmin.id,
         role: 'admin',
         name: newAdmin.username,
         ver: 0,
@@ -135,14 +140,13 @@ export async function POST(request: NextRequest) {
 
     const isHttps = request.url.startsWith('https://');
 
-    // Clear setup cookie and set session cookie
     response.cookies.delete('setup_totp');
     response.cookies.set('session', sessionToken, {
       httpOnly: true,
       secure: isHttps,
       sameSite: 'lax',
       path: '/',
-      maxAge: 8 * 60 * 60, // 8 hours
+      maxAge: 8 * 60 * 60,
     });
 
     return response;

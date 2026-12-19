@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Team from '@/models/Team';
-import Organizer from '@/models/Organizer';
+import { and, count, desc, eq, gte, sql } from 'drizzle-orm';
+import { db, events, organizers, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -10,14 +8,14 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const { searchParams } = new URL(request.url);
     const eventId = searchParams.get('event');
 
-    const event = eventId
-      ? await Event.findById(eventId).lean()
-      : await Event.findOne({ isActive: true }).lean();
+    const eventRows = eventId
+      ? await db.select().from(events).where(eq(events.id, eventId)).limit(1)
+      : await db.select().from(events).where(eq(events.isActive, true)).limit(1);
+    const event = eventRows[0];
 
     if (!event) {
       return NextResponse.json({
@@ -36,82 +34,97 @@ export async function GET(request: NextRequest) {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
 
-    const [totalTeams, todayTeams, checkedInTeams, pendingOrganizers, teams] = await Promise.all([
-      Team.countDocuments({ eventId: event._id }),
-      Team.countDocuments({ eventId: event._id, createdAt: { $gte: todayStart } }),
-      Team.countDocuments({ eventId: event._id, checkedIn: true }),
-      Organizer.countDocuments({ status: 'pending' }),
-      Team.find({ eventId: event._id })
-        .sort({ createdAt: -1 })
-        .limit(5)
-        .select('teamId teamName track leaderEmail checkedIn createdAt')
-        .lean(),
-    ]);
-
-    // Aggregate teams per track
-    const trackAggregation = await Team.aggregate([
-      { $match: { eventId: event._id } },
-      { $group: { _id: '$track', count: { $sum: 1 } } },
-    ]);
-
-    const tracksData = (event.tracks || []).map((t) => {
-      const match = trackAggregation.find((agg) => agg._id === t.title);
-      return {
-        track: t.title.split(' ')[0] || t.title, // shortened label for chart
-        fullName: t.title,
-        count: match ? match.count : 0,
-      };
-    });
-
-    // Registrations by day (last 7 days)
     const sevenDaysAgo = new Date();
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
     sevenDaysAgo.setHours(0, 0, 0, 0);
 
-    const timelineAggregation = await Team.aggregate([
-      { $match: { eventId: event._id, createdAt: { $gte: sevenDaysAgo } } },
-      {
-        $group: {
-          _id: {
-            $dateToString: { format: '%Y-%m-%d', date: '$createdAt' },
-          },
-          count: { $sum: 1 },
-        },
-      },
-      { $sort: { _id: 1 } },
+    const [
+      totalRows,
+      todayRows,
+      checkedInRows,
+      pendingOrgRows,
+      recentTeams,
+      trackAgg,
+      timelineAgg,
+    ] = await Promise.all([
+      db.select({ value: count() }).from(teams).where(eq(teams.eventId, event.id)),
+      db
+        .select({ value: count() })
+        .from(teams)
+        .where(and(eq(teams.eventId, event.id), gte(teams.createdAt, todayStart))),
+      db
+        .select({ value: count() })
+        .from(teams)
+        .where(and(eq(teams.eventId, event.id), eq(teams.checkedIn, true))),
+      db.select({ value: count() }).from(organizers).where(eq(organizers.status, 'pending')),
+      db
+        .select({
+          id: teams.id,
+          teamId: teams.teamId,
+          teamName: teams.teamName,
+          track: teams.track,
+          leaderEmail: teams.leaderEmail,
+          checkedIn: teams.checkedIn,
+          createdAt: teams.createdAt,
+        })
+        .from(teams)
+        .where(eq(teams.eventId, event.id))
+        .orderBy(desc(teams.createdAt))
+        .limit(5),
+      db
+        .select({ track: teams.track, count: count() })
+        .from(teams)
+        .where(eq(teams.eventId, event.id))
+        .groupBy(teams.track),
+      db
+        .select({
+          day: sql<string>`to_char(${teams.createdAt}, 'YYYY-MM-DD')`,
+          count: count(),
+        })
+        .from(teams)
+        .where(and(eq(teams.eventId, event.id), gte(teams.createdAt, sevenDaysAgo)))
+        .groupBy(sql`to_char(${teams.createdAt}, 'YYYY-MM-DD')`),
     ]);
 
-    // Format 7 days list
+    const tracksData = (event.tracks || []).map((t) => {
+      const match = trackAgg.find((agg) => agg.track === t.title);
+      return {
+        track: t.title.split(' ')[0] || t.title,
+        fullName: t.title,
+        count: match ? Number(match.count) : 0,
+      };
+    });
+
     const timelineData = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
       const key = d.toISOString().split('T')[0];
-      const found = timelineAggregation.find((a) => a._id === key);
+      const found = timelineAgg.find((a) => a.day === key);
       timelineData.push({
         date: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-        count: found ? found.count : 0,
+        count: found ? Number(found.count) : 0,
       });
     }
 
     return NextResponse.json({
-      totalTeams,
-      todayTeams,
-      checkedInTeams,
+      totalTeams: Number(totalRows[0]?.value ?? 0),
+      todayTeams: Number(todayRows[0]?.value ?? 0),
+      checkedInTeams: Number(checkedInRows[0]?.value ?? 0),
       registrationOpen: event.settings?.registrationOpen ?? true,
-      pendingOrganizers,
+      pendingOrganizers: Number(pendingOrgRows[0]?.value ?? 0),
       tracksData,
       timelineData,
-      recentTeams: teams,
+      recentTeams: recentTeams.map((t) => ({ ...t, _id: t.id })),
       timer: event.timer,
       eventName: event.name,
-      eventId: event._id,
+      eventId: event.id,
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    console.error('Stats error:', error);
-    return NextResponse.json({ error: 'Failed to load statistics' }, { status: 500 });
+    console.error('Admin Stats Error:', error);
+    return NextResponse.json({ error: 'Failed to load dashboard statistics' }, { status: 500 });
   }
 }

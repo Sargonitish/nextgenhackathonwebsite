@@ -1,20 +1,28 @@
 import { NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Team from '@/models/Team';
+import { and, count, eq } from 'drizzle-orm';
+import { db, events, teams } from '@/db';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    await connectDB();
-    const activeEvent = await Event.findOne({ isActive: true, isArchived: false }).lean();
+    const activeEvents = await db
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+      .limit(1);
+
+    const activeEvent = activeEvents[0];
     if (!activeEvent) {
       return NextResponse.json({ registeredTeamsCount: 0 });
     }
 
-    const count = await Team.countDocuments({ eventId: activeEvent._id });
-    return NextResponse.json({ registeredTeamsCount: count });
+    const countRows = await db
+      .select({ value: count() })
+      .from(teams)
+      .where(eq(teams.eventId, activeEvent.id));
+
+    return NextResponse.json({ registeredTeamsCount: Number(countRows[0]?.value ?? 0) });
   } catch (error) {
     console.error('Public stats error:', error);
     return NextResponse.json({ registeredTeamsCount: 0 }, { status: 500 });

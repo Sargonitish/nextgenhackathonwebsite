@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import crypto from 'crypto';
-import connectDB from '@/lib/db';
-import Organizer from '@/models/Organizer';
+import { eq } from 'drizzle-orm';
+import { db, organizers } from '@/db';
 import { requireRole, hashPassword } from '@/lib/auth';
 import { organizerDecisionSchema } from '@/lib/validators';
+import { withId } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,6 @@ export async function POST(
 ) {
   try {
     const admin = await requireRole('admin');
-    await connectDB();
 
     const body = await request.json();
     const validation = organizerDecisionSchema.safeParse(body);
@@ -26,27 +26,36 @@ export async function POST(
     }
 
     const { action, duty, permissions, showOnWebsite, reason } = validation.data;
-    const organizer = await Organizer.findById(params.id);
+    const rows = await db
+      .select()
+      .from(organizers)
+      .where(eq(organizers.id, params.id))
+      .limit(1);
+    const organizer = rows[0];
 
     if (!organizer) {
       return NextResponse.json({ error: 'Organizer not found' }, { status: 404 });
     }
 
+    const updates: Partial<typeof organizers.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+
     switch (action) {
       case 'approve':
-        organizer.status = 'approved';
-        organizer.approvedAt = new Date();
-        organizer.approvedBy = admin.name;
-        if (duty) organizer.duty = duty;
+        updates.status = 'approved';
+        updates.approvedAt = new Date();
+        updates.approvedBy = admin.name;
+        if (duty) updates.duty = duty;
         if (permissions) {
-          organizer.permissions = {
+          updates.permissions = {
             checkin: Boolean(permissions.checkin),
             viewTeams: Boolean(permissions.viewTeams),
             viewContacts: Boolean(permissions.viewContacts),
             managePayments: Boolean(permissions.managePayments),
           };
         }
-        if (showOnWebsite !== undefined) organizer.showOnWebsite = showOnWebsite;
+        if (showOnWebsite !== undefined) updates.showOnWebsite = showOnWebsite;
         break;
 
       case 'reject':
@@ -56,30 +65,35 @@ export async function POST(
             { status: 400 }
           );
         }
-        organizer.status = 'rejected';
-        organizer.rejectReason = reason.trim();
+        updates.status = 'rejected';
+        updates.rejectReason = reason.trim();
         break;
 
       case 'suspend':
-        organizer.status = 'suspended';
-        // Bump sessionVersion immediately invalidating all active organizer sessions
-        organizer.sessionVersion = (organizer.sessionVersion || 0) + 1;
+        updates.status = 'suspended';
+        updates.sessionVersion = (organizer.sessionVersion || 0) + 1;
         break;
 
       case 'reactivate':
-        organizer.status = 'approved';
+        updates.status = 'approved';
         break;
 
       case 'reset-password': {
         const tempPassword = `hx_${crypto.randomBytes(4).toString('hex')}!A`;
-        organizer.passwordHash = await hashPassword(tempPassword);
-        organizer.sessionVersion = (organizer.sessionVersion || 0) + 1;
-        await organizer.save();
-    try {
-      revalidatePath('/');
-    } catch (e) {
-      console.warn('Cache revalidation warning:', e);
-    }
+        await db
+          .update(organizers)
+          .set({
+            passwordHash: await hashPassword(tempPassword),
+            sessionVersion: (organizer.sessionVersion || 0) + 1,
+            updatedAt: new Date(),
+          })
+          .where(eq(organizers.id, organizer.id));
+
+        try {
+          revalidatePath('/');
+        } catch (e) {
+          console.warn('Cache revalidation warning:', e);
+        }
 
         return NextResponse.json({
           success: true,
@@ -92,7 +106,12 @@ export async function POST(
         return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
     }
 
-    await organizer.save();
+    const updatedRows = await db
+      .update(organizers)
+      .set(updates)
+      .where(eq(organizers.id, organizer.id))
+      .returning();
+
     try {
       revalidatePath('/');
     } catch (e) {
@@ -102,7 +121,7 @@ export async function POST(
     return NextResponse.json({
       success: true,
       message: `Organizer action "${action}" completed successfully.`,
-      organizer,
+      organizer: withId(updatedRows[0]),
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {

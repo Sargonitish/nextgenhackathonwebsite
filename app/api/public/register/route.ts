@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import connectDB from '@/lib/db';
+import { count, eq, sql } from 'drizzle-orm';
+import { db, getPoolDb, counters, teams, teamMembers } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
-import Team from '@/models/Team';
-import Counter from '@/models/Counter';
+import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { teamRegistrationSchema } from '@/lib/validators';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
@@ -17,25 +17,24 @@ import {
 export const dynamic = 'force-dynamic';
 
 function mapDuplicateKeyError(error: any, teamName: string): string {
-  const keyPattern = error?.keyPattern || {};
-  const msg = String(error?.message || '');
+  const constraint = String(error?.constraint || error?.detail || error?.message || '');
 
-  if (keyPattern.teamNameLower || msg.includes('teamNameLower')) {
+  if (constraint.includes('team_name_lower')) {
     return `Team name "${teamName}" is already registered. Please pick a unique name.`;
   }
-  if (keyPattern.leaderGoogleId || msg.includes('leaderGoogleId')) {
+  if (constraint.includes('leader_google_id')) {
     return 'This Google account has already registered a team for this event.';
   }
-  if (keyPattern['members.email'] || msg.includes('members.email')) {
+  if (constraint.includes('team_members_event_email')) {
     return 'One or more team member emails are already registered in another team for this event.';
   }
-  if (keyPattern.leaderEmail || msg.includes('leaderEmail')) {
+  if (constraint.includes('leader_email')) {
     return 'This leader email has already registered a team for this event.';
   }
-  if (keyPattern.paymentRef || msg.includes('paymentRef')) {
+  if (constraint.includes('payment_ref')) {
     return 'This transaction ID (UTR) has already been used by another team.';
   }
-  if (keyPattern.teamId || msg.includes('teamId')) {
+  if (constraint.includes('team_id')) {
     return 'A concurrent registration collided on team ID. Please click submit again.';
   }
   return 'A team with these details is already registered for this event.';
@@ -45,7 +44,6 @@ export async function POST(request: NextRequest) {
   try {
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
 
-    // IP rate limit raised to 120 / 10 min to support campus NAT Wi-Fi bursts
     const ipRateCheck = await checkRateLimit(`register:ip:${ip}`, 120, 10 * 60 * 1000);
     if (!ipRateCheck.allowed) {
       return NextResponse.json(
@@ -56,7 +54,6 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
 
-    // Check honeypot for spam bot detection
     if (body.honeypot) {
       return NextResponse.json({ error: 'Spam detected' }, { status: 400 });
     }
@@ -79,7 +76,6 @@ export async function POST(request: NextRequest) {
       paymentScreenshotId,
     } = validation.data;
 
-    // 1. Cryptographically verify Google ID token on the server using jose + Google JWKS
     let verifiedUser;
     try {
       verifiedUser = await verifyGoogleIdToken(googleToken);
@@ -96,7 +92,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Enforce that the Team Leader email matches the verified Google account email
     const leaderEmail = members[0].email.toLowerCase().trim();
     if (verifiedUser.email !== leaderEmail) {
       return NextResponse.json(
@@ -107,7 +102,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Per-Google-account rate limit (15 attempts / 10 min) stored in MongoDB
     const googleRateCheck = await checkRateLimit(
       `register:google:${verifiedUser.googleId}`,
       15,
@@ -120,9 +114,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await connectDB();
-
-    // 4. Fresh active event lookup (bypass cache so payment settings are always current)
     const event = await getActiveEvent({ bypassCache: true });
     if (!event) {
       return NextResponse.json(
@@ -157,54 +148,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 5. Atomic maxTeams capacity check (skip completely when maxTeams is not set)
-    const maxTeams = event.settings?.maxTeams;
-    if (typeof maxTeams === 'number' && maxTeams > 0) {
-      const capKey = `cap:${event._id.toString()}`;
-      // Ensure capacity counter exists initialized to current team count if missing
-      await Counter.updateOne(
-        { _id: capKey },
-        { $setOnInsert: { seq: await Team.countDocuments({ eventId: event._id }) } },
-        { upsert: true }
-      );
-      const capSlot = await Counter.findOneAndUpdate(
-        { _id: capKey, seq: { $lt: maxTeams } },
-        { $inc: { seq: 1 } },
-        { new: true }
-      );
-      if (!capSlot) {
-        return NextResponse.json(
-          { error: 'Maximum team capacity has been reached for this hackathon.' },
-          { status: 403 }
-        );
-      }
-    }
-
-    // 6. Generate atomic sequential Team ID
-    const counterDoc = await Counter.findOneAndUpdate(
-      { _id: `team:${event._id.toString()}` },
-      { $inc: { seq: 1 } },
-      { upsert: true, new: true }
-    );
-
-    const prefix = event.teamIdPrefix || 'HACKX';
-    const seqPadded = String(counterDoc.seq).padStart(4, '0');
-    const teamId = `${prefix}-${seqPadded}`;
-    const checkinToken = crypto.randomBytes(16).toString('hex');
-
     const formattedMembers = members.map((m, index) => ({
       name: m.name.trim(),
       email: m.email.toLowerCase().trim(),
       phone: m.phone.trim(),
       college: m.college.trim(),
       department: m.department.trim(),
-      year: m.year,
+      year: String(m.year),
       registerNumber: (m.registerNumber || '').trim(),
       isLeader: index === 0,
       present: false,
+      order: index,
     }));
 
-    // 6b. Validate paid mode fields from fresh Event settings
     const paymentSettings = event.settings?.payment;
     const isPaid = Boolean(paymentSettings?.isPaid);
     let paymentStatus: 'free' | 'pending' = 'free';
@@ -235,95 +191,90 @@ export async function POST(request: NextRequest) {
       cleanScreenshotId = paymentScreenshotId;
     }
 
-    // 7. Insert directly; rely on unique MongoDB indexes and catch 11000 -> 409
+    const maxTeams = event.settings?.maxTeams;
+    const prefix = event.teamIdPrefix || 'HACKX';
+    const checkinToken = crypto.randomBytes(16).toString('hex');
+
+    let createdTeam: ReturnType<typeof serializeTeamWithMembers>;
     try {
-      const newTeam = await Team.create({
-        eventId: event._id,
-        teamId,
-        teamName: teamName.trim(),
-        teamNameLower: teamName.toLowerCase().trim(),
-        track: track.trim(),
-        members: formattedMembers,
-        leaderEmail,
-        leaderGoogleId: verifiedUser.googleId,
-        isGoogleVerified: true,
-        googleAvatar: verifiedUser.avatar || googleAvatar || undefined,
-        checkinToken,
-        checkedIn: false,
-        checkedInAt: null,
-        checkedInBy: null,
-        paymentStatus,
-        paymentAmount,
-        paymentRef: cleanPaymentRef,
-        paymentScreenshotId: cleanScreenshotId,
-      });
+      const poolDb = getPoolDb();
+      createdTeam = await poolDb.transaction(async (tx) => {
+        if (typeof maxTeams === 'number' && maxTeams > 0) {
+          const countRows = await tx
+            .select({ value: count() })
+            .from(teams)
+            .where(eq(teams.eventId, event.id));
+          if (Number(countRows[0]?.value ?? 0) >= maxTeams) {
+            throw new Error('CAP_REACHED');
+          }
+        }
 
-      // Auto confirmation email ONLY for free teams (paid teams wait for Admin verification)
-      if (
-        paymentStatus === 'free' &&
-        event.emailSettings?.enabled &&
-        event.emailSettings?.confirmationMode === 'auto'
-      ) {
-        try {
-          const emailRes = await Promise.race([
-            sendTeamTemplateEmail({
-              event,
-              team: newTeam,
-              templateKey: 'confirmation',
-              triggeredBy: { type: 'auto', id: 'system', name: 'Auto Confirmation' },
-            }),
-            new Promise<{ ok: false; error: string }>((resolve) =>
-              setTimeout(() => resolve({ ok: false, error: 'Email send timed out (8s)' }), 8000)
-            ),
-          ]);
+        const seqRows = await tx
+          .insert(counters)
+          .values({ id: `team:${event.id}`, seq: 1 })
+          .onConflictDoUpdate({
+            target: counters.id,
+            set: { seq: sql`${counters.seq} + 1` },
+          })
+          .returning({ seq: counters.seq });
 
-          await Team.updateOne(
-            { _id: newTeam._id },
-            emailRes.ok
-              ? {
-                  $set: {
-                    emailStatus: 'sent',
-                    emailSentAt: new Date(),
-                    emailLastError: null,
-                  },
-                  $inc: { emailSendCount: 1 },
-                }
-              : {
-                  $set: {
-                    emailStatus: 'failed',
-                    emailLastError: emailRes.error || 'Failed to send confirmation email',
-                  },
-                }
-          ).catch(() => {});
-        } catch {}
-      }
+        const seq = seqRows[0]?.seq ?? 1;
+        const teamId = `${prefix}-${String(seq).padStart(4, '0')}`;
 
-      if (paymentStatus === 'pending') {
-        // Never expose checkinToken/QR for pending teams
-        return NextResponse.json({
-          success: true,
-          teamId: newTeam.teamId,
-          teamName: newTeam.teamName,
-          paymentStatus: 'pending',
-          paymentAmount,
-        });
-      }
+        const insertedTeams = await tx
+          .insert(teams)
+          .values({
+            eventId: event.id,
+            teamId,
+            teamName: teamName.trim(),
+            teamNameLower: teamName.toLowerCase().trim(),
+            track: track.trim(),
+            leaderEmail,
+            leaderGoogleId: verifiedUser.googleId,
+            isGoogleVerified: true,
+            googleAvatar: verifiedUser.avatar || googleAvatar || null,
+            checkinToken,
+            checkedIn: false,
+            checkedInAt: null,
+            checkedInBy: null,
+            paymentStatus,
+            paymentAmount,
+            paymentRef: cleanPaymentRef,
+            paymentScreenshotId: cleanScreenshotId,
+          })
+          .returning();
 
-      return NextResponse.json({
-        success: true,
-        teamId: newTeam.teamId,
-        paymentStatus: 'free',
-        token: checkinToken,
+        const insertedTeam = insertedTeams[0];
+        const insertedMembers = await tx
+          .insert(teamMembers)
+          .values(
+            formattedMembers.map((m) => ({
+              eventId: event.id,
+              teamRecordId: insertedTeam.id,
+              name: m.name,
+              email: m.email,
+              phone: m.phone,
+              college: m.college,
+              department: m.department,
+              year: m.year,
+              registerNumber: m.registerNumber,
+              isLeader: m.isLeader,
+              present: m.present,
+              order: m.order,
+            }))
+          )
+          .returning();
+
+        return serializeTeamWithMembers(insertedTeam, insertedMembers);
       });
     } catch (insertError: any) {
-      if (insertError?.code === 11000) {
-        // Release capacity slot if maxTeams was enforced
-        if (typeof maxTeams === 'number' && maxTeams > 0) {
-          await Counter.updateOne(
-            { _id: `cap:${event._id.toString()}` },
-            { $inc: { seq: -1 } }
-          ).catch(() => {});
-        }
+      if (insertError?.message === 'CAP_REACHED') {
+        return NextResponse.json(
+          { error: 'Maximum team capacity has been reached for this hackathon.' },
+          { status: 403 }
+        );
+      }
+      if (insertError?.code === '23505') {
         return NextResponse.json(
           { error: mapDuplicateKeyError(insertError, teamName) },
           { status: 409 }
@@ -331,10 +282,65 @@ export async function POST(request: NextRequest) {
       }
       throw insertError;
     }
+
+    if (
+      paymentStatus === 'free' &&
+      event.emailSettings?.enabled &&
+      event.emailSettings?.confirmationMode === 'auto'
+    ) {
+      try {
+        const emailRes = await Promise.race([
+          sendTeamTemplateEmail({
+            event,
+            team: createdTeam,
+            templateKey: 'confirmation',
+            triggeredBy: { type: 'auto', id: 'system', name: 'Auto Confirmation' },
+          }),
+          new Promise<{ ok: false; error: string }>((resolve) =>
+            setTimeout(() => resolve({ ok: false, error: 'Email send timed out (8s)' }), 8000)
+          ),
+        ]);
+
+        await db
+          .update(teams)
+          .set(
+            emailRes.ok
+              ? {
+                  emailStatus: 'sent',
+                  emailSentAt: new Date(),
+                  emailLastError: null,
+                  emailSendCount: sql`${teams.emailSendCount} + 1`,
+                }
+              : {
+                  emailStatus: 'failed',
+                  emailLastError: emailRes.error || 'Failed to send confirmation email',
+                }
+          )
+          .where(eq(teams.id, createdTeam.id))
+          .catch(() => {});
+      } catch {}
+    }
+
+    if (paymentStatus === 'pending') {
+      return NextResponse.json({
+        success: true,
+        teamId: createdTeam.teamId,
+        teamName: createdTeam.teamName,
+        paymentStatus: 'pending',
+        paymentAmount,
+      });
+    }
+
+    return NextResponse.json({
+      success: true,
+      teamId: createdTeam.teamId,
+      paymentStatus: 'free',
+      token: checkinToken,
+    });
   } catch (error) {
-    console.error('Registration API error:', error);
+    console.error('Registration error:', error);
     return NextResponse.json(
-      { error: 'Failed to process team registration. Please check your data and retry.' },
+      { error: 'An unexpected error occurred during registration' },
       { status: 500 }
     );
   }

@@ -1,4 +1,7 @@
-import { IEmailTemplate, EmailTemplateKey } from '@/models/EmailTemplate';
+import { type EmailTemplateKey } from './dbHelpers';
+import { type emailTemplates } from '@/db';
+
+export type IEmailTemplate = typeof emailTemplates.$inferSelect;
 
 export const ALLOWED_PLACEHOLDERS = [
   'eventName',

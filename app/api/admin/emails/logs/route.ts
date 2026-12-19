@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import EmailLog, { getTodaySentCount } from '@/models/EmailLog';
+import { and, count, desc, eq } from 'drizzle-orm';
+import { db, emailLogs, events } from '@/db';
 import { requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
+import { getTodaySentCount, withIds } from '@/lib/dbHelpers';
 import { isMailConfigured } from '@/lib/mailer';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +18,6 @@ function escapeCsvCell(val: unknown): string {
 export async function GET(request: NextRequest) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const { searchParams } = new URL(request.url);
     const eventId = searchParams.get('event');
@@ -27,18 +26,28 @@ export async function GET(request: NextRequest) {
     const page = Math.max(1, Number(searchParams.get('page')) || 1);
     const limit = Math.min(100, Math.max(1, Number(searchParams.get('limit')) || 25));
 
-    const event = eventId ? await Event.findById(eventId).lean() : await getActiveEvent();
+    const event = eventId
+      ? (await db.select().from(events).where(eq(events.id, eventId)).limit(1))[0]
+      : await getActiveEvent();
+
     if (!event) {
       return NextResponse.json({ error: 'Event not found' }, { status: 404 });
     }
 
-    const filter: Record<string, any> = { eventId: event._id };
+    const conditions = [eq(emailLogs.eventId, event.id)];
     if (status === 'sent' || status === 'failed') {
-      filter.status = status;
+      conditions.push(eq(emailLogs.status, status));
     }
+    const whereClause = and(...conditions);
 
     if (format === 'csv') {
-      const allLogs = await EmailLog.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
+      const allLogs = await db
+        .select()
+        .from(emailLogs)
+        .where(whereClause)
+        .orderBy(desc(emailLogs.createdAt))
+        .limit(2000);
+
       const header = ['Timestamp', 'Team ID', 'Template', 'Recipients', 'Subject', 'Status', 'Error', 'Triggered By'];
       const rows = allLogs.map((l) => [
         escapeCsvCell(new Date(l.createdAt).toISOString()),
@@ -60,18 +69,22 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const [total, logs, sentToday] = await Promise.all([
-      EmailLog.countDocuments(filter),
-      EmailLog.find(filter)
-        .sort({ createdAt: -1 })
-        .skip((page - 1) * limit)
+    const [totalRows, logs, sentToday] = await Promise.all([
+      db.select({ value: count() }).from(emailLogs).where(whereClause),
+      db
+        .select()
+        .from(emailLogs)
+        .where(whereClause)
+        .orderBy(desc(emailLogs.createdAt))
         .limit(limit)
-        .lean(),
-      getTodaySentCount(event._id),
+        .offset((page - 1) * limit),
+      getTodaySentCount(event.id),
     ]);
 
+    const total = Number(totalRows[0]?.value ?? 0);
+
     return NextResponse.json({
-      logs,
+      logs: withIds(logs),
       total,
       page,
       pages: Math.ceil(total / limit) || 1,

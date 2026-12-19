@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Admin from '@/models/Admin';
-import LoginLog from '@/models/LoginLog';
+import { eq } from 'drizzle-orm';
+import { db, admins, loginLogs } from '@/db';
 import { verifyPassword, signPreAuth } from '@/lib/auth';
 import { adminLoginSchema } from '@/lib/validators';
 import { checkRateLimit } from '@/lib/rateLimit';
@@ -13,7 +12,6 @@ export async function POST(request: NextRequest) {
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
     const userAgent = request.headers.get('user-agent') || 'Unknown';
 
-    // Rate limit: 10 attempts per IP per 5 minutes
     const rateCheck = await checkRateLimit(`login:ip:${ip}`, 10, 5 * 60 * 1000);
     if (!rateCheck.allowed) {
       return NextResponse.json(
@@ -29,15 +27,15 @@ export async function POST(request: NextRequest) {
     }
 
     const { username, password } = validation.data;
-    await connectDB();
+    const cleanUser = username.toLowerCase().trim();
 
-    const admin = await Admin.findOne({ username: username.toLowerCase().trim() });
+    const rows = await db.select().from(admins).where(eq(admins.username, cleanUser)).limit(1);
+    const admin = rows[0];
 
-    // Handle unknown user with dummy timing to prevent enumeration timing attacks
     if (!admin) {
       await verifyPassword(password, '$2a$12$e8Yk1m3d8sK6V5lZ9m1K1.1111111111111111111111111111111');
-      await LoginLog.create({
-        username: username.toLowerCase().trim(),
+      await db.insert(loginLogs).values({
+        username: cleanUser,
         role: 'admin',
         ip,
         userAgent,
@@ -47,7 +45,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
 
-    // Check account lockout
     if (admin.lockUntil && admin.lockUntil > new Date()) {
       const waitMinutes = Math.ceil((admin.lockUntil.getTime() - Date.now()) / (60 * 1000));
       return NextResponse.json(
@@ -56,16 +53,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify password
     const isPasswordValid = await verifyPassword(password, admin.passwordHash);
     if (!isPasswordValid) {
-      admin.failedAttempts = (admin.failedAttempts || 0) + 1;
-      if (admin.failedAttempts >= 5) {
-        admin.lockUntil = new Date(Date.now() + 15 * 60 * 1000); // 15 min lock
-      }
-      await admin.save();
+      const nextFailed = (admin.failedAttempts || 0) + 1;
+      const nextLock = nextFailed >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+      await db
+        .update(admins)
+        .set({ failedAttempts: nextFailed, lockUntil: nextLock, updatedAt: new Date() })
+        .where(eq(admins.id, admin.id));
 
-      await LoginLog.create({
+      await db.insert(loginLogs).values({
         username: admin.username,
         role: 'admin',
         ip,
@@ -77,8 +74,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
 
-    // Password is valid -> generate pre_auth token for step 2 (TOTP)
-    const preAuthToken = await signPreAuth(admin._id.toString());
+    const preAuthToken = await signPreAuth(admin.id);
 
     const response = NextResponse.json({
       success: true,
@@ -93,7 +89,7 @@ export async function POST(request: NextRequest) {
       secure: isHttps,
       sameSite: 'lax',
       path: '/',
-      maxAge: 300, // 5 minutes
+      maxAge: 300,
     });
 
     return response;

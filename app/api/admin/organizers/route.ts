@@ -1,37 +1,49 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Organizer from '@/models/Organizer';
+import { and, desc, eq, ilike, or } from 'drizzle-orm';
+import { db, organizers } from '@/db';
 import { requireRole } from '@/lib/auth';
+import { withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status')?.trim();
     const search = searchParams.get('search')?.trim();
 
-    const query: any = {};
-    if (status) {
-      query.status = status;
+    const conditions = [];
+    if (status && ['pending', 'approved', 'rejected', 'suspended'].includes(status)) {
+      conditions.push(
+        eq(organizers.status, status as 'pending' | 'approved' | 'rejected' | 'suspended')
+      );
     }
 
     if (search) {
-      query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
-        { username: { $regex: search, $options: 'i' } },
-        { college: { $regex: search, $options: 'i' } },
-      ];
+      const pattern = `%${search}%`;
+      conditions.push(
+        or(
+          ilike(organizers.name, pattern),
+          ilike(organizers.email, pattern),
+          ilike(organizers.phone, pattern),
+          ilike(organizers.username, pattern),
+          ilike(organizers.college, pattern)
+        )!
+      );
     }
 
-    const organizers = await Organizer.find(query).sort({ createdAt: -1 }).lean();
+    const rows =
+      conditions.length > 0
+        ? await db
+            .select()
+            .from(organizers)
+            .where(and(...conditions))
+            .orderBy(desc(organizers.createdAt))
+        : await db.select().from(organizers).orderBy(desc(organizers.createdAt));
 
-    return NextResponse.json({ organizers });
+    return NextResponse.json({ organizers: withIds(rows) });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

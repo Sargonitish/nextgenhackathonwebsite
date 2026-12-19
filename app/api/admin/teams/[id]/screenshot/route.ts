@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Team from '@/models/Team';
+import { eq } from 'drizzle-orm';
+import { db, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
 import { getSignedPaymentDownloadUrl } from '@/lib/cloudinary';
 
@@ -12,11 +12,13 @@ export async function GET(
 ) {
   try {
     await requireRole('admin');
-    await connectDB();
 
-    const team = await Team.findById(params.id)
-      .select('paymentScreenshotId teamId')
-      .lean();
+    const rows = await db
+      .select({ paymentScreenshotId: teams.paymentScreenshotId, teamId: teams.teamId })
+      .from(teams)
+      .where(eq(teams.id, params.id))
+      .limit(1);
+    const team = rows[0];
 
     if (!team) {
       return NextResponse.json({ error: 'Team not found' }, { status: 404 });

@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Team from '@/models/Team';
-import EmailLog, { getMidnightIstDate } from '@/models/EmailLog';
-import LoginLog from '@/models/LoginLog';
+import { and, asc, count, eq, gte, ne, sql } from 'drizzle-orm';
+import { db, emailLogs, loginLogs, teamMembers, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
+import { getMidnightIstDate, serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
 import { isTicketAllowed } from '@/lib/payment';
 
@@ -33,7 +32,6 @@ export async function POST(
       );
     }
 
-    await connectDB();
     const event = await getActiveEvent({ bypassCache: true });
     if (!event) {
       return NextResponse.json({ error: 'No active event found' }, { status: 404 });
@@ -46,60 +44,79 @@ export async function POST(
       );
     }
 
-    // Atomic in-flight lock prevents concurrent repeat clicks from bypassing the daily limit
-    const lockedPrev = await Team.findOneAndUpdate(
-      {
-        _id: params.id,
-        eventId: event._id,
-        emailStatus: { $ne: 'queued' },
-      },
-      { $set: { emailStatus: 'queued' } },
-      { new: false }
-    ).lean();
+    const existingRows = await db
+      .select({ emailStatus: teams.emailStatus })
+      .from(teams)
+      .where(and(eq(teams.id, params.id), eq(teams.eventId, event.id)))
+      .limit(1);
 
-    if (!lockedPrev) {
-      const existing = await Team.findOne({ _id: params.id, eventId: event._id })
-        .select('emailStatus')
-        .lean();
-      if (!existing) {
-        return NextResponse.json({ error: 'Team not found' }, { status: 404 });
-      }
+    if (!existingRows[0]) {
+      return NextResponse.json({ error: 'Team not found' }, { status: 404 });
+    }
+
+    const restoreStatus = existingRows[0].emailStatus || 'not_sent';
+
+    const lockedRows = await db
+      .update(teams)
+      .set({ emailStatus: 'queued', updatedAt: new Date() })
+      .where(
+        and(
+          eq(teams.id, params.id),
+          eq(teams.eventId, event.id),
+          ne(teams.emailStatus, 'queued')
+        )
+      )
+      .returning();
+
+    const lockedTeam = lockedRows[0];
+    if (!lockedTeam) {
       return NextResponse.json(
         { error: 'Email dispatch already in progress for this team. Please wait.' },
         { status: 429 }
       );
     }
 
-    const restoreStatus = lockedPrev.emailStatus || 'not_sent';
-
     try {
-      if (!isTicketAllowed(lockedPrev)) {
-        await Team.updateOne({ _id: lockedPrev._id }, { $set: { emailStatus: restoreStatus } });
+      if (!isTicketAllowed(lockedTeam)) {
+        await db.update(teams).set({ emailStatus: restoreStatus }).where(eq(teams.id, lockedTeam.id));
         return NextResponse.json(
           { error: 'Cannot send confirmation email until payment is verified.' },
           { status: 400 }
         );
       }
 
-      const sentCountToday = await EmailLog.countDocuments({
-        eventId: event._id,
-        teamId: lockedPrev.teamId,
-        status: 'sent',
-        createdAt: { $gte: getMidnightIstDate() },
-      });
+      const sentTodayRows = await db
+        .select({ value: count() })
+        .from(emailLogs)
+        .where(
+          and(
+            eq(emailLogs.eventId, event.id),
+            eq(emailLogs.teamId, lockedTeam.teamId),
+            eq(emailLogs.status, 'sent'),
+            gte(emailLogs.createdAt, getMidnightIstDate())
+          )
+        );
+      const sentCountToday = Number(sentTodayRows[0]?.value ?? 0);
 
       if (sentCountToday >= 3) {
-        await Team.updateOne({ _id: lockedPrev._id }, { $set: { emailStatus: restoreStatus } });
+        await db.update(teams).set({ emailStatus: restoreStatus }).where(eq(teams.id, lockedTeam.id));
         return NextResponse.json(
           { error: 'Daily limit of 3 confirmation emails per team reached.' },
           { status: 429 }
         );
       }
 
+      const members = await db
+        .select()
+        .from(teamMembers)
+        .where(eq(teamMembers.teamRecordId, lockedTeam.id))
+        .orderBy(asc(teamMembers.order));
+      const fullTeam = serializeTeamWithMembers(lockedTeam, members);
+
       const emailRes = await Promise.race([
         sendTeamTemplateEmail({
           event,
-          team: lockedPrev,
+          team: fullTeam,
           templateKey: 'confirmation',
           triggeredBy: { type: 'system', id: user.id, name: `Organizer: ${user.name}` },
         }),
@@ -109,53 +126,56 @@ export async function POST(
       ]);
 
       if (emailRes.ok) {
-        await Team.updateOne(
-          { _id: lockedPrev._id },
-          {
-            $set: {
-              emailStatus: 'sent',
-              emailSentAt: new Date(),
-              emailLastError: null,
-            },
-            $inc: { emailSendCount: 1 },
-          }
-        );
+        await db
+          .update(teams)
+          .set({
+            emailStatus: 'sent',
+            emailSentAt: new Date(),
+            emailLastError: null,
+            emailSendCount: sql`${teams.emailSendCount} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(eq(teams.id, lockedTeam.id));
 
         const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
         const userAgent = request.headers.get('user-agent') || '';
-        await LoginLog.create({
-          username: organizer.username || user.name,
-          role: 'organizer',
-          ip,
-          userAgent,
-          success: true,
-          reason: `ORGANIZER_EMAIL_RESEND:${lockedPrev.teamId}`,
-        }).catch((err) => console.error('Failed to log organizer email resend:', err));
+        await db
+          .insert(loginLogs)
+          .values({
+            username: organizer.username || user.name,
+            role: 'organizer',
+            ip,
+            userAgent,
+            success: true,
+            reason: `ORGANIZER_EMAIL_RESEND:${lockedTeam.teamId}`,
+          })
+          .catch((err) => console.error('Failed to log organizer email resend:', err));
 
         return NextResponse.json({
           success: true,
-          message: `Confirmation email sent to ${lockedPrev.teamName}.`,
+          message: `Confirmation email sent to ${lockedTeam.teamName}.`,
         });
       }
 
-      await Team.updateOne(
-        { _id: lockedPrev._id },
-        {
-          $set: {
-            emailStatus: 'failed',
-            emailLastError: emailRes.error || 'Failed to send confirmation email',
-          },
-        }
-      );
+      await db
+        .update(teams)
+        .set({
+          emailStatus: 'failed',
+          emailLastError: emailRes.error || 'Failed to send confirmation email',
+          updatedAt: new Date(),
+        })
+        .where(eq(teams.id, lockedTeam.id));
 
       return NextResponse.json(
         { error: emailRes.error || 'Failed to send confirmation email' },
         { status: 'reason' in emailRes && emailRes.reason === 'DAILY_LIMIT' ? 429 : 500 }
       );
     } catch (innerErr) {
-      await Team.updateOne({ _id: lockedPrev._id }, { $set: { emailStatus: restoreStatus } }).catch(
-        () => {}
-      );
+      await db
+        .update(teams)
+        .set({ emailStatus: restoreStatus })
+        .where(eq(teams.id, lockedTeam.id))
+        .catch(() => {});
       throw innerErr;
     }
   } catch (error: any) {

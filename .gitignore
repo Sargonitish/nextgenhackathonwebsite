@@ -36,3 +36,4 @@ next-env.d.ts
 # agents & local tooling
 .agents/
 
+.neon

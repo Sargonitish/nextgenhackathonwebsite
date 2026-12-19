@@ -1,5 +1,5 @@
-import connectDB from './db';
-import RateLimit from '@/models/RateLimit';
+import { sql } from 'drizzle-orm';
+import { db, rateLimits } from '@/db';
 
 export async function checkRateLimit(
   key: string,
@@ -9,45 +9,25 @@ export async function checkRateLimit(
   const now = new Date();
   const nextExpiry = new Date(now.getTime() + windowMs);
 
-  await connectDB();
-
-  const doc = await RateLimit.findOneAndUpdate(
-    { _id: key },
-    [
-      {
-        $set: {
-          count: {
-            $cond: [
-              {
-                $or: [
-                  { $eq: [{ $type: '$expiresAt' }, 'missing'] },
-                  { $lte: ['$expiresAt', now] },
-                ],
-              },
-              1,
-              { $add: ['$count', 1] },
-            ],
-          },
-          expiresAt: {
-            $cond: [
-              {
-                $or: [
-                  { $eq: [{ $type: '$expiresAt' }, 'missing'] },
-                  { $lte: ['$expiresAt', now] },
-                ],
-              },
-              nextExpiry,
-              '$expiresAt',
-            ],
-          },
-        },
+  const rows = await db
+    .insert(rateLimits)
+    .values({
+      id: key,
+      count: 1,
+      expiresAt: nextExpiry,
+    })
+    .onConflictDoUpdate({
+      target: rateLimits.id,
+      set: {
+        count: sql`CASE WHEN ${rateLimits.expiresAt} <= ${now} THEN 1 ELSE ${rateLimits.count} + 1 END`,
+        expiresAt: sql`CASE WHEN ${rateLimits.expiresAt} <= ${now} THEN ${nextExpiry} ELSE ${rateLimits.expiresAt} END`,
       },
-    ],
-    { upsert: true, new: true }
-  ).lean();
+    })
+    .returning();
 
-  const count = doc?.count ?? 1;
-  const resetAt = doc?.expiresAt ? new Date(doc.expiresAt).getTime() : nextExpiry.getTime();
+  const row = rows[0];
+  const count = row?.count ?? 1;
+  const resetAt = row?.expiresAt ? new Date(row.expiresAt).getTime() : nextExpiry.getTime();
 
   return {
     allowed: count <= limit,

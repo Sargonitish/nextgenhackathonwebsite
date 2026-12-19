@@ -1,12 +1,11 @@
 import nodemailer, { Transporter } from 'nodemailer';
 import QRCode from 'qrcode';
-import connectDB from './db';
-import EmailLog from '@/models/EmailLog';
-import EmailTemplate, { EmailTemplateKey, ensureDefaultTemplates } from '@/models/EmailTemplate';
-import { getTodaySentCount } from '@/models/EmailLog';
+import { and, eq } from 'drizzle-orm';
+import { db, emailLogs, emailTemplates } from '@/db';
+import { EmailTemplateKey, ensureDefaultTemplates, getTodaySentCount } from './dbHelpers';
 import { renderEmailFromTemplate, escapeHtml } from './emailRender';
 import { getSiteUrl } from './siteUrl';
-import RateLimit from '@/models/RateLimit';
+import { checkRateLimit } from './rateLimit';
 
 declare global {
   // eslint-disable-next-line no-var
@@ -109,8 +108,7 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
   if (!transporter) {
     const errMsg = 'SMTP is not configured (missing SMTP_HOST, SMTP_USER, or SMTP_PASS)';
     try {
-      await connectDB();
-      await EmailLog.create({
+      await db.insert(emailLogs).values({
         eventId: options.meta.eventId || null,
         teamId: options.meta.teamId || null,
         templateKey: options.meta.templateKey,
@@ -126,8 +124,6 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
   }
 
   try {
-    await connectDB();
-
     const limit = options.dailyLimit ?? 450;
     const sentToday = await getTodaySentCount(options.meta.eventId);
     if (sentToday + recipients.length > limit) {
@@ -151,7 +147,7 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
       attachments: options.attachments,
     });
 
-    await EmailLog.create({
+    await db.insert(emailLogs).values({
       eventId: options.meta.eventId || null,
       teamId: options.meta.teamId || null,
       templateKey: options.meta.templateKey,
@@ -167,8 +163,7 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
   } catch (error: any) {
     const errMsg = error?.message || 'Unknown SMTP error';
     try {
-      await connectDB();
-      await EmailLog.create({
+      await db.insert(emailLogs).values({
         eventId: options.meta.eventId || null,
         teamId: options.meta.teamId || null,
         templateKey: options.meta.templateKey,
@@ -209,13 +204,15 @@ export async function sendTeamTemplateEmail(params: {
   bypassEnabledCheck?: boolean;
 }): Promise<SendMailResult> {
   const { event, team, templateKey, triggeredBy, bypassEnabledCheck = false } = params;
-  await connectDB();
-  await ensureDefaultTemplates(event._id);
+  const eventId = String(event.id || event._id);
+  await ensureDefaultTemplates(eventId);
 
-  const template = await EmailTemplate.findOne({
-    eventId: event._id,
-    key: templateKey,
-  }).lean();
+  const tplRows = await db
+    .select()
+    .from(emailTemplates)
+    .where(and(eq(emailTemplates.eventId, eventId), eq(emailTemplates.key, templateKey)))
+    .limit(1);
+  const template = tplRows[0];
 
   if (!template) {
     return { ok: false, reason: 'SMTP_ERROR', error: `Template "${templateKey}" not found.` };
@@ -278,7 +275,7 @@ export async function sendTeamTemplateEmail(params: {
       emailEnabled: Boolean(emailSettings.enabled),
       dailyLimit: emailSettings.dailyLimit ?? 450,
       meta: {
-        eventId: event._id.toString(),
+        eventId,
         teamId: team.teamId,
         templateKey,
         triggeredBy,
@@ -322,8 +319,6 @@ export async function sendOrganizerSignupAlert(
   }
 
   try {
-    await connectDB();
-    const now = new Date();
     const windowMs = 5 * 60 * 1000;
     const throttleKey = 'admin-alert:organizer-signup:5m';
 
@@ -332,23 +327,8 @@ export async function sendOrganizerSignupAlert(
     }
     global._adminDigestQueue.items.push(signup);
 
-    // Atomic check-and-set 5-minute lock in MongoDB
-    const lockDoc = await RateLimit.findOneAndUpdate(
-      {
-        _id: throttleKey,
-        $or: [{ expiresAt: { $lte: now } }, { expiresAt: { $exists: false } }],
-      },
-      {
-        $set: {
-          count: 1,
-          expiresAt: new Date(now.getTime() + windowMs),
-        },
-      },
-      { upsert: true, new: true }
-    ).catch(() => null);
-
-    // Another alert was already sent within the last 5 minutes; keep queued for next digest
-    if (!lockDoc) {
+    const rl = await checkRateLimit(throttleKey, 1, windowMs);
+    if (!rl.allowed) {
       return;
     }
 

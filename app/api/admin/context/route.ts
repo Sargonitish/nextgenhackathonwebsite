@@ -1,25 +1,33 @@
 import { NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Organizer from '@/models/Organizer';
+import { count, desc, eq } from 'drizzle-orm';
+import { db, events, organizers } from '@/db';
 import { requireRole } from '@/lib/auth';
+import { withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
     const auth = await requireRole('admin');
-    await connectDB();
 
-    const [events, pendingOrganizersCount] = await Promise.all([
-      Event.find({}).select('_id name slug isActive isArchived').sort({ createdAt: -1 }).lean(),
-      Organizer.countDocuments({ status: 'pending' }),
+    const [eventRows, pendingRows] = await Promise.all([
+      db
+        .select({
+          id: events.id,
+          name: events.name,
+          slug: events.slug,
+          isActive: events.isActive,
+          isArchived: events.isArchived,
+        })
+        .from(events)
+        .orderBy(desc(events.createdAt)),
+      db.select({ value: count() }).from(organizers).where(eq(organizers.status, 'pending')),
     ]);
 
     return NextResponse.json({
       admin: { name: auth.name },
-      events,
-      pendingOrganizersCount,
+      events: withIds(eventRows),
+      pendingOrganizersCount: Number(pendingRows[0]?.value ?? 0),
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {

@@ -1,24 +1,31 @@
 import { NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Announcement from '@/models/Announcement';
+import { and, desc, eq } from 'drizzle-orm';
+import { db, announcements, events } from '@/db';
+import { withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    await connectDB();
-    const activeEvent = await Event.findOne({ isActive: true, isArchived: false }).lean();
+    const activeEvents = await db
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+      .limit(1);
+
+    const activeEvent = activeEvents[0];
     if (!activeEvent) {
       return NextResponse.json({ announcements: [] });
     }
 
-    const announcements = await Announcement.find({ eventId: activeEvent._id })
-      .sort({ createdAt: -1 })
-      .limit(5)
-      .lean();
+    const rows = await db
+      .select()
+      .from(announcements)
+      .where(eq(announcements.eventId, activeEvent.id))
+      .orderBy(desc(announcements.createdAt))
+      .limit(5);
 
-    return NextResponse.json({ announcements });
+    return NextResponse.json({ announcements: withIds(rows) });
   } catch (error) {
     console.error('Public Announcements error:', error);
     return NextResponse.json({ announcements: [] }, { status: 500 });

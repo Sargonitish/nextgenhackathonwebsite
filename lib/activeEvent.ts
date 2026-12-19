@@ -1,10 +1,13 @@
-import connectDB from './db';
-import Event, { IEvent } from '@/models/Event';
+import { and, eq } from 'drizzle-orm';
+import { db, events, type events as eventsTable } from '@/db';
+import { withIdNullable } from './dbHelpers';
+
+export type ActiveEventRecord = typeof eventsTable.$inferSelect & { _id: string };
 
 const CACHE_TTL_MS = 30_000;
 
 interface ActiveEventCache {
-  event: IEvent | null;
+  event: ActiveEventRecord | null;
   expiresAt: number;
 }
 
@@ -19,7 +22,7 @@ export function invalidateActiveEventCache(): void {
 
 export async function getActiveEvent(options?: {
   bypassCache?: boolean;
-}): Promise<IEvent | null> {
+}): Promise<ActiveEventRecord | null> {
   const bypassCache = options?.bypassCache ?? false;
   const now = Date.now();
   const cached = global._activeEventCache;
@@ -27,8 +30,13 @@ export async function getActiveEvent(options?: {
     return cached.event;
   }
 
-  await connectDB();
-  const event = await Event.findOne({ isActive: true, isArchived: false }).lean<IEvent>();
+  const rows = await db
+    .select()
+    .from(events)
+    .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+    .limit(1);
+
+  const event = withIdNullable(rows[0]);
   global._activeEventCache = {
     event,
     expiresAt: now + CACHE_TTL_MS,

@@ -1,34 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Team from '@/models/Team';
+import { count, eq } from 'drizzle-orm';
+import { db, events, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
 import { invalidateActiveEventCache } from '@/lib/activeEvent';
+import { withId } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
 
-const ALLOWED_EVENT_FIELDS = new Set([
-  'name',
-  'slug',
-  'isActive',
-  'isArchived',
-  'teamIdPrefix',
-  'branding',
-  'content',
-  'settings',
-  'emailSettings',
-  'timer',
-  'coordinators',
-  'tracks',
-  'schedule',
-  'prizes',
-  'sponsors',
-  'gallery',
-  'faqs',
-  'createdAt',
-  'updatedAt',
-]);
+const EVENT_COLUMN_MAP = {
+  id: events.id,
+  name: events.name,
+  slug: events.slug,
+  isActive: events.isActive,
+  isArchived: events.isArchived,
+  teamIdPrefix: events.teamIdPrefix,
+  branding: events.branding,
+  content: events.content,
+  settings: events.settings,
+  emailSettings: events.emailSettings,
+  timer: events.timer,
+  coordinators: events.coordinators,
+  tracks: events.tracks,
+  schedule: events.schedule,
+  prizes: events.prizes,
+  sponsors: events.sponsors,
+  gallery: events.gallery,
+  faqs: events.faqs,
+  createdAt: events.createdAt,
+  updatedAt: events.updatedAt,
+} as const;
 
 function containsBase64Image(value: unknown): boolean {
   if (typeof value === 'string') {
@@ -49,34 +50,42 @@ export async function GET(
 ) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const fieldsParam = request.nextUrl.searchParams.get('fields');
     if (fieldsParam) {
       const requested = fieldsParam
         .split(',')
         .map((f) => f.trim())
-        .filter((f) => ALLOWED_EVENT_FIELDS.has(f));
+        .filter((f): f is keyof typeof EVENT_COLUMN_MAP => f in EVENT_COLUMN_MAP);
+
       if (requested.length > 0) {
-        const event = await Event.findById(params.id).select(requested.join(' ')).lean();
-        if (!event) {
+        const selectShape: Record<string, any> = { id: events.id };
+        for (const key of requested) {
+          selectShape[key] = EVENT_COLUMN_MAP[key];
+        }
+        const rows = await db.select(selectShape).from(events).where(eq(events.id, params.id)).limit(1);
+        if (!rows[0]) {
           return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
         }
-        return NextResponse.json({ event });
+        return NextResponse.json({ event: { ...rows[0], _id: rows[0].id } });
       }
     }
 
-    const event = await Event.findById(params.id).lean();
+    const rows = await db.select().from(events).where(eq(events.id, params.id)).limit(1);
+    const event = rows[0];
     if (!event) {
       return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
     }
 
-    const teamsCount = await Team.countDocuments({ eventId: event._id });
+    const countRows = await db
+      .select({ value: count() })
+      .from(teams)
+      .where(eq(teams.eventId, event.id));
 
     return NextResponse.json({
       event: {
-        ...event,
-        teamsCount,
+        ...withId(event),
+        teamsCount: Number(countRows[0]?.value ?? 0),
       },
     });
   } catch (error: any) {
@@ -94,12 +103,12 @@ export async function PATCH(
 ) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const body = await request.json();
     const { section, data } = body;
 
-    const event = await Event.findById(params.id);
+    const rows = await db.select().from(events).where(eq(events.id, params.id)).limit(1);
+    const event = rows[0];
     if (!event) {
       return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
     }
@@ -114,12 +123,16 @@ export async function PATCH(
       );
     }
 
+    const updates: Partial<typeof events.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+
     if (section === 'branding') {
-      event.branding = { ...event.branding, ...data };
-      if (data.name) event.name = data.name;
-      if (data.teamIdPrefix) event.teamIdPrefix = data.teamIdPrefix.toUpperCase();
+      updates.branding = { ...event.branding, ...data };
+      if (data.name) updates.name = data.name;
+      if (data.teamIdPrefix) updates.teamIdPrefix = data.teamIdPrefix.toUpperCase();
     } else if (section === 'content') {
-      event.content = { ...event.content, ...data };
+      updates.content = { ...event.content, ...data };
     } else if (section === 'settings') {
       if (data?.payment?.isPaid) {
         const amt = Number(data.payment.amount);
@@ -135,9 +148,9 @@ export async function PATCH(
           );
         }
       }
-      event.settings = { ...event.settings, ...data };
+      updates.settings = { ...event.settings, ...data };
     } else if (section === 'emailSettings') {
-      event.emailSettings = {
+      updates.emailSettings = {
         enabled: Boolean(data.enabled),
         confirmationMode: data.confirmationMode === 'auto' ? 'auto' : 'manual',
         recipients: data.recipients === 'all_members' ? 'all_members' : 'leader',
@@ -157,21 +170,25 @@ export async function PATCH(
         'faqs',
       ].includes(section)
     ) {
-      // List sections
-      (event as any)[section] = data;
+      (updates as any)[section] = data;
     } else if (section === 'archive') {
-      event.isArchived = data.isArchived ?? true;
-      if (event.isArchived) {
-        event.isActive = false; // Cannot be active if archived
+      const nextArchived = data.isArchived ?? true;
+      updates.isArchived = nextArchived;
+      if (nextArchived) {
+        updates.isActive = false;
       }
     } else {
       return NextResponse.json({ error: `Unknown section: ${section}` }, { status: 400 });
     }
 
-    await event.save();
+    const updatedRows = await db
+      .update(events)
+      .set(updates)
+      .where(eq(events.id, event.id))
+      .returning();
+
     invalidateActiveEventCache();
 
-    // Invalidate Next.js cache so public pages update immediately on refresh
     try {
       revalidatePath('/');
       revalidatePath('/register');
@@ -183,7 +200,7 @@ export async function PATCH(
     return NextResponse.json({
       success: true,
       message: 'Event updated successfully',
-      event,
+      event: withId(updatedRows[0]),
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
@@ -200,14 +217,13 @@ export async function DELETE(
 ) {
   try {
     await requireRole('admin');
-    await connectDB();
 
-    const event = await Event.findById(params.id);
+    const rows = await db.select().from(events).where(eq(events.id, params.id)).limit(1);
+    const event = rows[0];
     if (!event) {
       return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
     }
 
-    // Must be archived
     if (!event.isArchived) {
       return NextResponse.json(
         { error: 'Cannot delete an active or unarchived event. Archive it first.' },
@@ -215,8 +231,11 @@ export async function DELETE(
       );
     }
 
-    // Must have 0 teams
-    const teamsCount = await Team.countDocuments({ eventId: event._id });
+    const countRows = await db
+      .select({ value: count() })
+      .from(teams)
+      .where(eq(teams.eventId, event.id));
+    const teamsCount = Number(countRows[0]?.value ?? 0);
     if (teamsCount > 0) {
       return NextResponse.json(
         { error: `Cannot delete edition with ${teamsCount} registered teams.` },
@@ -224,7 +243,7 @@ export async function DELETE(
       );
     }
 
-    await Event.deleteOne({ _id: event._id });
+    await db.delete(events).where(eq(events.id, event.id));
 
     return NextResponse.json({
       success: true,

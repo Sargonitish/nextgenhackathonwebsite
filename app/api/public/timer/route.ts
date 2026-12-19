@@ -1,21 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
+import { and, eq } from 'drizzle-orm';
+import { db, events } from '@/db';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
-    await connectDB();
     const { searchParams } = new URL(request.url);
     const eventId = searchParams.get('event');
 
-    const event = eventId
-      ? await Event.findById(eventId).select('name timer isActive').lean()
-      : await Event.findOne({ isActive: true, isArchived: false })
-          .select('name timer isActive')
-          .lean();
+    const rows = eventId
+      ? await db
+          .select({ name: events.name, timer: events.timer, isActive: events.isActive })
+          .from(events)
+          .where(eq(events.id, eventId))
+          .limit(1)
+      : await db
+          .select({ name: events.name, timer: events.timer, isActive: events.isActive })
+          .from(events)
+          .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+          .limit(1);
 
+    const event = rows[0];
     if (!event) {
       return NextResponse.json({
         timer: null,

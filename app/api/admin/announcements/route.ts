@@ -1,34 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Announcement from '@/models/Announcement';
+import { desc, eq } from 'drizzle-orm';
+import { db, announcements, events } from '@/db';
 import { requireRole } from '@/lib/auth';
+import { withId, withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const { searchParams } = new URL(request.url);
     const eventId = searchParams.get('event');
 
-    const event = eventId
-      ? await Event.findById(eventId).lean()
-      : await Event.findOne({ isActive: true }).lean();
+    const eventRows = eventId
+      ? await db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).limit(1)
+      : await db.select({ id: events.id }).from(events).where(eq(events.isActive, true)).limit(1);
+    const event = eventRows[0];
 
     if (!event) {
       return NextResponse.json({ announcements: [] });
     }
 
-    const announcements = await Announcement.find({ eventId: event._id })
-      .sort({ createdAt: -1 })
-      .limit(30)
-      .lean();
+    const rows = await db
+      .select()
+      .from(announcements)
+      .where(eq(announcements.eventId, event.id))
+      .orderBy(desc(announcements.createdAt))
+      .limit(30);
 
-    return NextResponse.json({ announcements });
+    return NextResponse.json({ announcements: withIds(rows) });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -40,7 +42,6 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const body = await request.json();
     const { eventId, message } = body;
@@ -49,18 +50,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Message cannot be empty' }, { status: 400 });
     }
 
-    const event = eventId
-      ? await Event.findById(eventId)
-      : await Event.findOne({ isActive: true });
+    const eventRows = eventId
+      ? await db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).limit(1)
+      : await db.select({ id: events.id }).from(events).where(eq(events.isActive, true)).limit(1);
+    const event = eventRows[0];
 
     if (!event) {
       return NextResponse.json({ error: 'Event not found' }, { status: 404 });
     }
 
-    const newAnnouncement = await Announcement.create({
-      eventId: event._id,
-      message: message.trim(),
-    });
+    const inserted = await db
+      .insert(announcements)
+      .values({
+        eventId: event.id,
+        message: message.trim(),
+      })
+      .returning();
 
     try {
       revalidatePath('/');
@@ -68,7 +73,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      announcement: newAnnouncement,
+      announcement: withId(inserted[0]),
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
@@ -81,7 +86,6 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
@@ -90,7 +94,7 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Announcement ID is required' }, { status: 400 });
     }
 
-    await Announcement.findByIdAndDelete(id);
+    await db.delete(announcements).where(eq(announcements.id, id));
 
     return NextResponse.json({ success: true, message: 'Announcement deleted' });
   } catch (error: any) {

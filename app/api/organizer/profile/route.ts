@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Organizer from '@/models/Organizer';
+import { eq } from 'drizzle-orm';
+import { db, organizers } from '@/db';
 import { requireRole, hashPassword, comparePassword } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,7 @@ export async function GET() {
 
     return NextResponse.json({
       organizer: {
-        id: organizer._id.toString(),
+        id: organizer.id,
         name: organizer.name,
         email: organizer.email,
         phone: organizer.phone,
@@ -53,14 +53,22 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json();
     const { name, phone, photoUrl, currentPassword, newPassword } = body;
 
-    await connectDB();
-    const doc = await Organizer.findById(organizer._id);
+    const rows = await db
+      .select()
+      .from(organizers)
+      .where(eq(organizers.id, organizer.id))
+      .limit(1);
+    const doc = rows[0];
     if (!doc) {
       return NextResponse.json({ error: 'Organizer not found' }, { status: 404 });
     }
 
+    const updates: Partial<typeof organizers.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+
     if (name && typeof name === 'string' && name.trim()) {
-      doc.name = name.trim();
+      updates.name = name.trim();
     }
     if (phone && typeof phone === 'string' && phone.trim()) {
       const cleanPhone = phone.trim().replace(/\D/g, '');
@@ -70,10 +78,10 @@ export async function PATCH(request: NextRequest) {
           { status: 400 }
         );
       }
-      doc.phone = cleanPhone;
+      updates.phone = cleanPhone;
     }
     if (photoUrl !== undefined) {
-      doc.photoUrl = photoUrl;
+      updates.photoUrl = photoUrl;
     }
 
     if (newPassword) {
@@ -96,29 +104,34 @@ export async function PATCH(request: NextRequest) {
           { status: 400 }
         );
       }
-      doc.passwordHash = await hashPassword(newPassword);
+      updates.passwordHash = await hashPassword(newPassword);
     }
 
-    await doc.save();
+    const updatedRows = await db
+      .update(organizers)
+      .set(updates)
+      .where(eq(organizers.id, doc.id))
+      .returning();
+    const updated = updatedRows[0];
 
     return NextResponse.json({
       success: true,
       message: 'Profile updated successfully',
       organizer: {
-        id: doc._id.toString(),
-        name: doc.name,
-        email: doc.email,
-        phone: doc.phone,
-        college: doc.college,
-        department: doc.department,
-        yearOrDesignation: doc.yearOrDesignation,
-        type: doc.type,
-        duty: doc.duty,
-        photoUrl: doc.photoUrl,
-        username: doc.username,
-        permissions: doc.permissions,
-        status: doc.status,
-        checkinsDone: doc.checkinsDone,
+        id: updated.id,
+        name: updated.name,
+        email: updated.email,
+        phone: updated.phone,
+        college: updated.college,
+        department: updated.department,
+        yearOrDesignation: updated.yearOrDesignation,
+        type: updated.type,
+        duty: updated.duty,
+        photoUrl: updated.photoUrl,
+        username: updated.username,
+        permissions: updated.permissions,
+        status: updated.status,
+        checkinsDone: updated.checkinsDone,
       },
     });
   } catch (error: any) {
