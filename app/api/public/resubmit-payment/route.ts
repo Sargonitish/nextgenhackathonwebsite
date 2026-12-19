@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
+import { and, count, eq } from 'drizzle-orm';
+import { db, teams, teamMembers } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
-import Team from '@/models/Team';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
 import { resubmitPaymentSchema } from '@/lib/validators';
@@ -59,7 +59,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await connectDB();
     const event = await getActiveEvent({ bypassCache: true });
     if (!event) {
       return NextResponse.json({ error: 'No active event found.' }, { status: 404 });
@@ -75,13 +74,17 @@ export async function POST(request: NextRequest) {
     const cleanTeamId = teamId.toUpperCase().trim();
 
     try {
-      const existingTeam = await Team.findOne({
-        eventId: event._id,
-        teamId: cleanTeamId,
-      })
-        .select('leaderGoogleId paymentStatus members')
-        .lean();
+      const existingRows = await db
+        .select({
+          id: teams.id,
+          leaderGoogleId: teams.leaderGoogleId,
+          paymentStatus: teams.paymentStatus,
+        })
+        .from(teams)
+        .where(and(eq(teams.eventId, event.id), eq(teams.teamId, cleanTeamId)))
+        .limit(1);
 
+      const existingTeam = existingRows[0];
       if (!existingTeam) {
         return NextResponse.json({ error: 'Team not found.' }, { status: 404 });
       }
@@ -98,31 +101,35 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const expectedAmount = computePaymentAmount(
-        event.settings?.payment,
-        existingTeam.members?.length || 1
-      );
+      const memberCountRows = await db
+        .select({ value: count() })
+        .from(teamMembers)
+        .where(eq(teamMembers.teamRecordId, existingTeam.id));
+      const memberCount = Number(memberCountRows[0]?.value ?? 1);
 
-      // Atomic update: only owner + only while paymentStatus === 'rejected'
-      const updated = await Team.findOneAndUpdate(
-        {
-          eventId: event._id,
-          teamId: cleanTeamId,
-          leaderGoogleId: verifiedUser.googleId,
-          paymentStatus: 'rejected',
-        },
-        {
-          $set: {
-            paymentStatus: 'pending',
-            paymentAmount: expectedAmount,
-            paymentRef: cleanUtr,
-            paymentScreenshotId,
-            paymentRejectionReason: null,
-          },
-        },
-        { new: true }
-      ).lean();
+      const expectedAmount = computePaymentAmount(event.settings?.payment, memberCount || 1);
 
+      const updatedRows = await db
+        .update(teams)
+        .set({
+          paymentStatus: 'pending',
+          paymentAmount: expectedAmount,
+          paymentRef: cleanUtr,
+          paymentScreenshotId,
+          paymentRejectionReason: null,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(teams.eventId, event.id),
+            eq(teams.teamId, cleanTeamId),
+            eq(teams.leaderGoogleId, verifiedUser.googleId),
+            eq(teams.paymentStatus, 'rejected')
+          )
+        )
+        .returning();
+
+      const updated = updatedRows[0];
       if (!updated) {
         return NextResponse.json(
           { error: 'Payment status changed concurrently. Please refresh and check your status.' },
@@ -137,7 +144,7 @@ export async function POST(request: NextRequest) {
         paymentAmount: updated.paymentAmount,
       });
     } catch (err: any) {
-      if (err?.code === 11000) {
+      if (err?.code === '23505') {
         return NextResponse.json(
           { error: 'This transaction ID (UTR) has already been used by another team.' },
           { status: 409 }

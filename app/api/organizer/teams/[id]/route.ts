@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Team from '@/models/Team';
-import LoginLog from '@/models/LoginLog';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { db, loginLogs, teamMembers, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
+import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
 import { toOrganizerTeamView } from '@/lib/permissions';
 
@@ -14,6 +14,15 @@ function getRequestMeta(request: NextRequest) {
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
   const userAgent = request.headers.get('user-agent') || '';
   return { ip, userAgent };
+}
+
+async function loadTeamWithMembers(teamRow: typeof teams.$inferSelect) {
+  const members = await db
+    .select()
+    .from(teamMembers)
+    .where(eq(teamMembers.teamRecordId, teamRow.id))
+    .orderBy(asc(teamMembers.order));
+  return serializeTeamWithMembers(teamRow, members);
 }
 
 export async function PATCH(
@@ -30,7 +39,6 @@ export async function PATCH(
       );
     }
 
-    await connectDB();
     const event = await getActiveEvent({ bypassCache: true });
     if (!event) {
       return NextResponse.json({ error: 'No active event found' }, { status: 404 });
@@ -41,49 +49,61 @@ export async function PATCH(
     const { ip, userAgent } = getRequestMeta(request);
 
     if (action === 'verify') {
-      const updated = await Team.findOneAndUpdate(
-        {
-          _id: params.id,
-          eventId: event._id,
-          paymentStatus: { $in: ['pending', 'rejected'] },
-        },
-        {
-          $set: {
-            paymentStatus: 'verified',
-            paymentRejectionReason: null,
-            paymentVerifiedBy: {
-              id: user.id,
-              name: user.name,
-              at: new Date(),
-            },
+      const updatedRows = await db
+        .update(teams)
+        .set({
+          paymentStatus: 'verified',
+          paymentRejectionReason: null,
+          paymentVerifiedBy: {
+            id: user.id,
+            name: user.name,
+            at: new Date().toISOString(),
           },
-        },
-        { new: true }
-      );
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(teams.id, params.id),
+            eq(teams.eventId, event.id),
+            inArray(teams.paymentStatus, ['pending', 'rejected'])
+          )
+        )
+        .returning();
 
+      const updated = updatedRows[0];
       if (!updated) {
-        const existing = await Team.findOne({ _id: params.id, eventId: event._id }).lean();
+        const existingRows = await db
+          .select()
+          .from(teams)
+          .where(and(eq(teams.id, params.id), eq(teams.eventId, event.id)))
+          .limit(1);
+        const existing = existingRows[0];
         if (!existing) {
           return NextResponse.json({ error: 'Team not found' }, { status: 404 });
         }
+        const existingFull = await loadTeamWithMembers(existing);
         return NextResponse.json({
           success: true,
           alreadyVerified: true,
           emailSent: false,
-          team: toOrganizerTeamView(existing, organizer.permissions),
+          team: toOrganizerTeamView(existingFull, organizer.permissions),
           message: 'Payment is already verified.',
         });
       }
 
-      await LoginLog.create({
-        username: organizer.username || user.name,
-        role: 'organizer',
-        ip,
-        userAgent,
-        success: true,
-        reason: `ORGANIZER_PAYMENT_VERIFY:${updated.teamId}`,
-      }).catch((err) => console.error('Failed to log organizer verify:', err));
+      await db
+        .insert(loginLogs)
+        .values({
+          username: organizer.username || user.name,
+          role: 'organizer',
+          ip,
+          userAgent,
+          success: true,
+          reason: `ORGANIZER_PAYMENT_VERIFY:${updated.teamId}`,
+        })
+        .catch((err) => console.error('Failed to log organizer verify:', err));
 
+      const fullTeam = await loadTeamWithMembers(updated);
       let emailSent = false;
       let emailWarning: string | null = null;
 
@@ -95,7 +115,7 @@ export async function PATCH(
           const emailRes = await Promise.race([
             sendTeamTemplateEmail({
               event,
-              team: updated,
+              team: fullTeam,
               templateKey: 'confirmation',
               triggeredBy: { type: 'system', id: user.id, name: `Organizer: ${user.name}` },
             }),
@@ -106,41 +126,41 @@ export async function PATCH(
 
           if (emailRes.ok) {
             emailSent = true;
-            await Team.updateOne(
-              { _id: updated._id },
-              {
-                $set: {
-                  emailStatus: 'sent',
-                  emailSentAt: new Date(),
-                  emailLastError: null,
-                },
-                $inc: { emailSendCount: 1 },
-              }
-            );
+            await db
+              .update(teams)
+              .set({
+                emailStatus: 'sent',
+                emailSentAt: new Date(),
+                emailLastError: null,
+                emailSendCount: sql`${teams.emailSendCount} + 1`,
+                updatedAt: new Date(),
+              })
+              .where(eq(teams.id, updated.id));
           } else {
             emailWarning = `Payment verified, but ticket email failed: ${emailRes.error || 'Unknown error'}.`;
-            await Team.updateOne(
-              { _id: updated._id },
-              {
-                $set: {
-                  emailStatus: 'failed',
-                  emailLastError: emailRes.error || 'Failed to send confirmation email',
-                },
-              }
-            );
+            await db
+              .update(teams)
+              .set({
+                emailStatus: 'failed',
+                emailLastError: emailRes.error || 'Failed to send confirmation email',
+                updatedAt: new Date(),
+              })
+              .where(eq(teams.id, updated.id));
           }
         } catch (err: any) {
           emailWarning = `Payment verified, but ticket email failed: ${err?.message || 'Error'}`;
         }
       }
 
-      const refreshed = await Team.findById(updated._id).lean();
+      const refreshedRows = await db.select().from(teams).where(eq(teams.id, updated.id)).limit(1);
+      const refreshedFull = refreshedRows[0] ? await loadTeamWithMembers(refreshedRows[0]) : fullTeam;
+
       return NextResponse.json({
         success: true,
         alreadyVerified: false,
         emailSent,
         emailWarning,
-        team: toOrganizerTeamView(refreshed || updated, organizer.permissions),
+        team: toOrganizerTeamView(refreshedFull, organizer.permissions),
       });
     }
 
@@ -150,30 +170,35 @@ export async function PATCH(
           ? reason.trim().slice(0, 300)
           : 'Payment verification failed. Please resubmit a valid UTR and screenshot.';
 
-      // Organizers may reject ONLY pending teams in one atomic update; verified teams stay admin-only
-      const updated = await Team.findOneAndUpdate(
-        {
-          _id: params.id,
-          eventId: event._id,
-          paymentStatus: 'pending',
-        },
-        {
-          $set: {
-            paymentStatus: 'rejected',
-            paymentRejectionReason: cleanReason,
-            paymentVerifiedBy: {
-              id: user.id,
-              name: user.name,
-              at: new Date(),
-            },
+      const updatedRows = await db
+        .update(teams)
+        .set({
+          paymentStatus: 'rejected',
+          paymentRejectionReason: cleanReason,
+          paymentVerifiedBy: {
+            id: user.id,
+            name: user.name,
+            at: new Date().toISOString(),
           },
-        },
-        { new: true }
-      ).lean();
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(teams.id, params.id),
+            eq(teams.eventId, event.id),
+            eq(teams.paymentStatus, 'pending')
+          )
+        )
+        .returning();
 
+      const updated = updatedRows[0];
       if (!updated) {
-        const existing = await Team.findOne({ _id: params.id, eventId: event._id }).lean();
-        if (!existing) {
+        const existingRows = await db
+          .select({ id: teams.id })
+          .from(teams)
+          .where(and(eq(teams.id, params.id), eq(teams.eventId, event.id)))
+          .limit(1);
+        if (!existingRows[0]) {
           return NextResponse.json({ error: 'Team not found' }, { status: 404 });
         }
         return NextResponse.json(
@@ -185,18 +210,22 @@ export async function PATCH(
         );
       }
 
-      await LoginLog.create({
-        username: organizer.username || user.name,
-        role: 'organizer',
-        ip,
-        userAgent,
-        success: true,
-        reason: `ORGANIZER_PAYMENT_REJECT:${updated.teamId}`,
-      }).catch((err) => console.error('Failed to log organizer reject:', err));
+      await db
+        .insert(loginLogs)
+        .values({
+          username: organizer.username || user.name,
+          role: 'organizer',
+          ip,
+          userAgent,
+          success: true,
+          reason: `ORGANIZER_PAYMENT_REJECT:${updated.teamId}`,
+        })
+        .catch((err) => console.error('Failed to log organizer reject:', err));
 
+      const fullTeam = await loadTeamWithMembers(updated);
       return NextResponse.json({
         success: true,
-        team: toOrganizerTeamView(updated, organizer.permissions),
+        team: toOrganizerTeamView(fullTeam, organizer.permissions),
       });
     }
 

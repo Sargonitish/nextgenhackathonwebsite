@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Admin from '@/models/Admin';
+import { eq } from 'drizzle-orm';
+import { db, admins } from '@/db';
 import { requireRole, hashPassword, comparePassword } from '@/lib/auth';
 import { verifyTotpCode } from '@/lib/totp';
 
@@ -9,7 +9,6 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: NextRequest) {
   try {
     const user = await requireRole('admin');
-    await connectDB();
 
     const body = await request.json();
     const { currentPassword, newPassword, totpCode } = body;
@@ -28,12 +27,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const admin = await Admin.findById(user.id);
+    const rows = await db.select().from(admins).where(eq(admins.id, user.id)).limit(1);
+    const admin = rows[0];
     if (!admin) {
       return NextResponse.json({ error: 'Admin account not found' }, { status: 404 });
     }
 
-    // Verify current password
     const isPasswordValid = await comparePassword(currentPassword, admin.passwordHash);
     if (!isPasswordValid) {
       return NextResponse.json(
@@ -42,7 +41,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify current 2FA TOTP code
     const isTotpValid = verifyTotpCode(totpCode, admin.totpSecret);
     if (!isTotpValid) {
       return NextResponse.json(
@@ -51,9 +49,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Update password
-    admin.passwordHash = await hashPassword(newPassword);
-    await admin.save();
+    const newHash = await hashPassword(newPassword);
+    await db
+      .update(admins)
+      .set({ passwordHash: newHash, updatedAt: new Date() })
+      .where(eq(admins.id, admin.id));
 
     return NextResponse.json({
       success: true,

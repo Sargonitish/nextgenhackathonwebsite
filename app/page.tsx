@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import { getActiveEvent } from '@/lib/activeEvent';
-import connectDB from '@/lib/db';
-import Organizer from '@/models/Organizer';
+import { and, eq } from 'drizzle-orm';
+import { db, organizers as organizersTable } from '@/db';
+import { withIds } from '@/lib/dbHelpers';
 import SwissHeader from '@/components/public/home/SwissHeader';
 import SwissHero from '@/components/public/home/SwissHero';
 import {
@@ -27,14 +28,22 @@ import { formatFeeLabel } from '@/lib/payment';
 export const revalidate = 60;
 
 async function getPublicOrganizers(): Promise<OrganizerItem[]> {
-  await connectDB();
-  const orgDocs = await Organizer.find({
-    status: 'approved',
-    showOnWebsite: true,
-  })
-    .select('name type duty photoUrl phone email department college yearOrDesignation')
-    .lean();
-  return JSON.parse(JSON.stringify(orgDocs));
+  const orgDocs = await db
+    .select({
+      id: organizersTable.id,
+      name: organizersTable.name,
+      type: organizersTable.type,
+      duty: organizersTable.duty,
+      photoUrl: organizersTable.photoUrl,
+      phone: organizersTable.phone,
+      email: organizersTable.email,
+      department: organizersTable.department,
+      college: organizersTable.college,
+      yearOrDesignation: organizersTable.yearOrDesignation,
+    })
+    .from(organizersTable)
+    .where(and(eq(organizersTable.status, 'approved'), eq(organizersTable.showOnWebsite, true)));
+  return withIds(orgDocs) as unknown as OrganizerItem[];
 }
 
 export default async function HomePage() {

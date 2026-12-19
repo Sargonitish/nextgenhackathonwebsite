@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/auth';
 import { uploadStreamToCloudinary } from '@/lib/cloudinary';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +15,6 @@ const ALLOWED_MIME_TYPES = [
 export async function POST(request: NextRequest) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const formData = await request.formData();
     const file = formData.get('file') as File | null;

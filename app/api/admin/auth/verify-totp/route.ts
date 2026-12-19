@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Admin from '@/models/Admin';
-import LoginLog from '@/models/LoginLog';
+import { eq } from 'drizzle-orm';
+import { db, admins, loginLogs } from '@/db';
 import { verifyPreAuth, signSession } from '@/lib/auth';
 import { verifyTotpCode } from '@/lib/totp';
 import { verifyTotpSchema } from '@/lib/validators';
@@ -39,14 +38,13 @@ export async function POST(request: NextRequest) {
     }
 
     const { code } = validation.data;
-    await connectDB();
 
-    const admin = await Admin.findById(preAuth.adminId);
+    const rows = await db.select().from(admins).where(eq(admins.id, preAuth.adminId)).limit(1);
+    const admin = rows[0];
     if (!admin) {
       return NextResponse.json({ error: 'Admin account not found' }, { status: 404 });
     }
 
-    // Check account lockout
     if (admin.lockUntil && admin.lockUntil > new Date()) {
       const waitMinutes = Math.ceil((admin.lockUntil.getTime() - Date.now()) / (60 * 1000));
       return NextResponse.json(
@@ -55,16 +53,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify TOTP code against admin.totpSecret
     const isValid = verifyTotpCode(code, admin.totpSecret);
     if (!isValid) {
-      admin.failedAttempts = (admin.failedAttempts || 0) + 1;
-      if (admin.failedAttempts >= 5) {
-        admin.lockUntil = new Date(Date.now() + 15 * 60 * 1000);
-      }
-      await admin.save();
+      const nextFailed = (admin.failedAttempts || 0) + 1;
+      const nextLock = nextFailed >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+      await db
+        .update(admins)
+        .set({ failedAttempts: nextFailed, lockUntil: nextLock, updatedAt: new Date() })
+        .where(eq(admins.id, admin.id));
 
-      await LoginLog.create({
+      await db.insert(loginLogs).values({
         username: admin.username,
         role: 'admin',
         ip,
@@ -79,12 +77,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Success -> reset lockout count and save
-    admin.failedAttempts = 0;
-    admin.lockUntil = null;
-    await admin.save();
+    await db
+      .update(admins)
+      .set({ failedAttempts: 0, lockUntil: null, updatedAt: new Date() })
+      .where(eq(admins.id, admin.id));
 
-    await LoginLog.create({
+    await db.insert(loginLogs).values({
       username: admin.username,
       role: 'admin',
       ip,
@@ -95,7 +93,7 @@ export async function POST(request: NextRequest) {
 
     const sessionToken = await signSession(
       {
-        sub: admin._id.toString(),
+        sub: admin.id,
         role: 'admin',
         name: admin.username,
         ver: 0,
@@ -110,22 +108,18 @@ export async function POST(request: NextRequest) {
 
     const isHttps = request.url.startsWith('https://');
 
-    // Delete pre_auth cookie and set session cookie
     response.cookies.delete('pre_auth');
     response.cookies.set('session', sessionToken, {
       httpOnly: true,
       secure: isHttps,
       sameSite: 'lax',
       path: '/',
-      maxAge: 8 * 60 * 60, // 8 hours
+      maxAge: 8 * 60 * 60,
     });
 
     return response;
   } catch (error) {
     console.error('Verify TOTP Error:', error);
-    return NextResponse.json(
-      { error: 'An unexpected error occurred verifying 2FA' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'An error occurred during verification' }, { status: 500 });
   }
 }

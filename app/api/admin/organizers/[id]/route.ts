@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import connectDB from '@/lib/db';
-import Organizer from '@/models/Organizer';
+import { eq } from 'drizzle-orm';
+import { db, organizers } from '@/db';
 import { requireRole } from '@/lib/auth';
+import { withId } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,9 +13,13 @@ export async function GET(
 ) {
   try {
     await requireRole('admin');
-    await connectDB();
 
-    const organizer = await Organizer.findById(params.id).lean();
+    const rows = await db
+      .select()
+      .from(organizers)
+      .where(eq(organizers.id, params.id))
+      .limit(1);
+    const organizer = rows[0];
     if (!organizer) {
       return NextResponse.json({ error: 'Organizer not found' }, { status: 404 });
     }
@@ -24,7 +29,7 @@ export async function GET(
       console.warn('Cache revalidation warning:', e);
     }
 
-    return NextResponse.json({ organizer });
+    return NextResponse.json({ organizer: withId(organizer) });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -39,30 +44,37 @@ export async function PATCH(
 ) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const body = await request.json();
-    const organizer = await Organizer.findById(params.id);
-    if (!organizer) {
+    const rows = await db
+      .select()
+      .from(organizers)
+      .where(eq(organizers.id, params.id))
+      .limit(1);
+    const existing = rows[0];
+    if (!existing) {
       return NextResponse.json({ error: 'Organizer not found' }, { status: 404 });
     }
-    try {
-      revalidatePath('/');
-    } catch (e) {
-      console.warn('Cache revalidation warning:', e);
-    }
 
-    // Allowed editable fields
-    if (body.name) organizer.name = body.name.trim();
-    if (body.phone) organizer.phone = body.phone.trim();
-    if (body.college) organizer.college = body.college.trim();
-    if (body.department) organizer.department = body.department.trim();
-    if (body.duty) organizer.duty = body.duty;
-    if (body.photoUrl !== undefined) organizer.photoUrl = body.photoUrl;
-    if (body.permissions) organizer.permissions = body.permissions;
-    if (body.showOnWebsite !== undefined) organizer.showOnWebsite = body.showOnWebsite;
+    const updates: Partial<typeof organizers.$inferInsert> = {
+      updatedAt: new Date(),
+    };
 
-    await organizer.save();
+    if (body.name) updates.name = body.name.trim();
+    if (body.phone) updates.phone = body.phone.trim();
+    if (body.college) updates.college = body.college.trim();
+    if (body.department) updates.department = body.department.trim();
+    if (body.duty) updates.duty = body.duty;
+    if (body.photoUrl !== undefined) updates.photoUrl = body.photoUrl;
+    if (body.permissions) updates.permissions = body.permissions;
+    if (body.showOnWebsite !== undefined) updates.showOnWebsite = body.showOnWebsite;
+
+    const updatedRows = await db
+      .update(organizers)
+      .set(updates)
+      .where(eq(organizers.id, existing.id))
+      .returning();
+
     try {
       revalidatePath('/');
     } catch (e) {
@@ -72,7 +84,7 @@ export async function PATCH(
     return NextResponse.json({
       success: true,
       message: 'Organizer profile updated successfully',
-      organizer,
+      organizer: withId(updatedRows[0]),
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
@@ -88,10 +100,13 @@ export async function DELETE(
 ) {
   try {
     await requireRole('admin');
-    await connectDB();
 
-    const organizer = await Organizer.findByIdAndDelete(params.id);
-    if (!organizer) {
+    const deleted = await db
+      .delete(organizers)
+      .where(eq(organizers.id, params.id))
+      .returning({ id: organizers.id });
+
+    if (!deleted[0]) {
       return NextResponse.json({ error: 'Organizer not found' }, { status: 404 });
     }
     try {
@@ -102,7 +117,7 @@ export async function DELETE(
 
     return NextResponse.json({
       success: true,
-      message: `Organizer "${organizer.name}" deleted successfully`,
+      message: 'Organizer permanently deleted',
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {

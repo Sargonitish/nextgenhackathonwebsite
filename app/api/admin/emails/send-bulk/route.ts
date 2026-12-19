@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Team from '@/models/Team';
-import { getTodaySentCount } from '@/models/EmailLog';
+import { and, asc, count, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
+import { db, events, teamMembers, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
+import { getTodaySentCount, serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
 
 export const dynamic = 'force-dynamic';
@@ -16,28 +15,43 @@ const sendBulkSchema = z.object({
   templateKey: z
     .enum(['confirmation', 'reminder', 'waitlist', 'update', 'custom'])
     .default('confirmation'),
-  filter: z.string().default('not_sent'), // not_sent | failed | all | checked_in | not_checked_in | track:<name> | selected
+  filter: z.string().default('not_sent'),
   teamIds: z.array(z.string()).optional(),
   dryRun: z.boolean().optional().default(false),
 });
 
-function buildTeamQuery(eventId: any, filter: string, teamIds?: string[]) {
-  const query: Record<string, any> = { eventId };
+function buildTeamConditions(
+  eventId: string,
+  filter: string,
+  teamIds: string[] | undefined,
+  templateKey: string
+) {
+  const conditions = [eq(teams.eventId, eventId)];
 
   if (filter === 'selected' && teamIds && teamIds.length > 0) {
-    query.teamId = { $in: teamIds.map((id) => id.toUpperCase().trim()) };
+    conditions.push(
+      inArray(
+        teams.teamId,
+        teamIds.map((id) => id.toUpperCase().trim())
+      )
+    );
   } else if (filter === 'not_sent') {
-    query.emailStatus = { $in: ['not_sent', 'failed'] };
+    conditions.push(inArray(teams.emailStatus, ['not_sent', 'failed']));
   } else if (filter === 'failed') {
-    query.emailStatus = 'failed';
+    conditions.push(eq(teams.emailStatus, 'failed'));
   } else if (filter === 'checked_in') {
-    query.checkedIn = true;
+    conditions.push(eq(teams.checkedIn, true));
   } else if (filter === 'not_checked_in') {
-    query.checkedIn = false;
+    conditions.push(eq(teams.checkedIn, false));
   } else if (filter.startsWith('track:')) {
-    query.track = filter.slice('track:'.length);
+    conditions.push(eq(teams.track, filter.slice('track:'.length)));
   }
-  return query;
+
+  if (templateKey === 'confirmation') {
+    conditions.push(notInArray(teams.paymentStatus, ['pending', 'rejected']));
+  }
+
+  return conditions;
 }
 
 export async function POST(request: NextRequest) {
@@ -54,9 +68,11 @@ export async function POST(request: NextRequest) {
     }
 
     const { eventId, templateKey, filter, teamIds, dryRun } = parsed.data;
-    await connectDB();
 
-    const event = eventId ? await Event.findById(eventId).lean() : await getActiveEvent();
+    const event = eventId
+      ? (await db.select().from(events).where(eq(events.id, eventId)).limit(1))[0]
+      : await getActiveEvent();
+
     if (!event) {
       return NextResponse.json({ error: 'Event not found' }, { status: 404 });
     }
@@ -67,19 +83,28 @@ export async function POST(request: NextRequest) {
       dailyLimit: 450,
     };
 
-    const query = buildTeamQuery(event._id, filter, teamIds);
-    if (templateKey === 'confirmation') {
-      query.paymentStatus = { $nin: ['pending', 'rejected'] };
-    }
+    const baseConditions = buildTeamConditions(event.id, filter, teamIds, templateKey);
+    const whereClause = and(...baseConditions);
 
     if (dryRun) {
-      const matchingTeams = await Team.find(query, { members: 1 }).lean();
+      const matchingTeams = await db
+        .select({ id: teams.id })
+        .from(teams)
+        .where(whereClause);
+
       const recipientsMode = emailSettings.recipients || 'leader';
-      const estimatedEmails = matchingTeams.reduce(
-        (sum, t) => sum + (recipientsMode === 'all_members' ? (t.members?.length || 1) : 1),
-        0
-      );
-      const sentToday = await getTodaySentCount(event._id);
+      let estimatedEmails = matchingTeams.length;
+
+      if (recipientsMode === 'all_members' && matchingTeams.length > 0) {
+        const matchedIds = matchingTeams.map((t) => t.id);
+        const memberCountRows = await db
+          .select({ value: count() })
+          .from(teamMembers)
+          .where(inArray(teamMembers.teamRecordId, matchedIds));
+        estimatedEmails = Number(memberCountRows[0]?.value ?? matchingTeams.length);
+      }
+
+      const sentToday = await getTodaySentCount(event.id);
       const dailyLimit = emailSettings.dailyLimit ?? 450;
       return NextResponse.json({
         teamCount: matchingTeams.length,
@@ -97,51 +122,60 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Atomic bulk job lock (auto-releases after 5 minutes)
-    const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000);
-    const lockedEvent = await Event.findOneAndUpdate(
-      {
-        _id: event._id,
-        $or: [
-          { 'bulkEmailJob.running': { $ne: true } },
-          { 'bulkEmailJob.startedAt': { $lte: fiveMinAgo } },
-        ],
-      },
-      {
-        $set: {
-          'bulkEmailJob.running': true,
-          'bulkEmailJob.startedBy': admin.name,
-          'bulkEmailJob.startedAt': new Date(),
-        },
-      },
-      { new: true }
-    );
+    const fiveMinAgoIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const nowIso = new Date().toISOString();
+    const lockedRows = await db
+      .update(events)
+      .set({
+        bulkEmailJob: { running: true, startedBy: admin.name, startedAt: nowIso },
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(events.id, event.id),
+          sql`(coalesce((${events.bulkEmailJob}->>'running')::boolean, false) = false OR (${events.bulkEmailJob}->>'startedAt') <= ${fiveMinAgoIso})`
+        )
+      )
+      .returning();
 
-    if (!lockedEvent) {
+    if (!lockedRows[0]) {
       return NextResponse.json(
         { error: 'A bulk email job is already running. Please wait for it to finish.' },
         { status: 409 }
       );
     }
-    lockedEventId = event._id.toString();
+    lockedEventId = event.id;
 
-    // Process at most 10 teams per request to stay safely within Vercel Hobby 10s limit
-    const batchTeams: any[] = [];
-    for (let i = 0; i < 10; i++) {
-      // For confirmation, atomically claim teams where emailStatus !== 'sent' and !== 'queued'
-      const claimQuery =
-        templateKey === 'confirmation'
-          ? { ...query, emailStatus: { $nin: ['sent', 'queued'] } }
-          : { ...query, emailStatus: { $ne: 'queued' } };
+    const claimConditions = [
+      ...baseConditions,
+      templateKey === 'confirmation'
+        ? notInArray(teams.emailStatus, ['sent', 'queued'])
+        : ne(teams.emailStatus, 'queued'),
+    ];
 
-      const claimed = await Team.findOneAndUpdate(
-        claimQuery,
-        { $set: { emailStatus: 'queued' } },
-        { sort: { createdAt: 1 }, new: true }
-      ).lean();
+    const candidates = await db
+      .select()
+      .from(teams)
+      .where(and(...claimConditions))
+      .orderBy(asc(teams.createdAt))
+      .limit(10);
 
-      if (!claimed) break;
-      batchTeams.push(claimed);
+    const batchTeams: ReturnType<typeof serializeTeamWithMembers>[] = [];
+    for (const candidate of candidates) {
+      const claimed = await db
+        .update(teams)
+        .set({ emailStatus: 'queued', updatedAt: new Date() })
+        .where(and(eq(teams.id, candidate.id), ne(teams.emailStatus, 'queued')))
+        .returning();
+
+      if (claimed[0]) {
+        const members = await db
+          .select()
+          .from(teamMembers)
+          .where(eq(teamMembers.teamRecordId, claimed[0].id))
+          .orderBy(asc(teamMembers.order));
+        batchTeams.push(serializeTeamWithMembers(claimed[0], members));
+      }
     }
 
     let sent = 0;
@@ -151,13 +185,12 @@ export async function POST(request: NextRequest) {
     for (let i = 0; i < batchTeams.length; i++) {
       const team = batchTeams[i];
       if (dailyLimitReached) {
-        // Release unclaimed queued status back to not_sent
-        await Team.updateOne({ _id: team._id }, { $set: { emailStatus: 'not_sent' } });
+        await db.update(teams).set({ emailStatus: 'not_sent' }).where(eq(teams.id, team.id));
         continue;
       }
 
       const res = await sendTeamTemplateEmail({
-        event,
+        event: { ...event, _id: event.id },
         team,
         templateKey,
         triggeredBy: { type: 'admin', id: admin.id, name: admin.name },
@@ -165,25 +198,36 @@ export async function POST(request: NextRequest) {
 
       if (res.ok) {
         sent += 1;
-        await Team.updateOne(
-          { _id: team._id },
-          {
-            $set: { emailStatus: 'sent', emailSentAt: new Date(), emailLastError: null },
-            $inc: { emailSendCount: 1 },
-          }
-        );
+        await db
+          .update(teams)
+          .set({
+            emailStatus: 'sent',
+            emailSentAt: new Date(),
+            emailLastError: null,
+            emailSendCount: sql`${teams.emailSendCount} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(eq(teams.id, team.id));
       } else if (res.reason === 'DAILY_LIMIT') {
         dailyLimitReached = true;
-        await Team.updateOne(
-          { _id: team._id },
-          { $set: { emailStatus: 'failed', emailLastError: res.error || 'Daily limit reached' } }
-        );
+        await db
+          .update(teams)
+          .set({
+            emailStatus: 'failed',
+            emailLastError: res.error || 'Daily limit reached',
+            updatedAt: new Date(),
+          })
+          .where(eq(teams.id, team.id));
       } else {
         failed += 1;
-        await Team.updateOne(
-          { _id: team._id },
-          { $set: { emailStatus: 'failed', emailLastError: res.error || 'Send failed' } }
-        );
+        await db
+          .update(teams)
+          .set({
+            emailStatus: 'failed',
+            emailLastError: res.error || 'Send failed',
+            updatedAt: new Date(),
+          })
+          .where(eq(teams.id, team.id));
       }
 
       if (i < batchTeams.length - 1 && !dailyLimitReached) {
@@ -191,20 +235,24 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const remainingQuery =
+    const remainingRows =
       templateKey === 'confirmation'
-        ? { ...query, emailStatus: { $nin: ['sent', 'queued'] } }
-        : query;
+        ? await db
+            .select({ value: count() })
+            .from(teams)
+            .where(and(...baseConditions, notInArray(teams.emailStatus, ['sent', 'queued'])))
+        : await db.select({ value: count() }).from(teams).where(whereClause);
+
     const remaining =
       templateKey === 'confirmation'
-        ? await Team.countDocuments(remainingQuery)
-        : Math.max(0, (await Team.countDocuments(query)) - sent - failed);
+        ? Number(remainingRows[0]?.value ?? 0)
+        : Math.max(0, Number(remainingRows[0]?.value ?? 0) - sent - failed);
 
     return NextResponse.json({
       success: true,
       sent,
       failed,
-      remaining: dailyLimitReached ? remaining : remaining,
+      remaining,
       dailyLimitReached,
     });
   } catch (error: any) {
@@ -218,10 +266,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Bulk send failed' }, { status: 500 });
   } finally {
     if (lockedEventId) {
-      await Event.updateOne(
-        { _id: lockedEventId },
-        { $set: { 'bulkEmailJob.running': false } }
-      ).catch(() => {});
+      await db
+        .update(events)
+        .set({ bulkEmailJob: { running: false, startedBy: null, startedAt: null } })
+        .where(eq(events.id, lockedEventId))
+        .catch(() => {});
     }
   }
 }

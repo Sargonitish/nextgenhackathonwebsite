@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import QRCode from 'qrcode';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import EmailTemplate, {
+import { and, asc, eq } from 'drizzle-orm';
+import { db, emailTemplates, events } from '@/db';
+import {
   DEFAULT_EMAIL_TEMPLATES,
   EmailTemplateKey,
   ensureDefaultTemplates,
-} from '@/models/EmailTemplate';
-import { getTodaySentCount } from '@/models/EmailLog';
+  getTodaySentCount,
+  withId,
+  withIds,
+} from '@/lib/dbHelpers';
 import { requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { renderEmailFromTemplate } from '@/lib/emailRender';
@@ -113,9 +115,9 @@ function authErrorResponse(error: any) {
 }
 
 async function resolveEvent(eventId?: string | null) {
-  await connectDB();
   if (eventId) {
-    return Event.findById(eventId).lean();
+    const rows = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
+    return rows[0] ? withId(rows[0]) : null;
   }
   return getActiveEvent();
 }
@@ -142,12 +144,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Event not found' }, { status: 404 });
     }
 
-    await ensureDefaultTemplates(event._id);
-    const templates = await EmailTemplate.find({ eventId: event._id }).sort({ key: 1 }).lean();
-    const sentToday = await getTodaySentCount(event._id);
+    await ensureDefaultTemplates(event.id);
+    const templates = await db
+      .select()
+      .from(emailTemplates)
+      .where(eq(emailTemplates.eventId, event.id))
+      .orderBy(asc(emailTemplates.key));
+    const sentToday = await getTodaySentCount(event.id);
 
     return NextResponse.json({
-      templates,
+      templates: withIds(templates),
       smtpConfigured: isMailConfigured(),
       adminNotifyEmail: process.env.ADMIN_NOTIFY_EMAIL ? 'configured' : null,
       sentToday,
@@ -188,8 +194,13 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'Event not found' }, { status: 404 });
     }
 
-    await ensureDefaultTemplates(event._id);
-    const existing = await EmailTemplate.findOne({ eventId: event._id, key: data.key });
+    await ensureDefaultTemplates(event.id);
+    const existingRows = await db
+      .select()
+      .from(emailTemplates)
+      .where(and(eq(emailTemplates.eventId, event.id), eq(emailTemplates.key, data.key)))
+      .limit(1);
+    const existing = existingRows[0];
     if (!existing) {
       return NextResponse.json({ error: 'Template not found' }, { status: 404 });
     }
@@ -200,32 +211,36 @@ export async function PATCH(request: NextRequest) {
         heading: existing.heading,
         bodyMarkdown: existing.bodyMarkdown,
         footerText: existing.footerText,
-        savedAt: new Date(),
+        savedAt: new Date().toISOString(),
         savedBy: admin.name,
       },
       ...(existing.history || []),
     ].slice(0, 5);
 
-    // Force QR ON for confirmation
     const sections = {
       ...data.sections,
       qr: data.key === 'confirmation' ? true : data.sections.qr,
     };
 
-    existing.subject = data.subject;
-    existing.heading = data.heading;
-    existing.bodyMarkdown = data.bodyMarkdown;
-    existing.footerText = data.footerText;
-    existing.bannerImageUrl = data.bannerImageUrl;
-    existing.rulesNoteMarkdown = data.rulesNoteMarkdown;
-    existing.sections = sections;
-    existing.version = (existing.version || 1) + 1;
-    existing.history = nextHistory;
-    existing.updatedBy = admin.name;
+    const updatedRows = await db
+      .update(emailTemplates)
+      .set({
+        subject: data.subject,
+        heading: data.heading,
+        bodyMarkdown: data.bodyMarkdown,
+        footerText: data.footerText,
+        bannerImageUrl: data.bannerImageUrl,
+        rulesNoteMarkdown: data.rulesNoteMarkdown,
+        sections,
+        version: (existing.version || 1) + 1,
+        history: nextHistory,
+        updatedBy: admin.name,
+        updatedAt: new Date(),
+      })
+      .where(eq(emailTemplates.id, existing.id))
+      .returning();
 
-    await existing.save();
-
-    return NextResponse.json({ success: true, template: existing });
+    return NextResponse.json({ success: true, template: withId(updatedRows[0]) });
   } catch (error: any) {
     const authRes = authErrorResponse(error);
     if (authRes) return authRes;
@@ -252,65 +267,91 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Event not found' }, { status: 404 });
     }
 
-    await ensureDefaultTemplates(event._id);
+    await ensureDefaultTemplates(event.id);
 
     if (payload.action === 'reset') {
       const def = DEFAULT_EMAIL_TEMPLATES[payload.key as EmailTemplateKey];
-      const existing = await EmailTemplate.findOne({ eventId: event._id, key: payload.key });
+      const existingRows = await db
+        .select()
+        .from(emailTemplates)
+        .where(and(eq(emailTemplates.eventId, event.id), eq(emailTemplates.key, payload.key)))
+        .limit(1);
+      const existing = existingRows[0];
       if (!existing) {
         return NextResponse.json({ error: 'Template not found' }, { status: 404 });
       }
-      existing.history = [
+      const nextHistory = [
         {
           subject: existing.subject,
           heading: existing.heading,
           bodyMarkdown: existing.bodyMarkdown,
           footerText: existing.footerText,
-          savedAt: new Date(),
+          savedAt: new Date().toISOString(),
           savedBy: admin.name,
         },
         ...(existing.history || []),
       ].slice(0, 5);
-      existing.subject = def.subject;
-      existing.heading = def.heading;
-      existing.bodyMarkdown = def.bodyMarkdown;
-      existing.footerText = def.footerText;
-      existing.rulesNoteMarkdown = def.rulesNoteMarkdown;
-      existing.sections = def.sections;
-      existing.bannerImageUrl = null;
-      existing.version = (existing.version || 1) + 1;
-      existing.updatedBy = admin.name;
-      await existing.save();
 
-      return NextResponse.json({ success: true, template: existing });
+      const updatedRows = await db
+        .update(emailTemplates)
+        .set({
+          history: nextHistory,
+          subject: def.subject,
+          heading: def.heading,
+          bodyMarkdown: def.bodyMarkdown,
+          footerText: def.footerText,
+          rulesNoteMarkdown: def.rulesNoteMarkdown,
+          sections: def.sections,
+          bannerImageUrl: null,
+          version: (existing.version || 1) + 1,
+          updatedBy: admin.name,
+          updatedAt: new Date(),
+        })
+        .where(eq(emailTemplates.id, existing.id))
+        .returning();
+
+      return NextResponse.json({ success: true, template: withId(updatedRows[0]) });
     }
 
     if (payload.action === 'restore') {
-      const existing = await EmailTemplate.findOne({ eventId: event._id, key: payload.key });
+      const existingRows = await db
+        .select()
+        .from(emailTemplates)
+        .where(and(eq(emailTemplates.eventId, event.id), eq(emailTemplates.key, payload.key)))
+        .limit(1);
+      const existing = existingRows[0];
       if (!existing || !existing.history?.[payload.historyIndex]) {
         return NextResponse.json({ error: 'History version not found' }, { status: 404 });
       }
       const target = existing.history[payload.historyIndex];
-      existing.history = [
+      const nextHistory = [
         {
           subject: existing.subject,
           heading: existing.heading,
           bodyMarkdown: existing.bodyMarkdown,
           footerText: existing.footerText,
-          savedAt: new Date(),
+          savedAt: new Date().toISOString(),
           savedBy: admin.name,
         },
         ...(existing.history || []),
       ].slice(0, 5);
-      existing.subject = target.subject;
-      existing.heading = target.heading;
-      existing.bodyMarkdown = target.bodyMarkdown;
-      existing.footerText = target.footerText;
-      existing.version = (existing.version || 1) + 1;
-      existing.updatedBy = admin.name;
-      await existing.save();
 
-      return NextResponse.json({ success: true, template: existing });
+      const updatedRows = await db
+        .update(emailTemplates)
+        .set({
+          history: nextHistory,
+          subject: target.subject,
+          heading: target.heading,
+          bodyMarkdown: target.bodyMarkdown,
+          footerText: target.footerText,
+          version: (existing.version || 1) + 1,
+          updatedBy: admin.name,
+          updatedAt: new Date(),
+        })
+        .where(eq(emailTemplates.id, existing.id))
+        .returning();
+
+      return NextResponse.json({ success: true, template: withId(updatedRows[0]) });
     }
 
     let siteUrl: string;
@@ -336,8 +377,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, ...rendered });
     }
 
-    // test_send: bypasses enabled switch, still counts toward daily quota
-    const recipient = payload.testEmail?.trim() || process.env.ADMIN_NOTIFY_EMAIL?.trim() || process.env.SMTP_USER?.trim();
+    const recipient =
+      payload.testEmail?.trim() ||
+      process.env.ADMIN_NOTIFY_EMAIL?.trim() ||
+      process.env.SMTP_USER?.trim();
     if (!recipient) {
       return NextResponse.json(
         { error: 'No destination email provided and ADMIN_NOTIFY_EMAIL is not set.' },
@@ -345,11 +388,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const dbTemplate = await EmailTemplate.findOne({
-      eventId: event._id,
-      key: payload.key,
-    }).lean();
-    const tpl = payload.templateOverride || dbTemplate;
+    const dbTemplateRows = await db
+      .select()
+      .from(emailTemplates)
+      .where(and(eq(emailTemplates.eventId, event.id), eq(emailTemplates.key, payload.key)))
+      .limit(1);
+    const tpl = payload.templateOverride || dbTemplateRows[0];
     if (!tpl) {
       return NextResponse.json({ error: 'Template not found' }, { status: 404 });
     }
@@ -383,7 +427,7 @@ export async function POST(request: NextRequest) {
       bypassEnabledCheck: true,
       dailyLimit: event.emailSettings?.dailyLimit ?? 450,
       meta: {
-        eventId: event._id.toString(),
+        eventId: event.id,
         teamId: sampleTeam.teamId,
         templateKey: tpl.key,
         triggeredBy: { type: 'admin', id: admin.id, name: admin.name },

@@ -1,16 +1,21 @@
 import bcrypt from 'bcryptjs';
 import { SignJWT, jwtVerify, JWTPayload } from 'jose';
 import { cookies } from 'next/headers';
-import connectDB from './db';
-import Admin, { IAdmin } from '@/models/Admin';
-import Organizer, { IOrganizer } from '@/models/Organizer';
+import { eq } from 'drizzle-orm';
+import { db, admins, organizers, type admins as adminsTable, type organizers as organizersTable } from '@/db';
+import { withId } from './dbHelpers';
 
-const JWT_SECRET_STRING = process.env.JWT_SECRET || (
-  process.env.NODE_ENV === 'production'
-    ? (() => { throw new Error('FATAL: JWT_SECRET environment variable is missing in production.'); })()
-    : 'hackathon-fallback-secret-minimum-32-chars-long'
-);
+const JWT_SECRET_STRING =
+  process.env.JWT_SECRET ||
+  (process.env.NODE_ENV === 'production'
+    ? (() => {
+        throw new Error('FATAL: JWT_SECRET environment variable is missing in production.');
+      })()
+    : 'hackathon-fallback-secret-minimum-32-chars-long');
 const JWT_SECRET = new TextEncoder().encode(JWT_SECRET_STRING);
+
+export type AdminRecord = typeof adminsTable.$inferSelect & { _id: string };
+export type OrganizerRecord = typeof organizersTable.$inferSelect & { _id: string };
 
 export interface SessionPayload extends JWTPayload {
   sub: string;
@@ -105,8 +110,8 @@ export interface AuthenticatedUser {
   id: string;
   role: 'admin' | 'organizer';
   name: string;
-  adminDoc?: IAdmin;
-  organizerDoc?: IOrganizer;
+  adminDoc?: AdminRecord;
+  organizerDoc?: OrganizerRecord;
 }
 
 export async function requireRole(
@@ -124,7 +129,6 @@ export async function requireRole(
     throw new Error('UNAUTHORIZED');
   }
 
-  // Check role match
   if (expectedRole === 'admin' && payload.role !== 'admin') {
     throw new Error('FORBIDDEN');
   }
@@ -135,10 +139,9 @@ export async function requireRole(
     throw new Error('FORBIDDEN');
   }
 
-  await connectDB();
-
   if (payload.role === 'admin') {
-    const admin = await Admin.findById(payload.sub);
+    const rows = await db.select().from(admins).where(eq(admins.id, payload.sub)).limit(1);
+    const admin = rows[0];
     if (!admin) {
       throw new Error('UNAUTHORIZED');
     }
@@ -146,22 +149,22 @@ export async function requireRole(
       throw new Error('ACCOUNT_LOCKED');
     }
     return {
-      id: admin._id.toString(),
+      id: admin.id,
       role: 'admin',
       name: admin.username,
-      adminDoc: admin,
+      adminDoc: withId(admin),
     };
   }
 
   if (payload.role === 'organizer') {
-    const organizer = await Organizer.findById(payload.sub);
+    const rows = await db.select().from(organizers).where(eq(organizers.id, payload.sub)).limit(1);
+    const organizer = rows[0];
     if (!organizer) {
       throw new Error('UNAUTHORIZED');
     }
     if (organizer.status !== 'approved') {
       throw new Error('ORGANIZER_NOT_APPROVED');
     }
-    // Instant session invalidation check
     if (organizer.sessionVersion !== payload.ver) {
       throw new Error('SESSION_REVOKED');
     }
@@ -169,10 +172,10 @@ export async function requireRole(
       throw new Error('ACCOUNT_LOCKED');
     }
     return {
-      id: organizer._id.toString(),
+      id: organizer.id,
       role: 'organizer',
       name: organizer.name,
-      organizerDoc: organizer,
+      organizerDoc: withId(organizer),
     };
   }
 

@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Admin from '@/models/Admin';
+import { eq } from 'drizzle-orm';
+import { db, admins } from '@/db';
 import { requireRole, signSetupTotp, verifySetupTotp } from '@/lib/auth';
 import { generateTotpSecret, getTotpKeyUri, generateQrDataUrl, verifyTotpCode } from '@/lib/totp';
 
 export const dynamic = 'force-dynamic';
 
-// GET: Start re-enrollment, generate new secret & QR
 export async function GET() {
   try {
     const user = await requireRole('admin');
@@ -29,11 +28,9 @@ export async function GET() {
   }
 }
 
-// POST: Verify 6-digit code with the new secret and update admin record
 export async function POST(request: NextRequest) {
   try {
     const user = await requireRole('admin');
-    await connectDB();
 
     const body = await request.json();
     const { code, setupToken } = body;
@@ -61,14 +58,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const admin = await Admin.findById(user.id);
-    if (!admin) {
+    const updated = await db
+      .update(admins)
+      .set({
+        totpSecret: payload.secret,
+        totpEnabled: true,
+        updatedAt: new Date(),
+      })
+      .where(eq(admins.id, user.id))
+      .returning({ id: admins.id });
+
+    if (!updated[0]) {
       return NextResponse.json({ error: 'Admin account not found' }, { status: 404 });
     }
-
-    admin.totpSecret = payload.secret;
-    admin.totpEnabled = true;
-    await admin.save();
 
     return NextResponse.json({
       success: true,

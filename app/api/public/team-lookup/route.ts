@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Team from '@/models/Team';
+import { and, asc, eq } from 'drizzle-orm';
+import { db, events, teamMembers, teams } from '@/db';
 import { getEffectivePaymentStatus, isTicketAllowed } from '@/lib/payment';
 
 export const dynamic = 'force-dynamic';
@@ -20,22 +19,28 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    await connectDB();
-    const activeEvent = await Event.findOne({ isActive: true, isArchived: false }).lean();
+    const activeEvents = await db
+      .select({ id: events.id, name: events.name })
+      .from(events)
+      .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+      .limit(1);
+
+    const activeEvent = activeEvents[0];
     if (!activeEvent) {
       return NextResponse.json({ error: 'No active event' }, { status: 404 });
     }
 
-    const team = await Team.findOne({
-      eventId: activeEvent._id,
-      teamId: teamId.toUpperCase().trim(),
-    }).lean();
+    const teamRows = await db
+      .select()
+      .from(teams)
+      .where(and(eq(teams.eventId, activeEvent.id), eq(teams.teamId, teamId.toUpperCase().trim())))
+      .limit(1);
 
+    const team = teamRows[0];
     if (!team) {
       return NextResponse.json({ error: 'Team not found' }, { status: 404 });
     }
 
-    // Cryptographic timingSafeEqual verification
     const tokenBuf = Buffer.from(token.trim());
     const expectedBuf = Buffer.from(team.checkinToken);
 
@@ -58,7 +63,12 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Return safe fields
+    const members = await db
+      .select()
+      .from(teamMembers)
+      .where(eq(teamMembers.teamRecordId, team.id))
+      .orderBy(asc(teamMembers.order));
+
     return NextResponse.json({
       eventName: activeEvent.name || 'HACKX 2026',
       team: {
@@ -66,7 +76,7 @@ export async function GET(request: NextRequest) {
         teamName: team.teamName,
         track: team.track,
         checkedIn: team.checkedIn,
-        members: team.members.map((m) => ({
+        members: members.map((m) => ({
           name: m.name,
           college: m.college,
           department: m.department,
@@ -78,6 +88,6 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error('Team Lookup error:', error);
-    return NextResponse.json({ error: 'Failed to retrieve team' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
+import { eq } from 'drizzle-orm';
+import { db, events, type EventTimer } from '@/db';
 import { requireRole } from '@/lib/auth';
 import { invalidateActiveEventCache } from '@/lib/activeEvent';
 import { timerActionSchema } from '@/lib/validators';
@@ -11,7 +11,6 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: NextRequest) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const body = await request.json();
     const validation = timerActionSchema.safeParse(body);
@@ -23,27 +22,29 @@ export async function POST(request: NextRequest) {
     }
 
     const { eventId, action, value, scheduledStart } = validation.data;
-    const event = await Event.findById(eventId);
+    const rows = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
+    const event = rows[0];
     if (!event) {
       return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
     }
 
-    const timer = event.timer || {
-      scheduledStart: null,
-      durationMs: 86400000,
-      status: 'not_started',
-      startedAt: null,
-      pausedAt: null,
-      totalPausedMs: 0,
-    };
+    const timer: EventTimer = event.timer
+      ? { ...event.timer }
+      : {
+          scheduledStart: null,
+          durationMs: 86400000,
+          status: 'not_started',
+          startedAt: null,
+          pausedAt: null,
+          totalPausedMs: 0,
+        };
 
     const now = new Date();
 
     switch (action) {
       case 'start':
-        // Start running immediately
         timer.status = 'running';
-        timer.startedAt = now;
+        timer.startedAt = now.toISOString();
         timer.pausedAt = null;
         timer.totalPausedMs = 0;
         break;
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
           );
         }
         timer.status = 'paused';
-        timer.pausedAt = now;
+        timer.pausedAt = now.toISOString();
         break;
 
       case 'resume':
@@ -96,7 +97,7 @@ export async function POST(request: NextRequest) {
 
       case 'schedule':
         if (scheduledStart) {
-          timer.scheduledStart = new Date(scheduledStart);
+          timer.scheduledStart = new Date(scheduledStart).toISOString();
         }
         if (value && value > 0) {
           timer.durationMs = value;
@@ -107,8 +108,11 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Unsupported timer action' }, { status: 400 });
     }
 
-    event.timer = timer;
-    await event.save();
+    await db
+      .update(events)
+      .set({ timer, updatedAt: new Date() })
+      .where(eq(events.id, event.id));
+
     invalidateActiveEventCache();
     try {
       revalidatePath('/');
@@ -120,7 +124,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       message: `Timer action "${action}" executed successfully.`,
-      timer: event.timer,
+      timer,
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {

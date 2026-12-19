@@ -1,0 +1,460 @@
+import {
+  pgTable,
+  text,
+  boolean,
+  integer,
+  timestamp,
+  jsonb,
+  uniqueIndex,
+  index,
+} from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+
+export interface CoordinatorData {
+  _id?: string;
+  name: string;
+  role: string;
+  type: 'faculty' | 'student';
+  photoUrl?: string;
+  phone?: string;
+  email?: string;
+  linkedin?: string;
+  order: number;
+}
+
+export interface TrackData {
+  _id?: string;
+  title: string;
+  description: string;
+  detailedDescription?: string;
+  problemStatements?: string;
+  deliverables?: string;
+  judgingCriteria?: string;
+  prizeNote?: string;
+  resources?: string;
+  icon: string;
+  order: number;
+}
+
+export interface ScheduleItemData {
+  _id?: string;
+  day: string;
+  time: string;
+  title: string;
+  description: string;
+  order: number;
+}
+
+export interface PrizeData {
+  _id?: string;
+  position: string;
+  title: string;
+  amount: string;
+  perks?: string;
+  order: number;
+}
+
+export interface SponsorData {
+  _id?: string;
+  name: string;
+  logoUrl: string;
+  website?: string;
+  tier: string;
+  order: number;
+}
+
+export interface GalleryItemData {
+  _id?: string;
+  imageUrl: string;
+  caption?: string;
+  order: number;
+}
+
+export interface FaqItemData {
+  _id?: string;
+  question: string;
+  answer: string;
+  order: number;
+}
+
+export interface EventBranding {
+  logoUrl?: string;
+  faviconUrl?: string;
+  primaryColor: string;
+  accentColor: string;
+  sections: {
+    hero: boolean;
+    about: boolean;
+    tracks: boolean;
+    schedule: boolean;
+    prizes: boolean;
+    rules: boolean;
+    coordinators: boolean;
+    organizers: boolean;
+    sponsors: boolean;
+    gallery: boolean;
+    faq: boolean;
+    venue: boolean;
+    contact: boolean;
+  };
+}
+
+export interface EventContent {
+  heroTitle: string;
+  heroTagline: string;
+  typingWords: string[];
+  aboutTitle: string;
+  aboutText: string;
+  durationLabel?: string;
+  scheduleTitle?: string;
+  scheduleSubtitle?: string;
+  rulesText: string;
+  venueName: string;
+  venueAddress: string;
+  mapEmbedUrl?: string;
+  contactEmail: string;
+  contactPhone: string;
+  madeBy?: string;
+  builtBy?: {
+    name: string;
+    role: string;
+    portfolioUrl?: string;
+    githubUrl?: string;
+    linkedinUrl?: string;
+    show: boolean;
+  };
+  socials: {
+    instagram?: string;
+    linkedin?: string;
+    twitter?: string;
+    website?: string;
+    whatsapp?: string;
+  };
+}
+
+export interface EventTimer {
+  scheduledStart: string | null;
+  durationMs: number;
+  status: 'not_started' | 'running' | 'paused' | 'ended';
+  startedAt: string | null;
+  pausedAt: string | null;
+  totalPausedMs: number;
+}
+
+export interface EventSettings {
+  registrationOpen: boolean;
+  registrationDeadline: string | null;
+  maxTeams: number | null;
+  minTeamSize: number;
+  maxTeamSize: number;
+  organizerSignupOpen: boolean;
+  organizerSignupCode: string | null;
+  payment?: {
+    isPaid: boolean;
+    amount: number;
+    feeMode: 'per_team' | 'per_member';
+    upiId?: string;
+    upiQrUrl?: string;
+    instructions?: string;
+  };
+}
+
+export interface EventEmailSettings {
+  enabled: boolean;
+  confirmationMode: 'auto' | 'manual';
+  recipients: 'leader' | 'all_members';
+  senderName: string;
+  replyTo: string | null;
+  dailyLimit: number;
+  eventDateText?: string;
+}
+
+export interface EventBulkEmailJob {
+  running: boolean;
+  startedBy: string | null;
+  startedAt: string | null;
+}
+
+export interface OrganizerPermissions {
+  checkin: boolean;
+  viewTeams: boolean;
+  viewContacts: boolean;
+  managePayments: boolean;
+}
+
+export interface EmailTemplateSections {
+  members: boolean;
+  track: boolean;
+  venue: boolean;
+  date: boolean;
+  qr: boolean;
+  ticketLink: boolean;
+  rulesNote: boolean;
+}
+
+export interface EmailTemplateHistoryItem {
+  subject: string;
+  heading: string;
+  bodyMarkdown: string;
+  footerText: string;
+  savedAt: string;
+  savedBy: string;
+}
+
+export const admins = pgTable('admins', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  username: text('username').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  totpSecret: text('totp_secret').notNull(),
+  totpEnabled: boolean('totp_enabled').notNull().default(false),
+  failedAttempts: integer('failed_attempts').notNull().default(0),
+  lockUntil: timestamp('lock_until', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const loginLogs = pgTable(
+  'login_logs',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    username: text('username').notNull(),
+    role: text('role').$type<'admin' | 'organizer'>().notNull(),
+    ip: text('ip').notNull().default(''),
+    userAgent: text('user_agent').notNull().default(''),
+    success: boolean('success').notNull(),
+    reason: text('reason'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('login_logs_created_at_idx').on(t.createdAt)]
+);
+
+export const events = pgTable('events', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  isActive: boolean('is_active').notNull().default(false),
+  isArchived: boolean('is_archived').notNull().default(false),
+  teamIdPrefix: text('team_id_prefix').notNull().default('HACKX'),
+  branding: jsonb('branding').$type<EventBranding>().notNull(),
+  content: jsonb('content').$type<EventContent>().notNull(),
+  timer: jsonb('timer').$type<EventTimer>().notNull(),
+  settings: jsonb('settings').$type<EventSettings>().notNull(),
+  emailSettings: jsonb('email_settings').$type<EventEmailSettings>().notNull(),
+  bulkEmailJob: jsonb('bulk_email_job').$type<EventBulkEmailJob>().notNull(),
+  coordinators: jsonb('coordinators').$type<CoordinatorData[]>().notNull().default([]),
+  tracks: jsonb('tracks').$type<TrackData[]>().notNull().default([]),
+  schedule: jsonb('schedule').$type<ScheduleItemData[]>().notNull().default([]),
+  prizes: jsonb('prizes').$type<PrizeData[]>().notNull().default([]),
+  sponsors: jsonb('sponsors').$type<SponsorData[]>().notNull().default([]),
+  gallery: jsonb('gallery').$type<GalleryItemData[]>().notNull().default([]),
+  faqs: jsonb('faqs').$type<FaqItemData[]>().notNull().default([]),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const announcements = pgTable(
+  'announcements',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    message: text('message').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('announcements_event_idx').on(t.eventId)]
+);
+
+export const organizers = pgTable('organizers', {
+  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+  name: text('name').notNull(),
+  email: text('email').notNull().unique(),
+  phone: text('phone').notNull(),
+  college: text('college').notNull(),
+  department: text('department').notNull(),
+  yearOrDesignation: text('year_or_designation').notNull(),
+  type: text('type').$type<'faculty' | 'student'>().notNull(),
+  duty: text('duty')
+    .$type<
+      | 'registration_desk'
+      | 'tech_support'
+      | 'hospitality'
+      | 'logistics'
+      | 'finance_verification'
+      | 'other'
+    >()
+    .notNull()
+    .default('registration_desk'),
+  note: text('note').notNull().default(''),
+  photoUrl: text('photo_url'),
+  username: text('username').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  status: text('status')
+    .$type<'pending' | 'approved' | 'rejected' | 'suspended'>()
+    .notNull()
+    .default('pending'),
+  rejectReason: text('reject_reason'),
+  permissions: jsonb('permissions').$type<OrganizerPermissions>().notNull(),
+  showOnWebsite: boolean('show_on_website').notNull().default(false),
+  sessionVersion: integer('session_version').notNull().default(0),
+  failedAttempts: integer('failed_attempts').notNull().default(0),
+  lockUntil: timestamp('lock_until', { withTimezone: true }),
+  submittedIp: text('submitted_ip').notNull().default(''),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  approvedBy: text('approved_by'),
+  lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+  checkinsDone: integer('checkins_done').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const teams = pgTable(
+  'teams',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    teamId: text('team_id').notNull(),
+    teamName: text('team_name').notNull(),
+    teamNameLower: text('team_name_lower').notNull(),
+    track: text('track').notNull(),
+    leaderEmail: text('leader_email').notNull(),
+    leaderGoogleId: text('leader_google_id'),
+    isGoogleVerified: boolean('is_google_verified').notNull().default(false),
+    googleAvatar: text('google_avatar'),
+    checkinToken: text('checkin_token').notNull(),
+    checkedIn: boolean('checked_in').notNull().default(false),
+    checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
+    checkedInBy: jsonb('checked_in_by').$type<{
+      id: string;
+      name: string;
+      role: 'admin' | 'organizer';
+    } | null>(),
+    emailStatus: text('email_status')
+      .$type<'not_sent' | 'queued' | 'sent' | 'failed'>()
+      .notNull()
+      .default('not_sent'),
+    emailSentAt: timestamp('email_sent_at', { withTimezone: true }),
+    emailLastError: text('email_last_error'),
+    emailSendCount: integer('email_send_count').notNull().default(0),
+    paymentStatus: text('payment_status')
+      .$type<'free' | 'pending' | 'verified' | 'rejected'>()
+      .notNull()
+      .default('free'),
+    paymentAmount: integer('payment_amount').notNull().default(0),
+    paymentRef: text('payment_ref'),
+    paymentScreenshotId: text('payment_screenshot_id'),
+    paymentRejectionReason: text('payment_rejection_reason'),
+    paymentVerifiedBy: jsonb('payment_verified_by').$type<{
+      id: string;
+      name: string;
+      at: string;
+    } | null>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('teams_event_idx').on(t.eventId),
+    index('teams_event_email_status_idx').on(t.eventId, t.emailStatus),
+    uniqueIndex('teams_event_team_name_lower_uidx').on(t.eventId, t.teamNameLower),
+    uniqueIndex('teams_event_leader_email_uidx').on(t.eventId, t.leaderEmail),
+    uniqueIndex('teams_event_team_id_uidx').on(t.eventId, t.teamId),
+    uniqueIndex('teams_event_leader_google_id_uidx')
+      .on(t.eventId, t.leaderGoogleId)
+      .where(sql`${t.leaderGoogleId} IS NOT NULL`),
+    uniqueIndex('teams_event_payment_ref_uidx')
+      .on(t.eventId, t.paymentRef)
+      .where(sql`${t.paymentRef} IS NOT NULL`),
+  ]
+);
+
+export const teamMembers = pgTable(
+  'team_members',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    teamRecordId: text('team_record_id')
+      .notNull()
+      .references(() => teams.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    phone: text('phone').notNull(),
+    college: text('college').notNull(),
+    department: text('department').notNull(),
+    year: text('year').notNull(),
+    registerNumber: text('register_number').notNull().default(''),
+    isLeader: boolean('is_leader').notNull().default(false),
+    present: boolean('present').notNull().default(false),
+    order: integer('order').notNull().default(0),
+  },
+  (t) => [
+    index('team_members_team_idx').on(t.teamRecordId),
+    uniqueIndex('team_members_event_email_uidx').on(t.eventId, t.email),
+  ]
+);
+
+export const counters = pgTable('counters', {
+  id: text('id').primaryKey(),
+  seq: integer('seq').notNull().default(0),
+});
+
+export const rateLimits = pgTable(
+  'rate_limits',
+  {
+    id: text('id').primaryKey(),
+    count: integer('count').notNull().default(1),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('rate_limits_expires_idx').on(t.expiresAt)]
+);
+
+export const emailTemplates = pgTable(
+  'email_templates',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    key: text('key')
+      .$type<'confirmation' | 'reminder' | 'waitlist' | 'update' | 'custom'>()
+      .notNull(),
+    name: text('name').notNull(),
+    subject: text('subject').notNull(),
+    heading: text('heading').notNull(),
+    bodyMarkdown: text('body_markdown').notNull(),
+    footerText: text('footer_text').notNull().default(''),
+    bannerImageUrl: text('banner_image_url'),
+    sections: jsonb('sections').$type<EmailTemplateSections>().notNull(),
+    rulesNoteMarkdown: text('rules_note_markdown').notNull().default(''),
+    version: integer('version').notNull().default(1),
+    history: jsonb('history').$type<EmailTemplateHistoryItem[]>().notNull().default([]),
+    updatedBy: text('updated_by').notNull().default('system'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('email_templates_event_key_uidx').on(t.eventId, t.key)]
+);
+
+export const emailLogs = pgTable(
+  'email_logs',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id').references(() => events.id, { onDelete: 'set null' }),
+    teamId: text('team_id'),
+    templateKey: text('template_key').notNull(),
+    to: jsonb('to').$type<string[]>().notNull(),
+    subject: text('subject').notNull(),
+    status: text('status').$type<'sent' | 'failed'>().notNull(),
+    error: text('error'),
+    messageId: text('message_id'),
+    triggeredBy: jsonb('triggered_by')
+      .$type<{ type: 'auto' | 'admin' | 'system'; id: string; name: string }>()
+      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('email_logs_event_created_idx').on(t.eventId, t.createdAt)]
+);

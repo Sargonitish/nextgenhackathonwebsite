@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Team from '@/models/Team';
+import { and, eq, inArray, or } from 'drizzle-orm';
+import { db, events, teamMembers, teams } from '@/db';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
 import { getEffectivePaymentStatus, isTicketAllowed } from '@/lib/payment';
@@ -12,7 +11,6 @@ export async function POST(request: NextRequest) {
   try {
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
 
-    // Rate limit: 15 search attempts per IP per 10 minutes
     const rateCheck = await checkRateLimit(`find-reg:${ip}`, 15, 10 * 60 * 1000);
     if (!rateCheck.allowed) {
       return NextResponse.json(
@@ -24,15 +22,19 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { leaderEmail, phone, googleToken } = body;
 
-    await connectDB();
-    const activeEvent = await Event.findOne({ isActive: true, isArchived: false }).lean();
+    const activeEvents = await db
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+      .limit(1);
+
+    const activeEvent = activeEvents[0];
     if (!activeEvent) {
       return NextResponse.json({ error: 'No active event found' }, { status: 404 });
     }
 
-    let team = null;
+    let team: typeof teams.$inferSelect | null = null;
 
-    // 1. Verified Google ID Token Lookup (verified cryptographically via Google JWKS)
     if (googleToken) {
       let verifiedUser;
       try {
@@ -47,24 +49,57 @@ export async function POST(request: NextRequest) {
         throw err;
       }
 
-      team = await Team.findOne({
-        eventId: activeEvent._id,
-        $or: [
-          { leaderGoogleId: verifiedUser.googleId },
-          { leaderEmail: verifiedUser.email },
-          { 'members.email': verifiedUser.email },
-        ],
-      }).lean();
+      const memberMatches = await db
+        .select({ teamRecordId: teamMembers.teamRecordId })
+        .from(teamMembers)
+        .where(
+          and(
+            eq(teamMembers.eventId, activeEvent.id),
+            eq(teamMembers.email, verifiedUser.email)
+          )
+        );
+      const matchedTeamIds = memberMatches.map((m) => m.teamRecordId);
+
+      const conditions = [
+        eq(teams.leaderGoogleId, verifiedUser.googleId),
+        eq(teams.leaderEmail, verifiedUser.email),
+      ];
+      if (matchedTeamIds.length > 0) {
+        conditions.push(inArray(teams.id, matchedTeamIds));
+      }
+
+      const rows = await db
+        .select()
+        .from(teams)
+        .where(and(eq(teams.eventId, activeEvent.id), or(...conditions)))
+        .limit(1);
+      team = rows[0] ?? null;
     } else if (leaderEmail && phone) {
-      // 2. Standard Email + Phone Lookup
       const cleanEmail = String(leaderEmail).toLowerCase().trim();
       const cleanPhone = String(phone).trim();
 
-      team = await Team.findOne({
-        eventId: activeEvent._id,
-        leaderEmail: cleanEmail,
-        'members.phone': cleanPhone,
-      }).lean();
+      const candidateRows = await db
+        .select()
+        .from(teams)
+        .where(and(eq(teams.eventId, activeEvent.id), eq(teams.leaderEmail, cleanEmail)))
+        .limit(1);
+      const candidate = candidateRows[0];
+
+      if (candidate) {
+        const phoneMatch = await db
+          .select({ id: teamMembers.id })
+          .from(teamMembers)
+          .where(
+            and(
+              eq(teamMembers.teamRecordId, candidate.id),
+              eq(teamMembers.phone, cleanPhone)
+            )
+          )
+          .limit(1);
+        if (phoneMatch[0]) {
+          team = candidate;
+        }
+      }
     } else {
       return NextResponse.json(
         { error: 'Provide a valid Google ID token or leader email and phone number.' },
@@ -82,7 +117,6 @@ export async function POST(request: NextRequest) {
     const paymentStatus = getEffectivePaymentStatus(team);
 
     if (!isTicketAllowed(team)) {
-      // Never return checkinToken/QR for pending or rejected teams
       return NextResponse.json({
         success: true,
         teamId: team.teamId,

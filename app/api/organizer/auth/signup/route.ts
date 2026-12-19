@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Organizer from '@/models/Organizer';
+import { and, eq } from 'drizzle-orm';
+import { db, events, organizers } from '@/db';
 import { hashPassword } from '@/lib/auth';
 import { organizerSignupSchema } from '@/lib/validators';
 import { checkRateLimit } from '@/lib/rateLimit';
@@ -14,7 +13,6 @@ export async function POST(request: NextRequest) {
   try {
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
 
-    // Rate limit: 5 requests per IP per hour
     const rateCheck = await checkRateLimit(`org-signup:${ip}`, 5, 60 * 60 * 1000);
     if (!rateCheck.allowed) {
       return NextResponse.json(
@@ -25,7 +23,6 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
 
-    // Check honeypot
     if (body.hpField) {
       return NextResponse.json({ error: 'Spam detected' }, { status: 400 });
     }
@@ -40,8 +37,12 @@ export async function POST(request: NextRequest) {
 
     const data = validation.data;
 
-    await connectDB();
-    const activeEvent = await Event.findOne({ isActive: true, isArchived: false }).lean();
+    const activeRows = await db
+      .select({ id: events.id, settings: events.settings })
+      .from(events)
+      .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+      .limit(1);
+    const activeEvent = activeRows[0];
 
     if (!activeEvent?.settings?.organizerSignupOpen) {
       return NextResponse.json(
@@ -50,7 +51,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify passcode if configured
     if (activeEvent.settings?.organizerSignupCode) {
       const expectedCode = activeEvent.settings.organizerSignupCode.trim();
       const submittedCode = (data.signupCode || '').trim();
@@ -73,18 +73,18 @@ export async function POST(request: NextRequest) {
     const cleanEmail = data.email.toLowerCase().trim();
 
     const [existingUsername, existingEmail] = await Promise.all([
-      Organizer.findOne({ username: cleanUsername }),
-      Organizer.findOne({ email: cleanEmail }),
+      db.select({ id: organizers.id }).from(organizers).where(eq(organizers.username, cleanUsername)).limit(1),
+      db.select({ id: organizers.id }).from(organizers).where(eq(organizers.email, cleanEmail)).limit(1),
     ]);
 
-    if (existingUsername) {
+    if (existingUsername[0]) {
       return NextResponse.json(
         { error: `Username "${data.username}" is already taken.` },
         { status: 409 }
       );
     }
 
-    if (existingEmail) {
+    if (existingEmail[0]) {
       return NextResponse.json(
         { error: `Email address "${data.email}" is already registered.` },
         { status: 409 }
@@ -93,33 +93,38 @@ export async function POST(request: NextRequest) {
 
     const passwordHash = await hashPassword(data.password);
 
-    const newOrganizer = await Organizer.create({
-      name: data.name.trim(),
-      email: cleanEmail,
-      phone: data.phone.trim(),
-      college: data.college.trim(),
-      department: data.department.trim(),
-      yearOrDesignation: data.yearOrDesignation.trim(),
-      type: data.type,
-      duty: data.duty,
-      note: data.note?.trim() || '',
-      photoUrl: null,
-      username: cleanUsername,
-      passwordHash,
-      status: 'pending',
-      permissions: {
-        checkin: true,
-        viewTeams: true,
-        viewContacts: false,
-      },
-      showOnWebsite: false,
-      sessionVersion: 0,
-      failedAttempts: 0,
-      submittedIp: ip,
-      checkinsDone: 0,
-    });
+    const inserted = await db
+      .insert(organizers)
+      .values({
+        name: data.name.trim(),
+        email: cleanEmail,
+        phone: data.phone.trim(),
+        college: data.college.trim(),
+        department: data.department.trim(),
+        yearOrDesignation: data.yearOrDesignation.trim(),
+        type: data.type,
+        duty: data.duty,
+        note: data.note?.trim() || '',
+        photoUrl: null,
+        username: cleanUsername,
+        passwordHash,
+        status: 'pending',
+        permissions: {
+          checkin: true,
+          viewTeams: true,
+          viewContacts: false,
+          managePayments: false,
+        },
+        showOnWebsite: false,
+        sessionVersion: 0,
+        failedAttempts: 0,
+        submittedIp: ip,
+        checkinsDone: 0,
+      })
+      .returning();
 
-    // Notify admin via escaped, throttled digest email (max 1 per 5 min)
+    const newOrganizer = inserted[0];
+
     await sendOrganizerSignupAlert(
       {
         name: newOrganizer.name,
@@ -130,7 +135,7 @@ export async function POST(request: NextRequest) {
         department: newOrganizer.department,
         note: newOrganizer.note || '',
       },
-      activeEvent?._id?.toString() || null
+      activeEvent?.id || null
     );
 
     return NextResponse.json({

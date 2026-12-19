@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Team from '@/models/Team';
+import { and, count, eq } from 'drizzle-orm';
+import { db, events, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -9,9 +8,14 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const user = await requireRole('organizer');
-    await connectDB();
 
-    const activeEvent = await Event.findOne({ isActive: true, isArchived: false }).lean();
+    const activeRows = await db
+      .select()
+      .from(events)
+      .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+      .limit(1);
+    const activeEvent = activeRows[0];
+
     if (!activeEvent) {
       return NextResponse.json({
         totalTeams: 0,
@@ -22,24 +26,37 @@ export async function GET() {
       });
     }
 
-    const [totalTeams, checkedIn, pendingPaymentsCount, verifiedPaymentsCount] = await Promise.all([
-      Team.countDocuments({ eventId: activeEvent._id }),
-      Team.countDocuments({ eventId: activeEvent._id, checkedIn: true }),
-      Team.countDocuments({ eventId: activeEvent._id, paymentStatus: 'pending' }),
-      Team.countDocuments({ eventId: activeEvent._id, paymentStatus: 'verified' }),
+    const [totalRows, checkedInRows, pendingRows, verifiedRows, trackRows] = await Promise.all([
+      db.select({ value: count() }).from(teams).where(eq(teams.eventId, activeEvent.id)),
+      db
+        .select({ value: count() })
+        .from(teams)
+        .where(and(eq(teams.eventId, activeEvent.id), eq(teams.checkedIn, true))),
+      db
+        .select({ value: count() })
+        .from(teams)
+        .where(and(eq(teams.eventId, activeEvent.id), eq(teams.paymentStatus, 'pending'))),
+      db
+        .select({ value: count() })
+        .from(teams)
+        .where(and(eq(teams.eventId, activeEvent.id), eq(teams.paymentStatus, 'verified'))),
+      db
+        .select({ track: teams.track, value: count() })
+        .from(teams)
+        .where(eq(teams.eventId, activeEvent.id))
+        .groupBy(teams.track),
     ]);
 
-    // Aggregate counts per track
-    const trackAggregation = await Team.aggregate([
-      { $match: { eventId: activeEvent._id } },
-      { $group: { _id: '$track', count: { $sum: 1 } } },
-    ]);
+    const totalTeams = Number(totalRows[0]?.value ?? 0);
+    const checkedIn = Number(checkedInRows[0]?.value ?? 0);
+    const pendingPaymentsCount = Number(pendingRows[0]?.value ?? 0);
+    const verifiedPaymentsCount = Number(verifiedRows[0]?.value ?? 0);
 
     const tracksData = (activeEvent.tracks || []).map((t) => {
-      const found = trackAggregation.find((a) => a._id === t.title);
+      const found = trackRows.find((a) => a.track === t.title);
       return {
         title: t.title,
-        count: found ? found.count : 0,
+        count: found ? Number(found.value) : 0,
       };
     });
 

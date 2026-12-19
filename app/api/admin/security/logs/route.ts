@@ -1,24 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import LoginLog from '@/models/LoginLog';
+import { desc } from 'drizzle-orm';
+import { db, loginLogs } from '@/db';
 import { requireRole } from '@/lib/auth';
+import { withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const { searchParams } = new URL(request.url);
     const limit = Math.min(100, Math.max(10, parseInt(searchParams.get('limit') || '50', 10)));
 
-    const logs = await LoginLog.find()
-      .sort({ createdAt: -1 })
-      .limit(limit)
-      .lean();
+    const logs = await db
+      .select()
+      .from(loginLogs)
+      .orderBy(desc(loginLogs.createdAt))
+      .limit(limit);
 
-    return NextResponse.json({ logs });
+    return NextResponse.json({ logs: withIds(logs) });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

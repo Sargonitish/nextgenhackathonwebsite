@@ -1,92 +1,76 @@
-import mongoose, { Schema, Document, Model, Types } from 'mongoose';
+import { and, eq, gte, sql } from 'drizzle-orm';
+import {
+  db,
+  counters,
+  emailLogs,
+  emailTemplates,
+  type EmailTemplateSections,
+  type teamMembers,
+  type teams,
+} from '@/db';
 
 export type EmailTemplateKey = 'confirmation' | 'reminder' | 'waitlist' | 'update' | 'custom';
 
-export interface IEmailTemplateSections {
-  members: boolean;
-  track: boolean;
-  venue: boolean;
-  date: boolean;
-  qr: boolean;
-  ticketLink: boolean;
-  rulesNote: boolean;
+export function withId<T extends { id: string }>(row: T): T & { _id: string } {
+  return { ...row, _id: row.id };
 }
 
-export interface IEmailTemplateHistoryItem {
-  subject: string;
-  heading: string;
-  bodyMarkdown: string;
-  footerText: string;
-  savedAt: Date;
-  savedBy: string;
+export function withIdNullable<T extends { id: string }>(row: T | null | undefined): (T & { _id: string }) | null {
+  return row ? { ...row, _id: row.id } : null;
 }
 
-export interface IEmailTemplate extends Document {
-  eventId: Types.ObjectId;
-  key: EmailTemplateKey;
-  name: string;
-  subject: string;
-  heading: string;
-  bodyMarkdown: string;
-  footerText: string;
-  bannerImageUrl: string | null;
-  sections: IEmailTemplateSections;
-  rulesNoteMarkdown: string;
-  version: number;
-  history: IEmailTemplateHistoryItem[];
-  updatedBy: string;
-  createdAt: Date;
-  updatedAt: Date;
+export function withIds<T extends { id: string }>(rows: T[]): (T & { _id: string })[] {
+  return rows.map((row) => ({ ...row, _id: row.id }));
 }
 
-const HistorySchema = new Schema<IEmailTemplateHistoryItem>(
-  {
-    subject: { type: String, required: true },
-    heading: { type: String, required: true },
-    bodyMarkdown: { type: String, required: true },
-    footerText: { type: String, default: '' },
-    savedAt: { type: Date, default: Date.now },
-    savedBy: { type: String, default: 'admin' },
-  },
-  { _id: false }
-);
+export function serializeTeamWithMembers(
+  team: typeof teams.$inferSelect,
+  members: (typeof teamMembers.$inferSelect)[]
+) {
+  const sortedMembers = [...members].sort((a, b) => a.order - b.order);
+  return {
+    ...team,
+    _id: team.id,
+    members: sortedMembers.map((m) => ({
+      ...m,
+      _id: m.id,
+    })),
+  };
+}
 
-const EmailTemplateSchema = new Schema<IEmailTemplate>(
-  {
-    eventId: { type: Schema.Types.ObjectId, ref: 'Event', required: true },
-    key: {
-      type: String,
-      enum: ['confirmation', 'reminder', 'waitlist', 'update', 'custom'],
-      required: true,
-    },
-    name: { type: String, required: true },
-    subject: { type: String, required: true },
-    heading: { type: String, required: true },
-    bodyMarkdown: { type: String, required: true },
-    footerText: { type: String, default: '' },
-    bannerImageUrl: { type: String, default: null },
-    sections: {
-      members: { type: Boolean, default: true },
-      track: { type: Boolean, default: true },
-      venue: { type: Boolean, default: true },
-      date: { type: Boolean, default: true },
-      qr: { type: Boolean, default: true },
-      ticketLink: { type: Boolean, default: true },
-      rulesNote: { type: Boolean, default: true },
-    },
-    rulesNoteMarkdown: { type: String, default: '' },
-    version: { type: Number, default: 1 },
-    history: { type: [HistorySchema], default: [] },
-    updatedBy: { type: String, default: 'system' },
-  },
-  { timestamps: true }
-);
+export async function nextSequence(counterId: string): Promise<number> {
+  const rows = await db
+    .insert(counters)
+    .values({ id: counterId, seq: 1 })
+    .onConflictDoUpdate({
+      target: counters.id,
+      set: { seq: sql`${counters.seq} + 1` },
+    })
+    .returning({ seq: counters.seq });
+  return rows[0]?.seq ?? 1;
+}
 
-EmailTemplateSchema.index({ eventId: 1, key: 1 }, { unique: true });
+export function getMidnightIstDate(): Date {
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const nowIst = new Date(Date.now() + istOffsetMs);
+  nowIst.setUTCHours(0, 0, 0, 0);
+  return new Date(nowIst.getTime() - istOffsetMs);
+}
 
-export const EmailTemplate: Model<IEmailTemplate> =
-  mongoose.models.EmailTemplate ||
-  mongoose.model<IEmailTemplate>('EmailTemplate', EmailTemplateSchema);
+export async function getTodaySentCount(eventId?: string | null): Promise<number> {
+  const since = getMidnightIstDate();
+  const conditions = [eq(emailLogs.status, 'sent'), gte(emailLogs.createdAt, since)];
+  if (eventId) {
+    conditions.push(eq(emailLogs.eventId, String(eventId)));
+  }
+
+  const rows = await db
+    .select({ to: emailLogs.to })
+    .from(emailLogs)
+    .where(and(...conditions));
+
+  return rows.reduce((sum, r) => sum + (Array.isArray(r.to) ? r.to.length : 0), 0);
+}
 
 export interface DefaultTemplateSeed {
   key: EmailTemplateKey;
@@ -96,7 +80,7 @@ export interface DefaultTemplateSeed {
   bodyMarkdown: string;
   footerText: string;
   rulesNoteMarkdown: string;
-  sections: IEmailTemplateSections;
+  sections: EmailTemplateSections;
 }
 
 export const DEFAULT_EMAIL_TEMPLATES: Record<EmailTemplateKey, DefaultTemplateSeed> = {
@@ -198,32 +182,29 @@ export const DEFAULT_EMAIL_TEMPLATES: Record<EmailTemplateKey, DefaultTemplateSe
   },
 };
 
-export async function ensureDefaultTemplates(eventId: Types.ObjectId | string) {
+export async function ensureDefaultTemplates(eventId: string) {
   const keys = Object.keys(DEFAULT_EMAIL_TEMPLATES) as EmailTemplateKey[];
   for (const key of keys) {
     const def = DEFAULT_EMAIL_TEMPLATES[key];
-    await EmailTemplate.updateOne(
-      { eventId, key },
-      {
-        $setOnInsert: {
-          eventId,
-          key: def.key,
-          name: def.name,
-          subject: def.subject,
-          heading: def.heading,
-          bodyMarkdown: def.bodyMarkdown,
-          footerText: def.footerText,
-          bannerImageUrl: null,
-          sections: def.sections,
-          rulesNoteMarkdown: def.rulesNoteMarkdown,
-          version: 1,
-          history: [],
-          updatedBy: 'system',
-        },
-      },
-      { upsert: true }
-    );
+    await db
+      .insert(emailTemplates)
+      .values({
+        eventId,
+        key: def.key,
+        name: def.name,
+        subject: def.subject,
+        heading: def.heading,
+        bodyMarkdown: def.bodyMarkdown,
+        footerText: def.footerText,
+        bannerImageUrl: null,
+        sections: def.sections,
+        rulesNoteMarkdown: def.rulesNoteMarkdown,
+        version: 1,
+        history: [],
+        updatedBy: 'system',
+      })
+      .onConflictDoNothing({
+        target: [emailTemplates.eventId, emailTemplates.key],
+      });
   }
 }
-
-export default EmailTemplate;

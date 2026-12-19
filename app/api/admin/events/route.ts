@@ -1,63 +1,71 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/db';
-import Event from '@/models/Event';
-import Team from '@/models/Team';
+import { count, desc, eq } from 'drizzle-orm';
+import { db, events, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
+import { withId, withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
 
-const ALLOWED_EVENT_FIELDS = new Set([
-  'name',
-  'slug',
-  'isActive',
-  'isArchived',
-  'teamIdPrefix',
-  'branding',
-  'content',
-  'settings',
-  'emailSettings',
-  'timer',
-  'coordinators',
-  'tracks',
-  'schedule',
-  'prizes',
-  'sponsors',
-  'gallery',
-  'faqs',
-  'createdAt',
-  'updatedAt',
-]);
+const EVENT_COLUMN_MAP = {
+  id: events.id,
+  name: events.name,
+  slug: events.slug,
+  isActive: events.isActive,
+  isArchived: events.isArchived,
+  teamIdPrefix: events.teamIdPrefix,
+  branding: events.branding,
+  content: events.content,
+  settings: events.settings,
+  emailSettings: events.emailSettings,
+  timer: events.timer,
+  coordinators: events.coordinators,
+  tracks: events.tracks,
+  schedule: events.schedule,
+  prizes: events.prizes,
+  sponsors: events.sponsors,
+  gallery: events.gallery,
+  faqs: events.faqs,
+  createdAt: events.createdAt,
+  updatedAt: events.updatedAt,
+} as const;
 
 export async function GET(request: NextRequest) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const fieldsParam = request.nextUrl.searchParams.get('fields');
     if (fieldsParam) {
       const requested = fieldsParam
         .split(',')
         .map((f) => f.trim())
-        .filter((f) => ALLOWED_EVENT_FIELDS.has(f));
+        .filter((f): f is keyof typeof EVENT_COLUMN_MAP => f in EVENT_COLUMN_MAP);
+
       if (requested.length > 0) {
-        const projection = requested.join(' ');
-        const events = await Event.find({}).sort({ createdAt: -1 }).select(projection).lean();
-        return NextResponse.json({ events });
+        const selectShape: Record<string, any> = { id: events.id };
+        for (const key of requested) {
+          selectShape[key] = EVENT_COLUMN_MAP[key];
+        }
+        const rows = await db.select(selectShape).from(events).orderBy(desc(events.createdAt));
+        return NextResponse.json({
+          events: rows.map((r) => ({ ...r, _id: r.id })),
+        });
       }
     }
 
-    const events = await Event.find({}).sort({ createdAt: -1 }).lean();
+    const [eventRows, teamCounts] = await Promise.all([
+      db.select().from(events).orderBy(desc(events.createdAt)),
+      db.select({ eventId: teams.eventId, count: count() }).from(teams).groupBy(teams.eventId),
+    ]);
 
-    // Attach registered teams count to each edition
-    const eventsWithStats = await Promise.all(
-      events.map(async (ev) => {
-        const teamsCount = await Team.countDocuments({ eventId: ev._id });
-        return {
-          ...ev,
-          teamsCount,
-        };
-      })
-    );
+    const countMap = new Map<string, number>();
+    for (const tc of teamCounts) {
+      countMap.set(tc.eventId, Number(tc.count));
+    }
+
+    const eventsWithStats = withIds(eventRows).map((ev) => ({
+      ...ev,
+      teamsCount: countMap.get(ev.id) ?? 0,
+    }));
 
     return NextResponse.json({ events: eventsWithStats });
   } catch (error: any) {
@@ -72,7 +80,6 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     await requireRole('admin');
-    await connectDB();
 
     const body = await request.json();
     const { action, name, slug, teamIdPrefix, sourceEventId } = body;
@@ -85,8 +92,13 @@ export async function POST(request: NextRequest) {
     }
 
     const cleanSlug = slug.toLowerCase().trim().replace(/[^a-z0-9-]/g, '-');
-    const existing = await Event.findOne({ slug: cleanSlug });
-    if (existing) {
+    const existingRows = await db
+      .select({ id: events.id })
+      .from(events)
+      .where(eq(events.slug, cleanSlug))
+      .limit(1);
+
+    if (existingRows[0]) {
       return NextResponse.json(
         { error: `An edition with slug "${cleanSlug}" already exists.` },
         { status: 409 }
@@ -94,110 +106,143 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'clone' && sourceEventId) {
-      const source = await Event.findById(sourceEventId).lean();
+      const sourceRows = await db
+        .select()
+        .from(events)
+        .where(eq(events.id, sourceEventId))
+        .limit(1);
+      const source = sourceRows[0];
       if (!source) {
         return NextResponse.json({ error: 'Source event to clone not found' }, { status: 404 });
       }
 
-      // Clone everything except _id, teams, timer runtime
-      const clonedEvent = new Event({
-        ...source,
-        _id: undefined,
+      const inserted = await db
+        .insert(events)
+        .values({
+          name: name.trim(),
+          slug: cleanSlug,
+          teamIdPrefix: teamIdPrefix.toUpperCase().trim(),
+          isActive: false,
+          isArchived: false,
+          branding: source.branding,
+          content: source.content,
+          settings: source.settings,
+          emailSettings: source.emailSettings,
+          bulkEmailJob: { running: false, startedBy: null, startedAt: null },
+          timer: {
+            scheduledStart: null,
+            durationMs: source.timer?.durationMs || 86400000,
+            status: 'not_started',
+            startedAt: null,
+            pausedAt: null,
+            totalPausedMs: 0,
+          },
+          coordinators: source.coordinators,
+          tracks: source.tracks,
+          schedule: source.schedule,
+          prizes: source.prizes,
+          sponsors: source.sponsors,
+          gallery: source.gallery,
+          faqs: source.faqs,
+        })
+        .returning();
+
+      return NextResponse.json({
+        success: true,
+        message: 'Edition cloned successfully',
+        event: withId(inserted[0]),
+      });
+    }
+
+    const inserted = await db
+      .insert(events)
+      .values({
         name: name.trim(),
         slug: cleanSlug,
         teamIdPrefix: teamIdPrefix.toUpperCase().trim(),
         isActive: false,
         isArchived: false,
+        branding: {
+          primaryColor: '#EA580C',
+          accentColor: '#F5F5F7',
+          sections: {
+            hero: true,
+            about: true,
+            tracks: true,
+            schedule: true,
+            prizes: true,
+            rules: true,
+            coordinators: true,
+            organizers: true,
+            sponsors: true,
+            gallery: true,
+            faq: true,
+            venue: true,
+            contact: true,
+          },
+        },
+        content: {
+          heroTitle: name.trim(),
+          heroTagline: '24 Hours of Code, Innovation & Midnight Building',
+          typingWords: ['Build', 'Innovate', 'Disrupt', 'Ship'],
+          aboutTitle: `About ${name.trim()}`,
+          aboutText: 'The annual flagship college hackathon.',
+          rulesText: '### General Rules\n- 2-4 members per team.',
+          venueName: 'Campus Auditorium',
+          venueAddress: 'College Campus Road',
+          contactEmail: 'contact@college.edu',
+          contactPhone: '+91 9876543210',
+          socials: {},
+        },
         timer: {
           scheduledStart: null,
-          durationMs: source.timer?.durationMs || 86400000,
+          durationMs: 86400000,
           status: 'not_started',
           startedAt: null,
           pausedAt: null,
           totalPausedMs: 0,
         },
-        createdAt: undefined,
-        updatedAt: undefined,
-      });
-
-      await clonedEvent.save();
-      return NextResponse.json({
-        success: true,
-        message: 'Edition cloned successfully',
-        event: clonedEvent,
-      });
-    }
-
-    // Create blank edition
-    const newEvent = new Event({
-      name: name.trim(),
-      slug: cleanSlug,
-      teamIdPrefix: teamIdPrefix.toUpperCase().trim(),
-      isActive: false,
-      isArchived: false,
-      branding: {
-        primaryColor: '#00ff9d',
-        accentColor: '#7c3aed',
-        sections: {
-          hero: true,
-          about: true,
-          tracks: true,
-          schedule: true,
-          prizes: true,
-          rules: true,
-          coordinators: true,
-          organizers: true,
-          sponsors: true,
-          gallery: true,
-          faq: true,
-          venue: true,
-          contact: true,
+        settings: {
+          registrationOpen: true,
+          registrationDeadline: null,
+          maxTeams: 100,
+          minTeamSize: 2,
+          maxTeamSize: 4,
+          organizerSignupOpen: true,
+          organizerSignupCode: null,
+          payment: {
+            isPaid: false,
+            amount: 0,
+            feeMode: 'per_team',
+            upiId: '',
+            upiQrUrl: '',
+            instructions: '',
+          },
         },
-      },
-      content: {
-        heroTitle: name.trim(),
-        heroTagline: '24 Hours of Code, Innovation & Midnight Building',
-        typingWords: ['Build', 'Innovate', 'Disrupt', 'Ship'],
-        aboutTitle: `About ${name.trim()}`,
-        aboutText: 'The annual flagship college hackathon.',
-        rulesText: '### General Rules\n- 2-4 members per team.',
-        venueName: 'Campus Auditorium',
-        venueAddress: 'College Campus Road',
-        contactEmail: 'contact@college.edu',
-        contactPhone: '+91 9876543210',
-        socials: {},
-      },
-      timer: {
-        scheduledStart: null,
-        durationMs: 86400000,
-        status: 'not_started',
-        startedAt: null,
-        pausedAt: null,
-        totalPausedMs: 0,
-      },
-      settings: {
-        registrationOpen: true,
-        registrationDeadline: null,
-        maxTeams: 100,
-        minTeamSize: 2,
-        maxTeamSize: 4,
-        organizerSignupOpen: true,
-        organizerSignupCode: null,
-      },
-      coordinators: [],
-      tracks: [],
-      schedule: [],
-      prizes: [],
-      sponsors: [],
-      gallery: [],
-      faqs: [],
-    });
+        emailSettings: {
+          enabled: false,
+          confirmationMode: 'manual',
+          recipients: 'leader',
+          senderName: 'HACKX 2026 Team',
+          replyTo: null,
+          dailyLimit: 450,
+          eventDateText: '',
+        },
+        bulkEmailJob: { running: false, startedBy: null, startedAt: null },
+        coordinators: [],
+        tracks: [],
+        schedule: [],
+        prizes: [],
+        sponsors: [],
+        gallery: [],
+        faqs: [],
+      })
+      .returning();
 
-    await newEvent.save();
     return NextResponse.json({
       success: true,
       message: 'New blank edition created successfully',
-      event: newEvent,
+      event: withId(inserted[0]),
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
