@@ -283,6 +283,12 @@ export async function POST(request: NextRequest) {
     if (error instanceof GoogleTokenError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
+    if (String(error?.message || '').includes('CERT_VERIFY_SECRET')) {
+      return NextResponse.json(
+        { error: 'Server missing CERT_VERIFY_SECRET environment variable.' },
+        { status: 500 }
+      );
+    }
     console.error('Public Certificate Lookup POST error:', error);
     return NextResponse.json({ error: 'Certificate lookup failed' }, { status: 500 });
   }

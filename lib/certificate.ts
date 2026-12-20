@@ -90,6 +90,25 @@ export function verifyCertToken(
 }
 
 /**
+ * Constant-time comparison against the 32-hex-char verifyToken persisted on the certificate row.
+ */
+export function verifyStoredCertToken(
+  storedToken: string | null | undefined,
+  candidateToken: string | null | undefined
+): boolean {
+  if (!storedToken || !candidateToken) return false;
+  const expected = String(storedToken).trim().toLowerCase();
+  const candidate = String(candidateToken).trim().toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(expected) || !/^[0-9a-f]{32}$/.test(candidate)) {
+    return false;
+  }
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(candidate, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+/**
  * Short-lived (2-hour) download proof issued by POST /api/public/certificate
  * so public QR verify tokens cannot be replayed on POST /api/public/certificate/download.
  */

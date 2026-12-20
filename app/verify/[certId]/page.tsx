@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { eq } from 'drizzle-orm';
 import { CheckCircle2, ShieldAlert, ShieldX, ArrowLeft } from 'lucide-react';
 import { db, certificates, events } from '@/db';
-import { normalizeCertConfig, verifyCertToken } from '@/lib/certificate';
+import { normalizeCertConfig, verifyCertToken, verifyStoredCertToken } from '@/lib/certificate';
 import { checkRateLimit } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
@@ -63,7 +63,8 @@ export default async function VerifyCertificatePage({
       const row = rows[0];
       if (
         row &&
-        verifyCertToken(row.cert.eventId, row.cert.certId, row.cert.memberEmail, token)
+        (verifyStoredCertToken(row.cert.verifyToken, token) ||
+          verifyCertToken(row.cert.eventId, row.cert.certId, row.cert.memberEmail, token))
       ) {
         const cfg = normalizeCertConfig(row.eventCert);
         status = row.cert.revoked ? 'revoked' : 'verified';
