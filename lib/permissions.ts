@@ -3,6 +3,7 @@ export interface OrganizerPermissions {
   viewTeams?: boolean;
   viewContacts?: boolean;
   managePayments?: boolean;
+  manageCertificates?: boolean;
 }
 
 export function maskPhone(phone: string): string {

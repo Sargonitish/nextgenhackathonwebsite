@@ -175,11 +175,31 @@ export interface EventBulkEmailJob {
   startedAt: string | null;
 }
 
+export interface EventCertificateConfig {
+  enabled: boolean;
+  templateUrl: string;
+  nameX: number;
+  nameY: number;
+  maxWidthPercent: number;
+  fontSize: number;
+  fontColor: string;
+  fontFamily: 'Space Grotesk' | 'Inter' | 'Lora' | 'JetBrains Mono';
+  verifyEnabled: boolean;
+  qrX: number;
+  qrY: number;
+  qrSize: number;
+  eligibility: 'checked_in_members' | 'checked_in_teams' | 'verified_teams';
+  issuerName: string;
+  issueDate: string;
+  publicNote: string;
+}
+
 export interface OrganizerPermissions {
   checkin: boolean;
   viewTeams: boolean;
   viewContacts: boolean;
   managePayments: boolean;
+  manageCertificates?: boolean;
 }
 
 export interface EmailTemplateSections {
@@ -248,6 +268,7 @@ export const events = pgTable('events', {
   sponsors: jsonb('sponsors').$type<SponsorData[]>().notNull().default([]),
   gallery: jsonb('gallery').$type<GalleryItemData[]>().notNull().default([]),
   faqs: jsonb('faqs').$type<FaqItemData[]>().notNull().default([]),
+  certificate: jsonb('certificate').$type<EventCertificateConfig | null>(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -420,7 +441,7 @@ export const emailTemplates = pgTable(
       .notNull()
       .references(() => events.id, { onDelete: 'cascade' }),
     key: text('key')
-      .$type<'confirmation' | 'reminder' | 'waitlist' | 'update' | 'custom'>()
+      .$type<'confirmation' | 'reminder' | 'waitlist' | 'update' | 'custom' | 'certificate-ready'>()
       .notNull(),
     name: text('name').notNull(),
     subject: text('subject').notNull(),
@@ -457,4 +478,84 @@ export const emailLogs = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('email_logs_event_created_idx').on(t.eventId, t.createdAt)]
+);
+
+export const certificates = pgTable(
+  'certificates',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    certId: text('cert_id').notNull().unique(),
+    eventId: text('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    teamRecordId: text('team_record_id')
+      .notNull()
+      .references(() => teams.id, { onDelete: 'cascade' }),
+    teamCode: text('team_code').notNull(),
+    teamName: text('team_name').notNull(),
+    memberId: text('member_id').notNull(),
+    memberName: text('member_name').notNull(),
+    memberEmail: text('member_email').notNull(),
+    track: text('track').notNull(),
+    verifyToken: text('verify_token').notNull(),
+    issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
+    revoked: boolean('revoked').notNull().default(false),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedBy: jsonb('revoked_by').$type<{
+      id: string;
+      name: string;
+      role: 'admin' | 'organizer';
+    } | null>(),
+    revokeReason: text('revoke_reason'),
+    downloadCount: integer('download_count').notNull().default(0),
+    firstDownloadedAt: timestamp('first_downloaded_at', { withTimezone: true }),
+    lastDownloadedAt: timestamp('last_downloaded_at', { withTimezone: true }),
+    emailStatus: text('email_status')
+      .$type<'not_sent' | 'sending' | 'sent' | 'failed'>()
+      .notNull()
+      .default('not_sent'),
+    emailClaimedAt: timestamp('email_claimed_at', { withTimezone: true }),
+    emailSentAt: timestamp('email_sent_at', { withTimezone: true }),
+    emailSendCount: integer('email_send_count').notNull().default(0),
+    emailLastError: text('email_last_error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('certificates_event_idx').on(t.eventId),
+    index('certificates_event_email_status_idx').on(t.eventId, t.emailStatus),
+    uniqueIndex('certificates_event_team_email_uidx').on(
+      t.eventId,
+      t.teamRecordId,
+      t.memberEmail
+    ),
+  ]
+);
+
+export const certificateAuditLogs = pgTable(
+  'certificate_audit_logs',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    actorId: text('actor_id').notNull(),
+    actorName: text('actor_name').notNull(),
+    actorRole: text('actor_role').$type<'admin' | 'organizer'>().notNull(),
+    action: text('action')
+      .$type<
+        | 'cert_config_updated'
+        | 'cert_template_updated'
+        | 'cert_emails_sent'
+        | 'cert_revoked'
+        | 'cert_reinstated'
+        | 'cert_csv_exported'
+      >()
+      .notNull(),
+    targetCertId: text('target_cert_id'),
+    details: text('details').notNull().default(''),
+    ip: text('ip').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('cert_audit_logs_event_created_idx').on(t.eventId, t.createdAt)]
 );

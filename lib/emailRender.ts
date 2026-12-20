@@ -238,6 +238,7 @@ export interface RenderEmailParams {
     }[];
   };
   recipientName?: string;
+  ticketLinkOverride?: string;
   siteUrl: string;
   qrSrc?: string; // e.g. 'cid:ticket-qr' or data URL in browser preview
 }
@@ -256,7 +257,9 @@ export function renderEmailFromTemplate(params: RenderEmailParams): RenderedEmai
   const leaderName = leader?.name || 'Team Leader';
   const memberName = params.recipientName || leaderName;
   const cleanSiteUrl = siteUrl.replace(/\/+$/, '');
-  const ticketLink = `${cleanSiteUrl}/register/success/${encodeURIComponent(team.teamId)}?token=${encodeURIComponent(team.checkinToken)}`;
+  const ticketLink =
+    params.ticketLinkOverride ||
+    `${cleanSiteUrl}/register/success/${encodeURIComponent(team.teamId)}?token=${encodeURIComponent(team.checkinToken)}`;
 
   let eventDate = event.emailSettings?.eventDateText?.trim() || '';
   if (!eventDate && event.timer?.scheduledStart) {

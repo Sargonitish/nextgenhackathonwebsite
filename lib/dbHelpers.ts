@@ -9,7 +9,13 @@ import {
   type teams,
 } from '@/db';
 
-export type EmailTemplateKey = 'confirmation' | 'reminder' | 'waitlist' | 'update' | 'custom';
+export type EmailTemplateKey =
+  | 'confirmation'
+  | 'reminder'
+  | 'waitlist'
+  | 'update'
+  | 'custom'
+  | 'certificate-ready';
 
 export function withId<T extends { id: string }>(row: T): T & { _id: string } {
   return { ...row, _id: row.id };
@@ -177,6 +183,25 @@ export const DEFAULT_EMAIL_TEMPLATES: Record<EmailTemplateKey, DefaultTemplateSe
       date: false,
       qr: false,
       ticketLink: true,
+      rulesNote: false,
+    },
+  },
+  'certificate-ready': {
+    key: 'certificate-ready',
+    name: 'Certificate Ready Notification',
+    subject: '[{{eventName}}] Your Certificate is Ready — {{memberName}}',
+    heading: 'Your Certificate for {{eventName}} is Ready',
+    bodyMarkdown:
+      'Hi {{memberName}},\n\nThank you for participating with team **{{teamName}}** in **{{eventName}}**.\n\nYour verified certificate is now ready to preview and download as PNG or PDF on the certificate portal:\n\n[Open Certificate Portal]({{ticketLink}})\n\nVerify using your registered Google account or your email + Team ID.',
+    footerText: 'Issued by the {{eventName}} Organizing Committee.',
+    rulesNoteMarkdown: '',
+    sections: {
+      members: false,
+      track: true,
+      venue: false,
+      date: true,
+      qr: false,
+      ticketLink: false,
       rulesNote: false,
     },
   },

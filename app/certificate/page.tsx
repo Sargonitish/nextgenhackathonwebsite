@@ -1,0 +1,425 @@
+'use client';
+
+import { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import {
+  ArrowLeft,
+  Award,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  Mail,
+  Search,
+  ShieldCheck,
+} from 'lucide-react';
+import type { EventCertificateConfig } from '@/db/schema';
+import GoogleSignInButton, {
+  type GoogleVerifiedUser,
+} from '@/components/public/GoogleSignInButton';
+import CertificateCanvas from '@/components/shared/CertificateCanvas';
+
+export const dynamic = 'force-dynamic';
+
+interface PublicCertEvent {
+  id: string;
+  name: string;
+  slug: string;
+  isActive: boolean;
+  eligibility: EventCertificateConfig['eligibility'];
+  issuerName: string;
+  issueDate: string;
+  publicNote: string;
+}
+
+interface LookupResult {
+  certificate: {
+    certId: string;
+    memberName: string;
+    memberEmail: string;
+    teamName: string;
+    track: string;
+    issuedAt: string;
+    downloadProof: string;
+  };
+  config: EventCertificateConfig;
+  event: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+  verifyUrl: string;
+}
+
+function eligibilityLabel(el: PublicCertEvent['eligibility']): string {
+  if (el === 'checked_in_members') return 'Checked-in participants';
+  if (el === 'checked_in_teams') return 'Checked-in teams';
+  return 'Verified teams';
+}
+
+function CertificatePortalContent() {
+  const searchParams = useSearchParams();
+  const initialSlug = searchParams.get('event') || '';
+
+  const [events, setEvents] = useState<PublicCertEvent[]>([]);
+  const [selectedEventId, setSelectedEventId] = useState<string>('');
+  const [loadingEvents, setLoadingEvents] = useState(true);
+
+  const [email, setEmail] = useState('');
+  const [teamCode, setTeamCode] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<LookupResult | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/public/certificate')
+      .then((r) => r.json())
+      .then((data) => {
+        if (!active) return;
+        const list: PublicCertEvent[] = data.events || [];
+        setEvents(list);
+        if (list.length > 0) {
+          const matched = initialSlug
+            ? list.find((ev) => ev.slug.toLowerCase() === initialSlug.toLowerCase())
+            : null;
+          setSelectedEventId((matched || list[0]).id);
+        }
+      })
+      .catch(() => {
+        if (active) setError('Unable to load certificate editions.');
+      })
+      .finally(() => {
+        if (active) setLoadingEvents(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialSlug]);
+
+  const selectedEvent = events.find((e) => e.id === selectedEventId) || null;
+
+  const performLookup = async (payload: {
+    googleCredential?: string;
+    email?: string;
+    teamCode?: string;
+  }) => {
+    if (!selectedEventId) return;
+    setSubmitting(true);
+    setError(null);
+    setResult(null);
+
+    try {
+      const res = await fetch('/api/public/certificate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: selectedEventId,
+          ...payload,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Could not retrieve certificate.');
+        return;
+      }
+      setResult(data);
+    } catch {
+      setError('Network error while looking up certificate.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleManualSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    performLookup({ email: email.trim(), teamCode: teamCode.trim() });
+  };
+
+  const handleGoogleSuccess = (user: GoogleVerifiedUser) => {
+    if (!user.token) {
+      setError('Google sign-in did not return an ID token.');
+      return;
+    }
+    performLookup({ googleCredential: user.token });
+  };
+
+  const handleRecordDownload = async () => {
+    if (!result) return;
+    try {
+      await fetch('/api/public/certificate/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          certId: result.certificate.certId,
+          email: result.certificate.memberEmail,
+          downloadProof: result.certificate.downloadProof,
+        }),
+      });
+    } catch {
+      // Non-blocking metrics update
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-navy text-offwhite font-inter">
+      <header className="border-b border-rule bg-[#12141C]">
+        <div className="mx-auto max-w-6xl px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-muted hover:text-signal transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Home</span>
+          </Link>
+          <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-signal">
+            <Award className="w-4 h-4" />
+            <span>Certificate Portal</span>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 sm:px-8 py-10 sm:py-14 space-y-10">
+        <div className="max-w-2xl space-y-3">
+          <div className="font-mono text-xs uppercase tracking-[0.16em] text-signal">
+            VERIFIED CREDENTIALS
+          </div>
+          <h1 className="font-grotesk text-3xl sm:text-5xl font-bold tracking-tight text-offwhite">
+            Download Your Certificate
+          </h1>
+          <p className="text-sm sm:text-base text-muted leading-relaxed">
+            Select your hackathon edition, verify your participant identity, and download a
+            QR-verified PNG or PDF certificate.
+          </p>
+        </div>
+
+        {loadingEvents ? (
+          <div className="border border-rule bg-[#12141C] p-10 flex items-center gap-3 font-mono text-xs text-muted">
+            <Loader2 className="w-4 h-4 animate-spin text-signal" />
+            Loading available certificate editions...
+          </div>
+        ) : events.length === 0 ? (
+          <div className="border border-rule bg-[#12141C] p-8 space-y-3">
+            <h2 className="font-grotesk text-xl font-bold text-offwhite">
+              Certificates Not Published Yet
+            </h2>
+            <p className="text-sm text-muted">
+              No hackathon editions currently have public certificates enabled. Check back after
+              the event concludes or contact the organizing team.
+            </p>
+            <Link
+              href="/"
+              className="inline-flex items-center justify-center min-h-[44px] px-5 bg-signal text-signal-ink font-mono text-xs font-bold uppercase tracking-wider"
+            >
+              Return Home
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Left: Edition + Lookup */}
+            <div className="lg:col-span-5 space-y-6">
+              <div className="border border-rule bg-[#12141C] p-6 space-y-4">
+                <div>
+                  <label className="block font-mono text-[11px] uppercase tracking-wider text-muted mb-2">
+                    1. Select Event Edition
+                  </label>
+                  <div className="space-y-2">
+                    {events.map((ev) => {
+                      const active = ev.id === selectedEventId;
+                      return (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedEventId(ev.id);
+                            setResult(null);
+                            setError(null);
+                          }}
+                          className={`w-full text-left p-3.5 border transition-colors ${
+                            active
+                              ? 'border-signal bg-signal/10'
+                              : 'border-rule bg-[#0A0B0F] hover:border-white/25'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-grotesk font-semibold text-sm text-offwhite">
+                              {ev.name}
+                            </span>
+                            {ev.isActive && (
+                              <span className="px-2 py-0.5 bg-signal text-signal-ink font-mono text-[10px] font-bold uppercase">
+                                Current
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 font-mono text-[11px] text-muted">
+                            Eligibility: {eligibilityLabel(ev.eligibility)}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {selectedEvent?.publicNote && (
+                  <div className="p-3 border border-rule bg-[#0A0B0F] font-mono text-xs text-muted leading-relaxed">
+                    {selectedEvent.publicNote}
+                  </div>
+                )}
+              </div>
+
+              <div className="border border-rule bg-[#12141C] p-6 space-y-5">
+                <div>
+                  <div className="font-mono text-[11px] uppercase tracking-wider text-signal mb-2">
+                    2. Verify Identity
+                  </div>
+                  <GoogleSignInButton
+                    onSuccess={handleGoogleSuccess}
+                    onError={(msg) => setError(msg)}
+                    label="CONTINUE WITH GOOGLE"
+                  />
+                </div>
+
+                <div className="relative flex items-center py-1">
+                  <div className="flex-grow border-t border-rule" />
+                  <span className="mx-3 font-mono text-[10px] uppercase tracking-widest text-muted">
+                    Or Email + Team ID
+                  </span>
+                  <div className="flex-grow border-t border-rule" />
+                </div>
+
+                <form onSubmit={handleManualSubmit} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="cert-email"
+                      className="block font-mono text-xs uppercase tracking-wider text-muted mb-1.5"
+                    >
+                      Registered Email
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-muted absolute left-3 top-3" />
+                      <input
+                        id="cert-email"
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="participant@college.edu"
+                        className="w-full pl-9 pr-3 py-2.5 bg-[#0A0B0F] border border-rule text-sm text-offwhite font-mono focus:outline-none focus:border-signal"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="cert-team-id"
+                      className="block font-mono text-xs uppercase tracking-wider text-muted mb-1.5"
+                    >
+                      Team ID
+                    </label>
+                    <input
+                      id="cert-team-id"
+                      type="text"
+                      required
+                      value={teamCode}
+                      onChange={(e) => setTeamCode(e.target.value.toUpperCase())}
+                      placeholder="HACKX-001"
+                      className="w-full px-3 py-2.5 bg-[#0A0B0F] border border-rule text-sm text-offwhite font-mono uppercase focus:outline-none focus:border-signal"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-5 bg-signal text-signal-ink font-mono text-xs font-bold uppercase tracking-wider hover:opacity-90 disabled:opacity-50"
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Verifying...
+                      </>
+                    ) : (
+                      <>
+                        <Search className="w-4 h-4" />
+                        Find My Certificate
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                {error && (
+                  <div className="p-3.5 border border-red-500/40 bg-red-500/10 font-mono text-xs text-red-300">
+                    {error}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right: Live Preview & Download */}
+            <div className="lg:col-span-7 space-y-4">
+              {result ? (
+                <div className="border border-rule bg-[#12141C] p-5 sm:p-6 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-rule">
+                    <div>
+                      <div className="inline-flex items-center gap-1.5 font-mono text-xs text-emerald-400">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Verified for {result.certificate.memberName}</span>
+                      </div>
+                      <div className="font-mono text-xs text-muted mt-1">
+                        {result.certificate.teamName} &middot; {result.certificate.track}
+                      </div>
+                    </div>
+                    <Link
+                      href={`/verify/${encodeURIComponent(result.certificate.certId)}?token=${encodeURIComponent(
+                        new URL(result.verifyUrl).searchParams.get('token') || ''
+                      )}`}
+                      target="_blank"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-rule font-mono text-[11px] text-offwhite hover:border-signal"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-signal" />
+                      <span>Verify Link</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </Link>
+                  </div>
+
+                  <CertificateCanvas
+                    config={result.config}
+                    participantName={result.certificate.memberName}
+                    verifyUrl={result.verifyUrl}
+                    fileBaseName={`${result.certificate.memberName.replace(/[^a-zA-Z0-9]+/g, '_')}_${result.event.slug}`}
+                    showDownloads
+                    onAfterDownload={handleRecordDownload}
+                  />
+                </div>
+              ) : (
+                <div className="border border-rule bg-[#12141C] p-10 sm:p-14 text-center space-y-3">
+                  <Award className="w-10 h-10 text-signal mx-auto" />
+                  <h2 className="font-grotesk text-xl font-bold text-offwhite">
+                    Your Certificate Preview Appears Here
+                  </h2>
+                  <p className="text-sm text-muted max-w-md mx-auto">
+                    Sign in with Google or enter your registered email and Team ID to generate your
+                    QR-verified PNG and PDF certificate.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default function CertificatePortalPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-navy flex items-center justify-center font-mono text-xs text-muted">
+          Loading certificate portal...
+        </div>
+      }
+    >
+      <CertificatePortalContent />
+    </Suspense>
+  );
+}

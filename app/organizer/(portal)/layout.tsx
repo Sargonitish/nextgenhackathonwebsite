@@ -12,6 +12,7 @@ import {
   Shield,
   Loader2,
   CreditCard,
+  Award,
   Menu,
   X,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ interface OrganizerProfile {
     viewTeams: boolean;
     viewContacts: boolean;
     managePayments?: boolean;
+    manageCertificates?: boolean;
   };
 }
 
@@ -87,6 +89,7 @@ function OrganizerPortalShell({
   const canCheckin = profile?.permissions?.checkin ?? true;
   const canViewTeams = profile?.permissions?.viewTeams ?? true;
   const canManagePayments = Boolean(profile?.permissions?.managePayments);
+  const canManageCertificates = Boolean(profile?.permissions?.manageCertificates);
   const isPendingPaymentsTab =
     pathname === '/organizer/teams' && searchParams.get('paymentStatus') === 'pending';
 
@@ -111,6 +114,13 @@ function OrganizerPortalShell({
       icon: CreditCard,
       active: isPendingPaymentsTab,
       show: canManagePayments && canViewTeams,
+    },
+    {
+      label: 'Certificates',
+      href: '/organizer/certificates',
+      icon: Award,
+      active: pathname === '/organizer/certificates',
+      show: canManageCertificates,
     },
     {
       label: 'Desk QR Scanner',

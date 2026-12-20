@@ -144,6 +144,12 @@ export default function SwissFooter({
               >
                 Venue
               </a>
+              <Link
+                href="/certificate"
+                className="min-h-[40px] inline-flex items-center text-muted hover:text-ink transition-colors"
+              >
+                Certificates
+              </Link>
               <a
                 href="/#faq"
                 className="min-h-[40px] inline-flex items-center text-muted hover:text-ink transition-colors"

@@ -33,7 +33,10 @@ export async function middleware(request: NextRequest) {
   }
 
   // 2. Determine target route protection level
-  const isAdminPath = pathname.startsWith('/admin') || pathname.startsWith('/api/admin');
+  const isAdminPath =
+    pathname.startsWith('/admin') ||
+    pathname.startsWith('/certificates-admin') ||
+    pathname.startsWith('/api/admin');
   const isOrganizerPath =
     (pathname.startsWith('/organizer') && !pathname.startsWith('/organizer/login') && !pathname.startsWith('/organizer/signup')) ||
     pathname.startsWith('/api/organizer');
