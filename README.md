@@ -1,11 +1,11 @@
-# HackX — Full-Stack College Hackathon Website & Operations Engine
+# HackX — Full-Stack College Hackathon Website, Certificate Studio & Operations Engine
 
-> A production-ready, reusable **College Hackathon Website, Registration Wizard, Paid UPI Verification Engine, Email Dispatcher & Operations Platform** built with **Next.js 14 (App Router)**, **TypeScript 5**, **Tailwind CSS**, **MongoDB (Mongoose 8)**, **Cloudinary**, and **Gmail SMTP**.
+> A production-ready, reusable **College Hackathon Website, Registration Wizard, Paid UPI Verification Engine, Certificate Generator & QR Verification Studio, Email Dispatcher & Operations Platform** built with **Next.js 14 (App Router)**, **TypeScript 5**, **Tailwind CSS**, **Neon Postgres (Drizzle ORM)**, **Cloudinary**, and **Gmail SMTP**.
 
 [![Next.js 14](https://img.shields.io/badge/Next.js-14.2-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![TypeScript 5](https://img.shields.io/badge/TypeScript-5.7-blue?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-38B2AC?style=for-the-badge&logo=tailwind-css)](https://tailwindcss.com/)
-[![MongoDB Atlas](https://img.shields.io/badge/MongoDB-Atlas_M0-47A248?style=for-the-badge&logo=mongodb)](https://www.mongodb.com/atlas)
+[![Neon Postgres](https://img.shields.io/badge/Neon-Postgres_+_Drizzle_ORM-00E599?style=for-the-badge&logo=postgresql)](https://neon.tech/)
 [![Edge JWT](https://img.shields.io/badge/Auth-Jose_JWT_+_2FA_TOTP-red?style=for-the-badge)](https://github.com/panva/jose)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 
@@ -19,9 +19,10 @@
 - [System Architecture](#system-architecture)
 - [Core Workflows](#core-workflows)
   - [1. Multi-Step Registration & Paid UPI Verification](#1-multi-step-registration--paid-upi-verification)
-  - [2. Desk Check-In & Payment Gate](#2-desk-check-in--payment-gate)
-  - [3. Organizer Roles & Payment Approver RBAC](#3-organizer-roles--payment-approver-rbac)
-  - [4. Admin-Controlled Gmail SMTP Email System](#4-admin-controlled-gmail-smtp-email-system)
+  - [2. Certificate Generator, QR Verification & Chunked Dispatch](#2-certificate-generator-qr-verification--chunked-dispatch)
+  - [3. Desk Check-In & Payment Gate](#3-desk-check-in--payment-gate)
+  - [4. Organizer Roles & Granular RBAC](#4-organizer-roles--granular-rbac)
+  - [5. Admin-Controlled Gmail SMTP Email System](#5-admin-controlled-gmail-smtp-email-system)
 - [Page-by-Page Guide](#page-by-page-guide)
 - [Role-Based Access Control (RBAC) Matrix](#role-based-access-control-rbac-matrix)
 - [Project Structure](#project-structure)
@@ -30,7 +31,7 @@
   - [2. Clone & Install](#2-clone--install)
   - [3. Create Free Cloud Accounts & Keys](#3-create-free-cloud-accounts--keys)
   - [4. Configure `.env.local`](#4-configure-envlocal)
-  - [5. Seed Demo Data & Start Locally](#5-seed-demo-data--start-locally)
+  - [5. Push Drizzle Schema, Seed Demo Data & Start Locally](#5-push-drizzle-schema-seed-demo-data--start-locally)
   - [6. First-Time Admin Enrollment (`/admin/setup`)](#6-first-time-admin-enrollment-adminsetup)
 - [Zero-Cost Production Deployment (Vercel)](#zero-cost-production-deployment-vercel)
 - [License & Author](#license--author)
@@ -39,23 +40,27 @@
 
 ## Overview & Design System
 
-HackX replaces disconnected Google Forms, manual spreadsheets, and ad-hoc ticket tools with one cohesive, zero-cost serverless platform:
+HackX (`v2.0.0`) replaces disconnected Google Forms, manual spreadsheets, and ad-hoc ticket/certificate tools with one cohesive serverless platform:
 
-- **Public Homepage (`/`) & Track Pages (`/tracks/[slug]`)**:
-  - Built in a **Swiss Paper Manifesto** aesthetic (`bg-paper`, `text-ink`, `bg-signal` terracotta accents) with an interactive **Particle Cloak** canvas on desktop (automatically static on touch devices to keep mobile scrolling and typing fast).
-  - Single-page layout with sticky navigation, live announcement ticker, duration-aware hero & schedule, dedicated `/tracks/[slug]` detail pages, **Venue & Map**, **FAQ directly before the footer**, and an Astryx-structured footer with editable developer credit.
+- **Dark Architectural Studio UI (`#0A0B0F` + `#12141C` + `#F5F5F7` + `#EA580C`)**:
+  - Unified dark studio palette across public, organizer, and admin routes with `Space Grotesk` / `Bricolage Grotesque` display typography and `JetBrains Mono` technical labels.
+  - **Public Homepage (`/`)**: Interactive **3D Floating Metallic Builder Pass (`HeroBadge3D`)** with pure CSS 3D transforms, pointer tilt, and reduced-motion / coarse-pointer fallbacks, layered over a white **Particle Cloak** canvas background (`ParticleCloak`, static on touch devices).
+  - Single-page layout with sticky navigation, live announcement ticker, duration-aware hero & schedule, dedicated `/tracks/[slug]` detail pages, **Venue & Map**, **FAQ**, and an editable developer-credit footer.
 - **Multi-Step Team Registration (`/register`)**:
   - Google Sign-In authentication verified server-side via `jose` against Google's JWKS.
   - **2 steps (Free Mode)**: Team Identity & Track -> Team Roster + Rules Agreement.
-  - **3 steps (Paid Mode)**: Adds **Registration Fee & UPI Payment** with a large centered scannable QR code, copyable UPI ID, mobile `upi://pay` deep-link button, UTR validation, and authenticated Cloudinary receipt upload (magic-byte checked, max 3 MB).
+  - **3 steps (Paid Mode)**: Adds **Registration Fee & UPI Payment** with a centered scannable QR code, copyable UPI ID, mobile `upi://pay` deep-link button, UTR validation, and authenticated Cloudinary receipt upload (magic-byte checked, max 3 MB).
+- **Certificate Generator & QR Verification (`/certificate`, `/verify/[certId]`, `/certificates-admin`)**:
+  - **Public Certificate Portal (`/certificate`)**: Multi-edition selector, identity verification via **Google Sign-In** or **Email + Team ID** (Postgres rate-limited), live high-DPI Canvas preview (`CertificateCanvas`) with webfont loading and centered name auto-fit, plus **Download PNG** and aspect-matched **Download PDF** (`jsPDF`).
+  - **Public QR Verification (`/verify/[certId]?token=...`)**: `force-dynamic` credential verification using 128-bit constant-time comparison (`CERT_VERIFY_SECRET` HMAC + persisted `verify_token`), supporting explicit revocation without leaking `teamCode` or `downloadCount` publicly.
+  - **Standalone Certificate Admin Studio (`/certificates-admin`)**: Dedicated full-width SuperAdmin workspace (separate from the main `/admin` sidebar) for uploading PNG/JPG/WebP templates, interactive click-to-place Name & QR coordinates, eligibility rules, editable `certificate-ready` email templates, chunked batch email dispatch (atomic `'sending'` claims), revocation/reinstatement, formula-safe CSV export, and audit logs.
 - **QR Ticket & Self-Serve Recovery (`/register/success/[teamId]`, `/find-registration`)**:
   - Thermal receipt printer QR badge for `free` and `verified` teams.
   - `pending` and `rejected` teams never receive QR tokens until verified; `rejected` teams can resubmit a corrected UTR and screenshot atomically using their owning Google account.
-- **Upgraded Organizer Portal (`/organizer`, `/organizer/teams`)**:
-  - Spacious sidebar shell (desktop) and drawer (mobile), role-aware Ops Dashboard, and a **Master-Detail Split Inspector** on `/organizer/teams`.
-  - Supports **Payment & Registration Approver** organizers (`managePayments` permission) who can inspect full team contacts, view 5-minute signed payment screenshots, verify or reject pending payments, and resend confirmation emails with full audit logging.
+- **Organizer Portal (`/organizer`, `/organizer/teams`, `/organizer/certificates`)**:
+  - Spacious sidebar shell (desktop) and drawer (mobile), role-aware Ops Dashboard, Master-Detail Split Inspector on `/organizer/teams`, and permission-gated `/organizer/certificates` workspace (`manageCertificates`).
 - **Admin Operations Engine (`/admin/*`)**:
-  - Multi-edition event CMS, Paid Mode configuration, Email template editor with live desktop/mobile/dark preview and version history, Bulk email dispatch, Security & 2FA TOTP logs, and Hold-to-Delete safeguards.
+  - Multi-edition event CMS, Paid Mode configuration, Email template editor with live preview and version history, Bulk email dispatch, Security & 2FA TOTP logs, and Hold-to-Delete safeguards.
 - **Interactive 404 Mini-Game (`app/not-found.tsx`)**:
   - "WARP DRIVE FAILURE" canvas hyperspace game with keyboard/mouse/touch controls, `prefers-reduced-motion` Calm Mode, and instant `[ ← HOME ]` escape hatch.
 
@@ -65,13 +70,15 @@ HackX replaces disconnected Google Forms, manual spreadsheets, and ad-hoc ticket
 
 ```mermaid
 flowchart TD
-    subgraph Client["Frontend (Next.js 14 App Router)"]
-        PublicHome["/ & /tracks/[slug]\n(Swiss Paper + ParticleCloak)"]
+    subgraph Client["Frontend (Next.js 14 App Router — Dark Architectural Studio)"]
+        PublicHome["/ & /tracks/[slug]\n(3D HeroBadge3D + White ParticleCloak)"]
+        CertPortal["/certificate & /verify/[certId]\n(Canvas PNG/PDF + 128-bit QR Verify)"]
         RegisterWizard["/register\n(2-Step Free / 3-Step Paid Wizard)"]
         TicketViews["/register/success/[teamId] & /find-registration\n(QR Ticket / Pending / Resubmit)"]
         LiveStage["/live\n(Dynamic Duration Countdown)"]
         CheckinDesk["/checkin\n(Camera QR Scanner + Payment Gate)"]
-        OrgPortal["/organizer/*\n(Sidebar + Split Team & Payment Inspector)"]
+        OrgPortal["/organizer/*\n(Teams, Payments & Certificates Console)"]
+        CertAdmin["/certificates-admin\n(Standalone SuperAdmin Certificate Studio)"]
         AdminSuite["/admin/*\n(CMS, Paid Settings, Emails, RBAC, 2FA)"]
     end
 
@@ -79,21 +86,23 @@ flowchart TD
         EdgeMW["Edge Middleware (middleware.ts)"]
         JWT["Jose JWT + TOTP 2FA (lib/auth.ts)"]
         GoogleAuth["Google ID Token JWKS (lib/googleAuth.ts)"]
+        CertCrypto["128-bit HMAC + Timing-Safe (lib/certificate.ts)"]
         Masking["Role & Field Projection (lib/permissions.ts)"]
     end
 
-    subgraph Cloud["Zero-Cost Cloud Services"]
-        Mongo[("MongoDB Atlas M0\n(Events, Teams, Organizers, Admins, EmailLogs, RateLimits)")]
-        Cloudinary[("Cloudinary Free Tier\n(Public Assets + Authenticated Payment Receipts)")]
-        Gmail["Gmail SMTP (Nodemailer)\n(CID QR Confirmation & Bulk Dispatch)"]
+    subgraph Cloud["Zero-Cost Serverless Cloud Services"]
+        Postgres[("Neon Postgres + Drizzle ORM\n(Events, Teams, Certificates, AuditLogs, RateLimits)")]
+        Cloudinary[("Cloudinary Free Tier\n(Templates, Assets + Authenticated Receipts)")]
+        Gmail["Gmail SMTP (Nodemailer)\n(CID QR Tickets & Chunked Certificate Emails)"]
     end
 
-    PublicHome & LiveStage --> Mongo
-    RegisterWizard & TicketViews --> GoogleAuth --> Mongo
+    PublicHome & LiveStage --> Postgres
+    CertPortal --> GoogleAuth --> CertCrypto --> Postgres
+    RegisterWizard & TicketViews --> GoogleAuth --> Postgres
     RegisterWizard --> Cloudinary
-    CheckinDesk & OrgPortal & AdminSuite --> EdgeMW --> JWT --> Masking --> Mongo
-    AdminSuite & OrgPortal --> Cloudinary
-    AdminSuite & OrgPortal --> Gmail
+    CheckinDesk & OrgPortal & AdminSuite & CertAdmin --> EdgeMW --> JWT --> Masking --> Postgres
+    AdminSuite & OrgPortal & CertAdmin --> Cloudinary
+    AdminSuite & OrgPortal & CertAdmin --> Gmail
 ```
 
 ---
@@ -115,27 +124,34 @@ flowchart LR
     Review -- Reject --> Rejected["Atomic -> rejected\nOwner Resubmits UTR & Screenshot"]
 ```
 
-### 2. Desk Check-In & Payment Gate
+### 2. Certificate Generator, QR Verification & Chunked Dispatch
+
+- **Eligibility Sync (`syncEligibleCertificates`)**: Materializes `certificates` rows atomically using Postgres `counters` (`HACKX-CERT-000001`, etc.) for eligible participants (`checked_in_members`, `checked_in_teams`, or `verified_teams`), ensuring consistent `issuedAt` timestamps across teammates.
+- **Public Lookup (`/certificate`)**: Rate-limited per IP and `(eventId, email)` in Postgres (`rate_limits` table); requires either a verified **Google ID token** or **`email + teamCode`**. Exports high-DPI PNG (`toBlob`) and aspect-matched PDF (`jsPDF`), recording downloads via a short-lived signed `downloadProof`.
+- **QR Verification (`/verify/[certId]?token=...`)**: Constant-time 32-hex-char check against the persisted `verify_token` and HMAC (`CERT_VERIFY_SECRET`), displaying `VERIFIED`, `REVOKED`, or neutral `INVALID` without leaking `teamCode` or `downloadCount`.
+- **Chunked Bulk Email Dispatch**: Atomically claims `10–25` recipients at a time (`email_status = 'sending'` with 5-minute stale-claim recovery) to prevent double-sends and stay well inside Vercel function timeouts, linking to `/certificate?event=<slug>` with zero PII in URLs.
+
+### 3. Desk Check-In & Payment Gate
 
 - Staff scan participant QR badges or search by Team ID at `/checkin`.
-- `free` and `verified` teams (including legacy teams with no `paymentStatus` field) check in normally and record individual member attendance.
-- `pending` and `rejected` teams are blocked (`403 PAYMENT_UNVERIFIED`) unless a **Super Admin** explicitly checks **Admin Override**, which is audit-logged in `LoginLog`.
+- `free` and `verified` teams check in normally and record individual member attendance.
+- `pending` and `rejected` teams are blocked (`403 PAYMENT_UNVERIFIED`) unless a **Super Admin** explicitly checks **Admin Override**, which is audit-logged.
 
-### 3. Organizer Roles & Payment Approver RBAC
+### 4. Organizer Roles & Granular RBAC
 
 - Applicants sign up at `/organizer/signup` (selecting a preferred duty such as `Registration Desk` or `Finance & Payment Verification`).
-- Every new organizer starts as `status: 'pending'` with `managePayments: false`.
+- Every new organizer starts as `status: 'pending'` with `managePayments: false` and `manageCertificates: false`.
 - **Only an Admin** in `/admin/organizers` can approve an organizer and grant granular permissions:
   - `checkin`: Access `/checkin` scanner.
   - `viewTeams`: Access `/organizer/teams` roster.
   - `viewContacts`: View unmasked student emails and phone numbers.
-  - `managePayments`: Access full registration & payment info, view 5-minute signed screenshots, **verify** payments, **reject pending** payments (corrections to `verified` teams remain Admin-only), and send **confirmation** emails (capped at 3/day per team with an atomic concurrency lock). Every action is audit-logged to `LoginLog`.
+  - `managePayments`: Inspect signed screenshots, **verify** payments, **reject pending** payments, and send confirmation emails (capped at 3/day per team).
+  - `manageCertificates`: Access `/organizer/certificates` to edit certificate layout/settings, revoke/reinstate certificates, export CSV, and trigger chunked certificate emails for the active event (global `EmailTemplate` editing stays SuperAdmin-only).
 
-### 4. Admin-Controlled Gmail SMTP Email System
+### 5. Admin-Controlled Gmail SMTP Email System
 
 - Configured per event under **Admin -> Settings** (`enabled`, `confirmationMode: auto | manual`, `recipients: leader | all_members`, `dailyLimit`).
-- Templates edited in **Admin -> Emails** with Markdown toolbar, placeholder chips, Desktop/Mobile & Light/Dark live preview, and 5-version rollback history.
-- Confirmation emails attach the team's check-in QR as an inline `cid:ticket-qr` PNG buffer (compatible with Gmail) plus a backup ticket link.
+- Templates (`confirmation`, `reminder`, `waitlist`, `update`, `custom`, `certificate-ready`) are edited with Markdown + safe HTML escaping (`lib/emailRender.ts`), live preview, and version history.
 
 ---
 
@@ -143,32 +159,34 @@ flowchart LR
 
 | Route | Audience | Purpose |
 |---|---|---|
-| `/` | Public | Swiss Paper landing page: Hero, Prizes, Tracks, Schedule, Rules, Coordinators, Sponsors, Gallery, CTA, Venue, FAQ, Footer |
+| `/` | Public | Dark Architectural Studio homepage: 3D HeroBadge3D, ParticleCloak, Prizes, Tracks, Schedule, Rules, Coordinators, Sponsors, Gallery, CTA, Venue, FAQ, Footer |
 | `/tracks/[slug]` | Public | Detailed innovation track specification, problem context, judging criteria, and pre-filled Register link |
 | `/register` | Participants | Multi-step registration wizard (2-step Free / 3-step Paid) with Google Sign-In |
 | `/register/success/[teamId]` | Participants | Thermal receipt QR pass (`free`/`verified`), Pending notice, or Google-authenticated Resubmit form (`rejected`) |
 | `/find-registration` | Participants | Recover team pass or check payment status via Google Sign-In or Leader Email + Phone |
+| `/certificate` | Public | Standalone Certificate Portal: select edition, verify via Google or Email + Team ID, preview & download PNG / PDF |
+| `/verify/[certId]` | Public | Constant-time QR credential verification (`VERIFIED` / `REVOKED` / `INVALID`) |
 | `/live` | Auditorium / Public | Synchronized full-screen flip-clock countdown with dynamic duration label (`8h`, `24h`, etc.) |
 | `/checkin` | Staff / Organizers | Camera QR scanner + manual Team ID lookup + member attendance checklist |
-| `/organizer` & `/organizer/teams` | Organizers | Sidebar operations console, role-aware dashboard, and split-view team & payment inspector |
-| `/organizer/signup` & `/organizer/login` | Organizers | Volunteer application and staff login |
-| `/admin/*` | Super Admin | Full CMS (`/admin/content`, `tracks`, `schedule`, `prizes`, `faqs`, `sponsors`, `gallery`, `coordinators`), `branding`, `settings`, `registrations`, `emails`, `organizers`, `timer`, `editions`, `security` |
+| `/organizer/*` | Organizers | Sidebar operations console (`/organizer`, `/organizer/teams`, `/organizer/certificates`, `/organizer/profile`) |
+| `/certificates-admin` | Super Admin | Dedicated full-width Certificate Studio (template upload, click-to-place editor, chunked dispatch, CSV export, audit logs) |
+| `/admin/*` | Super Admin | Main Admin CMS (`/admin/content`, `tracks`, `schedule`, `prizes`, `faqs`, `sponsors`, `gallery`, `coordinators`), `branding`, `settings`, `registrations`, `emails`, `organizers`, `timer`, `editions`, `security` |
 
 ---
 
 ## Role-Based Access Control (RBAC) Matrix
 
-| Capability | Super Admin | Organizer (`managePayments: true`) | Organizer (Standard) | Participant (Owner) |
-|---|:---:|:---:|:---:|:---:|
-| View Team Roster & Check-In Status | Full | Full | Gated (`viewTeams`) | Own Team |
-| View Unmasked Phone / Email / Reg No. | Yes | Yes | Gated (`viewContacts`) | Own Team |
-| View UTR & Signed Payment Screenshot | Yes | Yes (5-min signed URL, logged) | No | No |
-| Verify Payment & Unlock QR | Yes | Yes (logged) | No | No |
-| Reject **Pending** Payment | Yes | Yes (atomic, logged) | No | No |
-| Reject / Modify **Verified** Payment | Yes | **No (Admin only)** | No | No |
-| Send Confirmation Ticket Email | Yes (All templates & bulk) | Yes (`confirmation` only, 3/day) | No | No |
-| Desk Check-In (`/checkin`) | Yes (+ Payment Override) | Gated (`checkin`) | Gated (`checkin`) | No |
-| Edit Event Content, Settings, Delete Teams | Yes | No | No | No |
+| Capability | Super Admin | Organizer (`managePayments`) | Organizer (`manageCertificates`) | Organizer (Standard) | Participant |
+|---|:---:|:---:|:---:|:---:|:---:|
+| View Team Roster & Check-In Status | Full | Full | Gated (`viewTeams`) | Gated (`viewTeams`) | Own Team |
+| View Unmasked Phone / Email / Reg No. | Yes | Yes | Gated (`viewContacts`) | Gated (`viewContacts`) | Own Team |
+| View UTR & Signed Payment Screenshot | Yes | Yes (5-min URL) | No | No | No |
+| Verify / Reject Pending Payment | Yes | Yes (logged) | No | No | No |
+| Reject / Modify **Verified** Payment | Yes | **No (Admin only)** | No | No | No |
+| Certificate Studio & Revoke / Send Emails | Yes (`/certificates-admin`) | No | Yes (`/organizer/certificates`) | No | Own Cert (`/certificate`) |
+| Edit Global Email Templates | Yes | No | No | No | No |
+| Desk Check-In (`/checkin`) | Yes (+ Payment Override) | Gated (`checkin`) | Gated (`checkin`) | Gated (`checkin`) | No |
+| Edit Event Content, Settings, Delete Teams | Yes | No | No | No | No |
 
 ---
 
@@ -176,26 +194,32 @@ flowchart LR
 
 ```text
 ├── app/
-│   ├── page.tsx                         # Public Swiss Paper homepage
+│   ├── page.tsx                         # Dark Architectural Studio homepage (HeroBadge3D + white ParticleCloak)
 │   ├── not-found.tsx                    # "WARP DRIVE FAILURE" 404 mini-game + Calm Mode
 │   ├── live/page.tsx                    # Synchronized stage countdown
+│   ├── certificate/page.tsx             # Public certificate lookup & PNG/PDF download portal
+│   ├── verify/[certId]/page.tsx         # Public constant-time QR credential verification
+│   ├── certificates-admin/page.tsx      # Standalone SuperAdmin Certificate Studio
 │   ├── register/                        # Multi-step wizard & /success/[teamId] pass/resubmit
 │   ├── find-registration/page.tsx       # Self-serve ticket & status lookup
 │   ├── tracks/[slug]/page.tsx           # Dedicated track detail page
 │   ├── checkin/page.tsx                 # Staff QR scanner & payment gate
-│   ├── organizer/                       # Login, signup, sidebar shell, dashboard, split teams inspector
+│   ├── organizer/                       # Login, signup, dashboard, teams inspector & /certificates
 │   ├── admin/                           # TOTP-protected Admin CMS & operations suite
 │   └── api/                             # Public, staff, organizer, and admin route handlers
 ├── components/
-│   ├── public/home/                     # SwissHeader, ParticleCloak, SwissHero, SwissFooter, etc.
+│   ├── public/home/                     # SwissHeader, HeroBadge3D, ParticleCloak, SwissHero, SwissFooter, etc.
 │   ├── public/                          # FlipCountdown, GoogleSignInButton, Navbar, Footer
 │   ├── 404/                             # WarpIntro, WarpGame, warpEngine, GameOver, sound
-│   └── shared/                          # ReceiptPrinter, CheckinScanner, ImageUpload, DynamicButton
-├── lib/                                 # db, auth, googleAuth, payment, cloudinary, mailer, permissions, seo, validators
-├── models/                              # Event, Team, Organizer, Admin, Counter, EmailTemplate, EmailLog, LoginLog, RateLimit
+│   └── shared/                          # CertificateCanvas, CertificateConsole, ReceiptPrinter, CheckinScanner, ImageUpload
+├── db/
+│   ├── index.ts                         # Neon Postgres pool & Drizzle client
+│   └── schema.ts                        # Drizzle schema (events, teams, certificates, certificateAuditLogs, organizers, etc.)
+├── lib/                                 # auth, certificate, certificates-service, cloudinary, emailRender, googleAuth, mailer, permissions, rateLimit
 ├── public/                              # Favicons, robots.txt, sitemap.xml, og-image
 └── scripts/
-    └── seed.ts                          # Demo HackX 2026 dataset seeder
+    ├── seed.ts                          # Demo HackX 2026 dataset seeder
+    └── test-certificates.ts             # Certificate security, concurrency & eligibility test suite
 ```
 
 ---
@@ -217,20 +241,16 @@ pnpm install
 ```
 
 ### 3. Create Free Cloud Accounts & Keys
-1. **MongoDB Atlas (Free M0 Cluster)**:
-   - Create a cluster at [mongodb.com/atlas](https://www.mongodb.com/atlas).
-   - Under **Network Access**, add `0.0.0.0/0` (or your IP for local-only dev).
-   - Under **Database Access**, create a database user and copy your connection string (`mongodb+srv://...`).
+1. **Neon Postgres (Free Tier)**:
+   - Create a Postgres project at [neon.tech](https://neon.tech/) and copy your connection string (`postgresql://...`).
 2. **Cloudinary (Free Tier)**:
    - Sign up at [cloudinary.com](https://cloudinary.com/) and copy your **Cloud Name**, **API Key**, and **API Secret**.
-3. **Google OAuth 2.0 Client ID (Required for Student Registration)**:
+3. **Google OAuth 2.0 Client ID (Required for Student Registration & Certificate Google Sign-In)**:
    - Open [Google Cloud Console -> Credentials](https://console.cloud.google.com/apis/credentials).
    - Create an **OAuth 2.0 Client ID** (Application type: **Web application**).
-   - Under **Authorized JavaScript origins**, add:
-     - `http://localhost:3000` (for local dev)
-     - `https://your-domain.vercel.app` (for production)
+   - Under **Authorized JavaScript origins**, add `http://localhost:3000` (and your Vercel URL for production).
    - Copy the **Client ID** (`...apps.googleusercontent.com`).
-4. **Gmail App Password (Optional — for sending ticket & admin alert emails)**:
+4. **Gmail App Password (Optional — for sending ticket, certificate & admin alert emails)**:
    - Use a dedicated Gmail account, enable **2-Step Verification**, then go to **Google Account -> Security -> App passwords** and create a 16-character password.
 
 ### 4. Configure `.env.local`
@@ -240,11 +260,14 @@ cp .env.example .env.local
 ```
 Fill in `.env.local`:
 ```env
-# Database
-MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/hackathon?retryWrites=true&w=majority
+# Neon Postgres Database
+DATABASE_URL=postgresql://<user>:<password>@<host>/<db>?sslmode=verify-full
 
 # Session Signing Secret (minimum 32 random characters)
 JWT_SECRET=replace-with-a-random-32-plus-character-secret
+
+# Dedicated Certificate QR Verification Secret (distinct from JWT_SECRET, 32+ chars)
+CERT_VERIFY_SECRET=replace-with-a-separate-32-plus-character-secret
 
 # Public Site URL (used in QR links, emails, SEO)
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
@@ -252,7 +275,7 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 # Google OAuth 2.0 Client ID (from Google Cloud Console)
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 
-# Cloudinary (for logos, portraits, gallery, and authenticated payment receipts)
+# Cloudinary (for logos, portraits, gallery, certificate templates, and authenticated receipts)
 CLOUDINARY_CLOUD_NAME=your_cloud_name
 CLOUDINARY_API_KEY=your_api_key
 CLOUDINARY_API_SECRET=your_api_secret
@@ -268,9 +291,10 @@ SMTP_PASS=your_16_char_app_password
 ADMIN_NOTIFY_EMAIL=admin@yourcollege.edu
 ```
 
-### 5. Seed Demo Data & Start Locally
-Populate MongoDB with a sample `HackX 2026` event (tracks, schedule, prizes, FAQs, coordinators):
+### 5. Push Drizzle Schema, Seed Demo Data & Start Locally
+Push the Postgres schema and seed a sample `HackX 2026` event:
 ```bash
+pnpm exec drizzle-kit push
 pnpm run seed
 ```
 Start the development server:
@@ -278,6 +302,11 @@ Start the development server:
 pnpm run dev
 ```
 Open [http://localhost:3000](http://localhost:3000).
+
+To run the certificate verification & concurrency tests:
+```bash
+npx tsx scripts/test-certificates.ts
+```
 
 ### 6. First-Time Admin Enrollment (`/admin/setup`)
 1. Open [http://localhost:3000/admin/setup](http://localhost:3000/admin/setup) (if `ADMIN_SETUP_KEY` is set, enter it).
@@ -293,9 +322,10 @@ Open [http://localhost:3000](http://localhost:3000).
 2. Go to [vercel.com](https://vercel.com/) -> **Add New Project** -> Import your repo.
 3. Add all environment variables from `.env.local` in **Project -> Settings -> Environment Variables**:
    - Set `NEXT_PUBLIC_SITE_URL` to your live Vercel URL (`https://your-app.vercel.app`).
-   - **Recommended**: Scope `MONGODB_URI` separately for **Production** (`/hackathon`) and **Preview** (`/hackathon_preview`), and scope `SMTP_*` to **Production** only so Preview deployments never touch live participant data or send real emails.
-4. Deploy, then immediately visit `https://your-app.vercel.app/admin/setup` to enroll your production admin 2FA account.
-5. Configure your event in `/admin/content`, `/admin/branding`, `/admin/settings` (Free or Paid UPI mode), and `/admin/emails`.
+   - Set a strong dedicated **`CERT_VERIFY_SECRET`** (required in production for `/certificate` and `/verify/[certId]`).
+   - **Recommended**: Scope `DATABASE_URL` separately for **Production** and **Preview** Neon branches, and scope `SMTP_*` to **Production** only so Preview deployments never touch live participant data or send real emails.
+4. Deploy, then visit `https://your-app.vercel.app/admin/setup` to enroll your production admin 2FA account.
+5. Configure your event in `/admin/content`, `/admin/branding`, `/admin/settings` (Free or Paid UPI mode), `/admin/emails`, and `/certificates-admin`.
 
 ---
 
