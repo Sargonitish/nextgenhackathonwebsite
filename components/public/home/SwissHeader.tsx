@@ -118,7 +118,6 @@ export default function SwissHeader({
       label: 'Coordinators',
     },
     sections.venue !== false && { href: '#venue', label: 'Venue' },
-    { href: '/certificate', label: 'Certificates' },
     sections.faq !== false && { href: '#faq', label: 'FAQ' },
   ].filter(Boolean) as { href: string; label: string }[];
 
