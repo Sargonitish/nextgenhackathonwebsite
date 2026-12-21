@@ -28,6 +28,11 @@ module.exports = {
         signal: 'var(--swiss-signal)',
         'signal-ink': 'var(--swiss-signal-ink)',
         live: 'var(--swiss-live)',
+        surface: '#12141C',
+        'surface-raised': '#181B25',
+        'label-2': '#A1A1A6',
+        'label-3': '#8E8E93',
+        danger: '#F87171',
       },
       fontFamily: {
         display: ['"Bricolage Grotesque"', 'sans-serif'],
@@ -45,6 +50,9 @@ module.exports = {
         xl: '2px',
         '2xl': '2px',
         '3xl': '2px',
+        field: '10px',
+        card: '16px',
+        pass: '22px',
       },
       boxShadow: {
         hard: '6px 6px 0 #EA580C',
