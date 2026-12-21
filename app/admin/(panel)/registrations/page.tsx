@@ -38,6 +38,9 @@ export default function RegistrationsPage() {
   const [emailStatusFilter, setEmailStatusFilter] = useState('');
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
+  const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
+  const [deleteAllConfirmText, setDeleteAllConfirmText] = useState('');
+  const [deletingAll, setDeletingAll] = useState(false);
 
   // Email Dispatch State
   const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
@@ -291,6 +294,40 @@ export default function RegistrationsPage() {
     }
   };
 
+  const handleDeleteAllTeams = async () => {
+    if (deleteAllConfirmText.trim() !== 'DELETE ALL') {
+      toast.error('Please type DELETE ALL to confirm.');
+      return;
+    }
+    setDeletingAll(true);
+    try {
+      const params = new URLSearchParams();
+      if (eventId) params.set('event', eventId);
+      const res = await fetch(`/api/admin/teams?${params.toString()}`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: eventId || undefined,
+          confirmText: deleteAllConfirmText.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to delete all registrations');
+        return;
+      }
+      toast.success(data.message || 'All registrations deleted.');
+      setShowDeleteAllModal(false);
+      setDeleteAllConfirmText('');
+      setSelectedTeam(null);
+      fetchTeams(1);
+    } catch {
+      toast.error('Network error deleting all registrations');
+    } finally {
+      setDeletingAll(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto font-mono text-xs">
       {/* Header */}
@@ -305,13 +342,27 @@ export default function RegistrationsPage() {
           </p>
         </div>
 
-        <button
-          onClick={handleExportCsv}
-          className="px-4 py-2 rounded-lg bg-primary hover:opacity-90 text-black font-bold flex items-center gap-2 shadow-lg shadow-primary/20 transition-all"
-        >
-          <Download className="w-4 h-4" />
-          Export CSV (Excel Ready)
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleExportCsv}
+            className="px-4 py-2 rounded-lg bg-primary hover:opacity-90 text-black font-bold flex items-center gap-2 shadow-lg shadow-primary/20 transition-all"
+          >
+            <Download className="w-4 h-4" />
+            Export CSV (Excel Ready)
+          </button>
+          <button
+            type="button"
+            disabled={total === 0}
+            onClick={() => {
+              setDeleteAllConfirmText('');
+              setShowDeleteAllModal(true);
+            }}
+            className="px-4 py-2 rounded-lg border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-300 font-bold flex items-center gap-2 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Trash2 className="w-4 h-4" />
+            Delete All
+          </button>
+        </div>
       </div>
 
       {/* Filter / Search Bar */}
@@ -805,6 +856,66 @@ export default function RegistrationsPage() {
                 className="px-4 py-2 rounded-lg bg-white/10 text-white font-bold"
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete All Registrations Modal */}
+      {showDeleteAllModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-red-500/40 bg-[#12121c] p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-red-400">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                <h2 className="text-base font-bold text-white">
+                  Delete All Registrations?
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDeleteAllModal(false)}
+                className="text-neutral-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-neutral-300 leading-relaxed">
+              This will permanently delete all <strong className="text-white">{total}</strong>{' '}
+              registered team(s), their member rosters, check-in records, and issued certificates
+              for this edition. This action cannot be undone.
+            </p>
+
+            <div>
+              <label className="block text-[11px] uppercase tracking-wider text-neutral-400 mb-1.5">
+                Type <span className="text-red-300 font-bold">DELETE ALL</span> to confirm
+              </label>
+              <input
+                type="text"
+                value={deleteAllConfirmText}
+                onChange={(e) => setDeleteAllConfirmText(e.target.value)}
+                placeholder="DELETE ALL"
+                className="w-full px-3 py-2 rounded-lg bg-black/50 border border-red-500/30 text-white text-xs font-mono focus:outline-none focus:border-red-400"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowDeleteAllModal(false)}
+                className="px-4 py-2 rounded-lg border border-white/15 bg-white/5 text-neutral-300 font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingAll || deleteAllConfirmText.trim() !== 'DELETE ALL'}
+                onClick={handleDeleteAllTeams}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {deletingAll ? 'Deleting...' : `Delete All (${total})`}
               </button>
             </div>
           </div>

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { and, asc, count, desc, eq, ilike, inArray, or } from 'drizzle-orm';
 import { db, events, teamMembers, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
@@ -121,5 +122,68 @@ export async function GET(request: NextRequest) {
     }
     console.error('Admin teams fetch error:', error);
     return NextResponse.json({ error: 'Failed to fetch teams' }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    await requireRole('admin');
+
+    const body = await request.json().catch(() => ({}));
+    const confirmText = String(body.confirmText || '').trim();
+    if (confirmText !== 'DELETE ALL') {
+      return NextResponse.json(
+        { error: 'Confirmation required: type DELETE ALL to wipe all registrations.' },
+        { status: 400 }
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    const eventIdParam =
+      typeof body.eventId === 'string' && body.eventId.trim()
+        ? body.eventId.trim()
+        : searchParams.get('event');
+
+    const eventRows = eventIdParam
+      ? await db
+          .select({ id: events.id, name: events.name })
+          .from(events)
+          .where(eq(events.id, eventIdParam))
+          .limit(1)
+      : await db
+          .select({ id: events.id, name: events.name })
+          .from(events)
+          .where(eq(events.isActive, true))
+          .limit(1);
+
+    const event = eventRows[0];
+    if (!event) {
+      return NextResponse.json({ error: 'Target event not found' }, { status: 404 });
+    }
+
+    const deleted = await db
+      .delete(teams)
+      .where(eq(teams.eventId, event.id))
+      .returning({ id: teams.id });
+
+    try {
+      revalidatePath('/');
+      revalidatePath('/certificate');
+    } catch {}
+
+    return NextResponse.json({
+      ok: true,
+      deletedCount: deleted.length,
+      message: `Deleted ${deleted.length} registration(s) from ${event.name}.`,
+    });
+  } catch (error: any) {
+    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    console.error('Admin delete all teams error:', error);
+    return NextResponse.json(
+      { error: 'Failed to delete all registrations' },
+      { status: 500 }
+    );
   }
 }

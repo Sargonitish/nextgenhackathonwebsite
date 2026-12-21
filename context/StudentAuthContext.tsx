@@ -35,40 +35,78 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
   const [ticket, setTicket] = useState<StudentTicket | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const checkTicketForUser = useCallback(async (u: StudentUser): Promise<StudentTicket | null> => {
-    if (!u.token) {
-      return null;
-    }
-    try {
-      const res = await fetch('/api/public/find-registration', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          googleToken: u.token,
-        }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        if (data.teamId && data.token) {
-          const t: StudentTicket = {
-            teamId: data.teamId,
-            token: data.token,
-            teamName: data.teamName,
+  const verifyCachedTicket = useCallback(
+    async (cached: StudentTicket | null): Promise<StudentTicket | null> => {
+      if (!cached?.teamId || !cached?.token) return null;
+      try {
+        const res = await fetch(
+          `/api/public/team-lookup?teamId=${encodeURIComponent(cached.teamId)}&token=${encodeURIComponent(cached.token)}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const refreshed: StudentTicket = {
+            teamId: data.team?.teamId || cached.teamId,
+            token: cached.token,
+            teamName: data.team?.teamName || cached.teamName,
           };
-          setTicket(t);
-          localStorage.setItem(TICKET_STORAGE_KEY, JSON.stringify(t));
-          return t;
+          setTicket(refreshed);
+          localStorage.setItem(TICKET_STORAGE_KEY, JSON.stringify(refreshed));
+          return refreshed;
         }
-      } else {
-        setTicket(null);
-        localStorage.removeItem(TICKET_STORAGE_KEY);
+        if (res.status === 404) {
+          setTicket(null);
+          localStorage.removeItem(TICKET_STORAGE_KEY);
+          return null;
+        }
+      } catch {
+        // Keep cached ticket on transient network failures
       }
-    } catch (err) {
-      console.warn('Failed to sync student ticket:', err);
-    }
-    return null;
-  }, []);
+      return cached;
+    },
+    []
+  );
+
+  const checkTicketForUser = useCallback(
+    async (u: StudentUser, cachedTicket: StudentTicket | null = null): Promise<StudentTicket | null> => {
+      if (!u.token) {
+        return await verifyCachedTicket(cachedTicket);
+      }
+      try {
+        const res = await fetch('/api/public/find-registration', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            googleToken: u.token,
+          }),
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data.teamId && data.token) {
+            const t: StudentTicket = {
+              teamId: data.teamId,
+              token: data.token,
+              teamName: data.teamName,
+            };
+            setTicket(t);
+            localStorage.setItem(TICKET_STORAGE_KEY, JSON.stringify(t));
+            return t;
+          }
+        } else if (res.status === 404) {
+          setTicket(null);
+          localStorage.removeItem(TICKET_STORAGE_KEY);
+          return null;
+        } else if (res.status === 401) {
+          // Google ID token expired (>1h): verify cached ticket via permanent teamId + checkinToken instead of wiping it
+          return await verifyCachedTicket(cachedTicket);
+        }
+      } catch (err) {
+        console.warn('Failed to sync student ticket:', err);
+      }
+      return cachedTicket;
+    },
+    [verifyCachedTicket]
+  );
 
   // Initialize session from localStorage on mount
   useEffect(() => {
@@ -76,24 +114,28 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
       const stored = localStorage.getItem(STORAGE_KEY);
       const storedTicket = localStorage.getItem(TICKET_STORAGE_KEY);
 
+      let parsedTicket: StudentTicket | null = null;
       if (storedTicket) {
         try {
-          setTicket(JSON.parse(storedTicket));
+          parsedTicket = JSON.parse(storedTicket);
+          setTicket(parsedTicket);
         } catch {}
       }
 
       if (stored) {
         const parsed = JSON.parse(stored);
         setUser(parsed);
-        // Refresh ticket in background
-        checkTicketForUser(parsed);
+        // Refresh ticket in background without wiping on expired Google token
+        checkTicketForUser(parsed, parsedTicket);
+      } else if (parsedTicket) {
+        verifyCachedTicket(parsedTicket);
       }
     } catch (err) {
       console.error('Failed to load student auth session:', err);
     } finally {
       setLoading(false);
     }
-  }, [checkTicketForUser]);
+  }, [checkTicketForUser, verifyCachedTicket]);
 
   const login = async (userData: StudentUser): Promise<StudentTicket | null> => {
     setUser(userData);
