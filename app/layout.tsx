@@ -162,6 +162,11 @@ export default async function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
+        <script
+          defer
+          src="https://cloud.umami.is/script.js"
+          data-website-id="1810e8cf-21fa-4a24-9b0e-c7e01b747dba"
+        />
       </head>
       <body className="min-h-screen bg-navy text-offwhite antialiased selection:bg-yellow selection:text-navy">
         <StudentAuthProvider>{children}</StudentAuthProvider>
