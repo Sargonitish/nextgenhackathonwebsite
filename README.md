@@ -6,7 +6,7 @@
 [![TypeScript 5](https://img.shields.io/badge/TypeScript-5.7-blue?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-38B2AC?style=for-the-badge&logo=tailwind-css)](https://tailwindcss.com/)
 [![Neon Postgres](https://img.shields.io/badge/Neon-Postgres_+_Drizzle_ORM-00E599?style=for-the-badge&logo=postgresql)](https://neon.tech/)
-[![Edge JWT](https://img.shields.io/badge/Auth-Jose_JWT_+_2FA_TOTP-red?style=for-the-badge)](https://github.com/panva/jose)
+[![Edge JWT](https://img.shields.io/badge/Auth-Better_Auth_+_Jose_2FA-red?style=for-the-badge)](https://www.better-auth.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 
 **Live Production Deployment**: [https://marvelzhack.vercel.app](https://marvelzhack.vercel.app)
@@ -47,20 +47,22 @@ HackX (`v2.0.0`) replaces disconnected Google Forms, manual spreadsheets, and ad
   - **Public Homepage (`/`)**: Interactive **3D Floating Metallic Builder Pass (`HeroBadge3D`)** with pure CSS 3D transforms, pointer tilt, and reduced-motion / coarse-pointer fallbacks, layered over a white **Particle Cloak** canvas background (`ParticleCloak`, static on touch devices).
   - Single-page layout with sticky navigation, live announcement ticker, duration-aware hero & schedule, dedicated `/tracks/[slug]` detail pages, **Venue & Map**, **FAQ**, and an editable developer-credit footer.
 - **Multi-Step Team Registration (`/register`)**:
-  - Google Sign-In authentication verified server-side via `jose` against Google's JWKS.
+  - **Better Auth Google OAuth** (`better-auth` + `@better-auth/infra` Dash) with durable PostgreSQL sessions, Drizzle relational joins, Vercel proxy IP rate limiting, and a branded `/auth/error` fallback page (with automatic Google Identity Services fallback when `GOOGLE_CLIENT_SECRET` is omitted).
   - **2 steps (Free Mode)**: Team Identity & Track -> Team Roster + Rules Agreement.
   - **3 steps (Paid Mode)**: Adds **Registration Fee & UPI Payment** with a centered scannable QR code, copyable UPI ID, mobile `upi://pay` deep-link button, UTR validation, and authenticated Cloudinary receipt upload (magic-byte checked, max 3 MB).
 - **Certificate Generator & QR Verification (`/certificate`, `/verify/[certId]`, `/certificates-admin`)**:
-  - **Public Certificate Portal (`/certificate`)**: Multi-edition selector, identity verification via **Google Sign-In** or **Email + Team ID** (Postgres rate-limited), live high-DPI Canvas preview (`CertificateCanvas`) with webfont loading and centered name auto-fit, plus **Download PNG** and aspect-matched **Download PDF** (`jsPDF`).
+  - **Public Certificate Portal (`/certificate`)**: Multi-edition selector, identity verification via **Google Sign-In** or **Email + Team ID** (Postgres rate-limited), live high-DPI Canvas preview (`CertificateCanvas`) with webfont loading, centered name auto-fit, and optional extra participant fields (college/institution, team, track), plus **Download PNG** and aspect-matched **Download PDF** (`jsPDF`).
   - **Public QR Verification (`/verify/[certId]?token=...`)**: `force-dynamic` credential verification using 128-bit constant-time comparison (`CERT_VERIFY_SECRET` HMAC + persisted `verify_token`), supporting explicit revocation without leaking `teamCode` or `downloadCount` publicly.
-  - **Standalone Certificate Admin Studio (`/certificates-admin`)**: Dedicated full-width SuperAdmin workspace (separate from the main `/admin` sidebar) for uploading PNG/JPG/WebP templates, interactive click-to-place Name & QR coordinates, eligibility rules, editable `certificate-ready` email templates, chunked batch email dispatch (atomic `'sending'` claims), revocation/reinstatement, formula-safe CSV export, and audit logs.
+  - **Standalone Certificate Admin Studio (`/certificates-admin`)**: Dedicated full-width SuperAdmin workspace (separate from the main `/admin` sidebar) for uploading PNG/JPG/WebP templates, interactive click-to-place Name, Extra Fields & QR coordinates, eligibility rules, editable `certificate-ready` email templates, chunked batch email dispatch (atomic `'sending'` claims), revocation/reinstatement, formula-safe CSV export, and audit logs.
 - **QR Ticket & Self-Serve Recovery (`/register/success/[teamId]`, `/find-registration`)**:
-  - Thermal receipt printer QR badge for `free` and `verified` teams.
+  - Thermal receipt printer QR badge for `free` and `verified` teams, with persistent active-pass detection across sessions.
   - `pending` and `rejected` teams never receive QR tokens until verified; `rejected` teams can resubmit a corrected UTR and screenshot atomically using their owning Google account.
 - **Organizer Portal (`/organizer`, `/organizer/teams`, `/organizer/certificates`)**:
   - Spacious sidebar shell (desktop) and drawer (mobile), role-aware Ops Dashboard, Master-Detail Split Inspector on `/organizer/teams`, and permission-gated `/organizer/certificates` workspace (`manageCertificates`).
 - **Admin Operations Engine (`/admin/*`)**:
-  - Multi-edition event CMS, Paid Mode configuration, Email template editor with live preview and version history, Bulk email dispatch, Security & 2FA TOTP logs, and Hold-to-Delete safeguards.
+  - Multi-edition event CMS, Paid Mode configuration, Email template editor with live preview and version history, Bulk email dispatch, Security & 2FA TOTP logs, **Delete All Registrations** bulk reset, and Hold-to-Delete safeguards.
+- **Privacy-Friendly Analytics**:
+  - Built-in Umami script integration in [app/layout.tsx](app/layout.tsx) for zero-cookie visitor insights.
 - **Interactive 404 Mini-Game (`app/not-found.tsx`)**:
   - "WARP DRIVE FAILURE" canvas hyperspace game with keyboard/mouse/touch controls, `prefers-reduced-motion` Calm Mode, and instant `[ ← HOME ]` escape hatch.
 
@@ -85,20 +87,20 @@ flowchart TD
     subgraph Security["Auth & Security Layer"]
         EdgeMW["Edge Middleware (middleware.ts)"]
         JWT["Jose JWT + TOTP 2FA (lib/auth.ts)"]
-        GoogleAuth["Google ID Token JWKS (lib/googleAuth.ts)"]
+        BetterAuth["Better Auth + Dash (lib/betterAuth.ts)"]
         CertCrypto["128-bit HMAC + Timing-Safe (lib/certificate.ts)"]
         Masking["Role & Field Projection (lib/permissions.ts)"]
     end
 
     subgraph Cloud["Zero-Cost Serverless Cloud Services"]
-        Postgres[("Neon Postgres + Drizzle ORM\n(Events, Teams, Certificates, AuditLogs, RateLimits)")]
+        Postgres[("Neon Postgres + Drizzle ORM\n(Events, Teams, Auth Sessions, Certificates, RateLimits)")]
         Cloudinary[("Cloudinary Free Tier\n(Templates, Assets + Authenticated Receipts)")]
         Gmail["Gmail SMTP (Nodemailer)\n(CID QR Tickets & Chunked Certificate Emails)"]
     end
 
     PublicHome & LiveStage --> Postgres
-    CertPortal --> GoogleAuth --> CertCrypto --> Postgres
-    RegisterWizard & TicketViews --> GoogleAuth --> Postgres
+    CertPortal --> BetterAuth --> CertCrypto --> Postgres
+    RegisterWizard & TicketViews --> BetterAuth --> Postgres
     RegisterWizard --> Cloudinary
     CheckinDesk & OrgPortal & AdminSuite & CertAdmin --> EdgeMW --> JWT --> Masking --> Postgres
     AdminSuite & OrgPortal & CertAdmin --> Cloudinary
@@ -133,7 +135,7 @@ flowchart LR
 
 ### 3. Desk Check-In & Payment Gate
 
-- Staff scan participant QR badges or search by Team ID at `/checkin`.
+- Staff scan participant QR badges or use multi-field manual search (Team ID, participant name, email, or mobile number) at `/checkin`.
 - `free` and `verified` teams check in normally and record individual member attendance.
 - `pending` and `rejected` teams are blocked (`403 PAYMENT_UNVERIFIED`) unless a **Super Admin** explicitly checks **Admin Override**, which is audit-logged.
 
@@ -166,8 +168,9 @@ flowchart LR
 | `/find-registration` | Participants | Recover team pass or check payment status via Google Sign-In or Leader Email + Phone |
 | `/certificate` | Public | Standalone Certificate Portal: select edition, verify via Google or Email + Team ID, preview & download PNG / PDF |
 | `/verify/[certId]` | Public | Constant-time QR credential verification (`VERIFIED` / `REVOKED` / `INVALID`) |
+| `/auth/error` | Public | Branded Better Auth / Google OAuth error recovery page |
 | `/live` | Auditorium / Public | Synchronized full-screen flip-clock countdown with dynamic duration label (`8h`, `24h`, etc.) |
-| `/checkin` | Staff / Organizers | Camera QR scanner + manual Team ID lookup + member attendance checklist |
+| `/checkin` | Staff / Organizers | Camera QR scanner + multi-field manual search (Team ID, name, email, mobile) + member attendance checklist |
 | `/organizer/*` | Organizers | Sidebar operations console (`/organizer`, `/organizer/teams`, `/organizer/certificates`, `/organizer/profile`) |
 | `/certificates-admin` | Super Admin | Dedicated full-width Certificate Studio (template upload, click-to-place editor, chunked dispatch, CSV export, audit logs) |
 | `/admin/*` | Super Admin | Main Admin CMS (`/admin/content`, `tracks`, `schedule`, `prizes`, `faqs`, `sponsors`, `gallery`, `coordinators`), `branding`, `settings`, `registrations`, `emails`, `organizers`, `timer`, `editions`, `security` |
@@ -196,6 +199,7 @@ flowchart LR
 ├── app/
 │   ├── page.tsx                         # Dark Architectural Studio homepage (HeroBadge3D + white ParticleCloak)
 │   ├── not-found.tsx                    # "WARP DRIVE FAILURE" 404 mini-game + Calm Mode
+│   ├── auth/error/page.tsx              # Production OAuth error page
 │   ├── live/page.tsx                    # Synchronized stage countdown
 │   ├── certificate/page.tsx             # Public certificate lookup & PNG/PDF download portal
 │   ├── verify/[certId]/page.tsx         # Public constant-time QR credential verification
@@ -214,8 +218,8 @@ flowchart LR
 │   └── shared/                          # CertificateCanvas, CertificateConsole, ReceiptPrinter, CheckinScanner, ImageUpload
 ├── db/
 │   ├── index.ts                         # Neon Postgres pool & Drizzle client
-│   └── schema.ts                        # Drizzle schema (events, teams, certificates, certificateAuditLogs, organizers, etc.)
-├── lib/                                 # auth, certificate, certificates-service, cloudinary, emailRender, googleAuth, mailer, permissions, rateLimit
+│   └── schema.ts                        # Drizzle schema + Better Auth tables & relations()
+├── lib/                                 # auth, betterAuth, betterAuthClient, certificate, certificates-service, cloudinary, emailRender, googleAuth, mailer, permissions, rateLimit
 ├── public/                              # Favicons, robots.txt, sitemap.xml, og-image
 └── scripts/
     ├── seed.ts                          # Demo HackX 2026 dataset seeder
@@ -245,11 +249,12 @@ pnpm install
    - Create a Postgres project at [neon.tech](https://neon.tech/) and copy your connection string (`postgresql://...`).
 2. **Cloudinary (Free Tier)**:
    - Sign up at [cloudinary.com](https://cloudinary.com/) and copy your **Cloud Name**, **API Key**, and **API Secret**.
-3. **Google OAuth 2.0 Client ID (Required for Student Registration & Certificate Google Sign-In)**:
+3. **Google OAuth 2.0 Client ID & Secret (Required for Student Registration & Certificate Google Sign-In)**:
    - Open [Google Cloud Console -> Credentials](https://console.cloud.google.com/apis/credentials).
    - Create an **OAuth 2.0 Client ID** (Application type: **Web application**).
    - Under **Authorized JavaScript origins**, add `http://localhost:3000` (and your Vercel URL for production).
-   - Copy the **Client ID** (`...apps.googleusercontent.com`).
+   - Under **Authorized redirect URIs**, add `http://localhost:3000/api/auth/callback/google` (and `https://your-app.vercel.app/api/auth/callback/google` for production).
+   - Copy both the **Client ID** (`...apps.googleusercontent.com`) and **Client Secret** (`GOCSPX-...`).
 4. **Gmail App Password (Optional — for sending ticket, certificate & admin alert emails)**:
    - Use a dedicated Gmail account, enable **2-Step Verification**, then go to **Google Account -> Security -> App passwords** and create a 16-character password.
 
@@ -272,8 +277,13 @@ CERT_VERIFY_SECRET=replace-with-a-separate-32-plus-character-secret
 # Public Site URL (used in QR links, emails, SEO)
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
-# Google OAuth 2.0 Client ID (from Google Cloud Console)
+# Google OAuth 2.0 & Better Auth
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-google-client-secret
+BETTER_AUTH_SECRET=replace-with-a-random-32-plus-character-secret
+BETTER_AUTH_URL=http://localhost:3000
+# Optional: Better Auth Infra Dashboard (@better-auth/infra)
+BETTER_AUTH_API_KEY=
 
 # Cloudinary (for logos, portraits, gallery, certificate templates, and authenticated receipts)
 CLOUDINARY_CLOUD_NAME=your_cloud_name
@@ -321,8 +331,8 @@ npx tsx scripts/test-certificates.ts
 1. Push your fork/repo to GitHub.
 2. Go to [vercel.com](https://vercel.com/) -> **Add New Project** -> Import your repo.
 3. Add all environment variables from `.env.local` in **Project -> Settings -> Environment Variables**:
-   - Set `NEXT_PUBLIC_SITE_URL` to your live Vercel URL (`https://your-app.vercel.app`).
-   - Set a strong dedicated **`CERT_VERIFY_SECRET`** (required in production for `/certificate` and `/verify/[certId]`).
+   - Set `NEXT_PUBLIC_SITE_URL` and `BETTER_AUTH_URL` to your live Vercel URL (`https://your-app.vercel.app`).
+   - Set strong, distinct secrets for **`JWT_SECRET`**, **`BETTER_AUTH_SECRET`**, and **`CERT_VERIFY_SECRET`** (required in production for `/certificate` and `/verify/[certId]`).
    - **Recommended**: Scope `DATABASE_URL` separately for **Production** and **Preview** Neon branches, and scope `SMTP_*` to **Production** only so Preview deployments never touch live participant data or send real emails.
 4. Deploy, then visit `https://your-app.vercel.app/admin/setup` to enroll your production admin 2FA account.
 5. Configure your event in `/admin/content`, `/admin/branding`, `/admin/settings` (Free or Paid UPI mode), `/admin/emails`, and `/certificates-admin`.
