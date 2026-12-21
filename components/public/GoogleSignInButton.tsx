@@ -52,9 +52,7 @@ export default function GoogleSignInButton({
     };
   }, []);
 
-  const clientId =
-    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
-    '63130357409-hi1hfqt1ofc94pup9fm60ck46okmshhb.apps.googleusercontent.com';
+  const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || '';
 
   useEffect(() => {
     setIsConfigured(Boolean(clientId && clientId !== ''));

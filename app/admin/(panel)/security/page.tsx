@@ -28,6 +28,17 @@ interface SecurityLog {
   createdAt: string;
 }
 
+interface StudentOAuthSession {
+  id: string;
+  userId: string;
+  userName: string | null;
+  userEmail: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
 export default function AdminSecurityPage() {
   // Password change state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -54,6 +65,9 @@ export default function AdminSecurityPage() {
   // Logs state
   const [logs, setLogs] = useState<SecurityLog[]>([]);
   const [logsLoading, setLogsLoading] = useState(true);
+  const [oauthSessions, setOauthSessions] = useState<StudentOAuthSession[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
 
   const fetchLogs = async () => {
     try {
@@ -70,8 +84,40 @@ export default function AdminSecurityPage() {
     }
   };
 
+  const fetchOAuthSessions = async () => {
+    try {
+      setSessionsLoading(true);
+      const res = await fetch('/api/admin/security/sessions');
+      if (res.ok) {
+        const data = await res.json();
+        setOauthSessions(data.sessions || []);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSessionsLoading(false);
+    }
+  };
+
+  const handleRevokeSession = async (id: string) => {
+    try {
+      setRevokingId(id);
+      const res = await fetch(`/api/admin/security/sessions?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        setOauthSessions((prev) => prev.filter((s) => s.id !== id));
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
   useEffect(() => {
     fetchLogs();
+    fetchOAuthSessions();
   }, []);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -463,6 +509,93 @@ export default function AdminSecurityPage() {
                     </td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Better Auth Student OAuth Sessions */}
+      <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <Terminal className="w-4 h-4 text-cyan-400" />
+              Student OAuth Sessions (Better Auth)
+            </h2>
+            <p className="text-xs font-mono text-slate-400 mt-0.5">
+              Active PostgreSQL-backed participant sessions with one-click revocation.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={fetchOAuthSessions}
+            disabled={sessionsLoading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-slate-300 hover:border-cyan-500/50 transition"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${sessionsLoading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+
+        {sessionsLoading ? (
+          <div className="py-8 flex items-center justify-center text-slate-500 text-xs font-mono gap-2">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            Loading OAuth sessions...
+          </div>
+        ) : oauthSessions.length === 0 ? (
+          <p className="text-xs font-mono text-slate-500 py-8 text-center">
+            No Better Auth student sessions recorded yet.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs font-mono text-slate-300">
+              <thead className="bg-slate-900/80 text-slate-400 uppercase text-[10px] tracking-wider border-b border-slate-800">
+                <tr>
+                  <th className="py-2.5 px-3">Student</th>
+                  <th className="py-2.5 px-3">IP Address</th>
+                  <th className="py-2.5 px-3">Signed In</th>
+                  <th className="py-2.5 px-3">Expires</th>
+                  <th className="py-2.5 px-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {oauthSessions.map((s) => {
+                  const expired = new Date(s.expiresAt) < new Date();
+                  return (
+                    <tr key={s.id} className="hover:bg-slate-900/40 transition">
+                      <td className="py-2.5 px-3">
+                        <div className="font-semibold text-slate-200">{s.userName || 'Student'}</div>
+                        <div className="text-[11px] text-slate-400">{s.userEmail || s.userId}</div>
+                      </td>
+                      <td className="py-2.5 px-3 text-cyan-400/80">{s.ipAddress || 'N/A'}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap text-slate-400">
+                        {new Date(s.createdAt).toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold ${
+                            expired
+                              ? 'bg-slate-800 text-slate-400 border border-slate-700'
+                              : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                          }`}
+                        >
+                          {expired ? 'Expired' : new Date(s.expiresAt).toLocaleDateString()}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeSession(s.id)}
+                          disabled={revokingId === s.id}
+                          className="px-2.5 py-1 rounded bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20 text-[10px] uppercase font-bold disabled:opacity-50"
+                        >
+                          {revokingId === s.id ? 'Revoking...' : 'Revoke'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

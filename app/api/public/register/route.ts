@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { count, eq, sql } from 'drizzle-orm';
+import { and, count, eq, sql } from 'drizzle-orm';
 import { db, getPoolDb, counters, teams, teamMembers } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
@@ -210,6 +210,28 @@ export async function POST(request: NextRequest) {
           }
         }
 
+        const matchedTrack = (event.tracks || []).find(
+          (t) => t.title.trim().toLowerCase() === track.trim().toLowerCase()
+        );
+        if (
+          matchedTrack &&
+          typeof matchedTrack.maxTeams === 'number' &&
+          matchedTrack.maxTeams > 0
+        ) {
+          const trackCountRows = await tx
+            .select({ value: count() })
+            .from(teams)
+            .where(
+              and(
+                eq(teams.eventId, event.id),
+                eq(teams.track, track.trim())
+              )
+            );
+          if (Number(trackCountRows[0]?.value ?? 0) >= matchedTrack.maxTeams) {
+            throw new Error('TRACK_CAP_REACHED');
+          }
+        }
+
         const seqRows = await tx
           .insert(counters)
           .values({ id: `team:${event.id}`, seq: 1 })
@@ -272,6 +294,12 @@ export async function POST(request: NextRequest) {
       if (insertError?.message === 'CAP_REACHED') {
         return NextResponse.json(
           { error: 'Maximum team capacity has been reached for this hackathon.' },
+          { status: 403 }
+        );
+      }
+      if (insertError?.message === 'TRACK_CAP_REACHED') {
+        return NextResponse.json(
+          { error: `The "${track.trim()}" track has reached its team capacity. Please select another track.` },
           { status: 403 }
         );
       }

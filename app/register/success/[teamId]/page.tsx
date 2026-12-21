@@ -61,6 +61,12 @@ function RegisterSuccessContent() {
     if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
   };
 
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'serviceWorker' in navigator && token) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  }, [token]);
+
   const triggerPrintSequence = () => {
     clearPrintTimers();
     setStage('processing');

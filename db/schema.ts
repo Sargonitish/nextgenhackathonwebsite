@@ -3,6 +3,7 @@ import {
   text,
   boolean,
   integer,
+  bigint,
   timestamp,
   jsonb,
   uniqueIndex,
@@ -32,6 +33,7 @@ export interface TrackData {
   judgingCriteria?: string;
   prizeNote?: string;
   resources?: string;
+  maxTeams?: number;
   icon: string;
   order: number;
 }
@@ -99,6 +101,23 @@ export interface EventBranding {
   };
 }
 
+export interface EventResultEntry {
+  rank: string;
+  award: string;
+  teamName: string;
+  projectTitle?: string;
+  track?: string;
+  college?: string;
+  prize?: string;
+}
+
+export interface EventResultsData {
+  published: boolean;
+  heading?: string;
+  note?: string;
+  entries: EventResultEntry[];
+}
+
 export interface EventContent {
   heroTitle: string;
   heroTagline: string;
@@ -115,6 +134,7 @@ export interface EventContent {
   contactEmail: string;
   contactPhone: string;
   madeBy?: string;
+  results?: EventResultsData;
   builtBy?: {
     name: string;
     role: string;
@@ -664,3 +684,10 @@ export const accountRelations = relations(account, ({ one }) => ({
     references: [user.id],
   }),
 }));
+
+export const rateLimit = pgTable('rate_limit', {
+  id: text('id').primaryKey(),
+  key: text('key').notNull().unique(),
+  count: integer('count').notNull(),
+  lastRequest: bigint('last_request', { mode: 'number' }).notNull(),
+});

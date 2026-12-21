@@ -88,6 +88,60 @@ export default function AdminEmailsPage() {
 
   const [templates, setTemplates] = useState<EmailTemplateDoc[]>([]);
   const [selectedKey, setSelectedKey] = useState<string>('confirmation');
+  const [sendingReminder, setSendingReminder] = useState(false);
+
+  const handleDispatchReminder = async (windowLabel: '24h' | '1h') => {
+    try {
+      setSendingReminder(true);
+      const dryRes = await fetch('/api/admin/emails/send-bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: eventId || undefined,
+          templateKey: 'reminder',
+          filter: 'not_checked_in',
+          dryRun: true,
+        }),
+      });
+      const dryData = await dryRes.json();
+      if (!dryRes.ok) {
+        toast.error(dryData.error || 'Failed to estimate reminder recipients');
+        return;
+      }
+      const targetCount = dryData.matchedTeams ?? dryData.totalMatched ?? 0;
+      if (targetCount === 0) {
+        toast.info('No un-checked-in teams matched for reminder dispatch.');
+        return;
+      }
+      const confirmed = window.confirm(
+        `Send the ${windowLabel} Event Day Reminder email to ${targetCount} registered team(s) not yet checked in?`
+      );
+      if (!confirmed) return;
+
+      const sendRes = await fetch('/api/admin/emails/send-bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: eventId || undefined,
+          templateKey: 'reminder',
+          filter: 'not_checked_in',
+          dryRun: false,
+        }),
+      });
+      const sendData = await sendRes.json();
+      if (!sendRes.ok) {
+        toast.error(sendData.error || 'Reminder dispatch failed');
+        return;
+      }
+      toast.success(
+        `${windowLabel} reminder batch complete: ${sendData.sent ?? 0} sent, ${sendData.failed ?? 0} failed.`
+      );
+    } catch {
+      toast.error('Network error while dispatching reminders');
+    } finally {
+      setSendingReminder(false);
+    }
+  };
   const [draft, setDraft] = useState<EmailTemplateDoc | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -456,6 +510,38 @@ export default function AdminEmailsPage() {
           </div>
         </div>
       )}
+
+      {/* Quick Event Day Reminder Dispatch */}
+      <div className="p-4 rounded-xl border border-white/10 bg-[#12121c] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="font-bold text-white text-sm">
+            Event Day Reminders (24h / 1h Kickoff)
+          </div>
+          <p className="text-[11px] text-neutral-400 mt-0.5">
+            Uses your saved <code>reminder</code> template to notify all registered teams not yet checked in.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={sendingReminder || !smtpConfigured}
+            onClick={() => handleDispatchReminder('24h')}
+            className="px-3.5 py-2 rounded-lg border border-white/15 bg-black/40 text-neutral-200 hover:border-primary hover:text-primary font-bold text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <Send className="w-3.5 h-3.5" />
+            {sendingReminder ? 'Dispatching...' : 'Send 24h Reminder'}
+          </button>
+          <button
+            type="button"
+            disabled={sendingReminder || !smtpConfigured}
+            onClick={() => handleDispatchReminder('1h')}
+            className="px-3.5 py-2 rounded-lg bg-primary text-black hover:opacity-90 font-bold text-xs inline-flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <Send className="w-3.5 h-3.5" />
+            {sendingReminder ? 'Dispatching...' : 'Send 1h Reminder'}
+          </button>
+        </div>
+      </div>
 
       {activeTab === 'editor' && draft && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">

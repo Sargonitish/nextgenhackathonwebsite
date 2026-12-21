@@ -1,7 +1,16 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AlertTriangle, ArrowLeft, Award, Home } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  title: 'Authentication Error',
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 
 const ERROR_MESSAGES: Record<string, { title: string; description: string }> = {
   access_denied: {

@@ -3,9 +3,6 @@ import { createRemoteJWKSet, jwtVerify, errors as joseErrors } from 'jose';
 const GOOGLE_JWKS_URL = new URL('https://www.googleapis.com/oauth2/v3/certs');
 const GOOGLE_JWKS = createRemoteJWKSet(GOOGLE_JWKS_URL);
 
-const DEFAULT_CLIENT_ID =
-  '63130357409-hi1hfqt1ofc94pup9fm60ck46okmshhb.apps.googleusercontent.com';
-
 export interface VerifiedGoogleUser {
   googleId: string;
   email: string;
@@ -31,7 +28,7 @@ export class GoogleTokenError extends Error {
 }
 
 export function getGoogleClientId(): string {
-  return process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || DEFAULT_CLIENT_ID;
+  return process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || '';
 }
 
 export async function verifyGoogleIdToken(idToken: string): Promise<VerifiedGoogleUser> {
@@ -62,6 +59,13 @@ export async function verifyGoogleIdToken(idToken: string): Promise<VerifiedGoog
   }
 
   const expectedClientId = getGoogleClientId();
+  if (!expectedClientId) {
+    throw new GoogleTokenError(
+      'Google Sign-In is not configured on this server.',
+      'INVALID_TOKEN',
+      503
+    );
+  }
 
   try {
     const { payload } = await jwtVerify(idToken.trim(), GOOGLE_JWKS, {

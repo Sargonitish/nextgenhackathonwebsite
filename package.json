@@ -1,6 +1,6 @@
 {
   "name": "college-hackathon-platform",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "private": true,
   "packageManager": "pnpm@12.16.1",
   "scripts": {
@@ -8,6 +8,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx scripts/test-certificates.ts",
+    "smoke": "tsx scripts/smoke-test.ts",
     "seed": "tsx scripts/seed.ts"
   },
   "dependencies": {
@@ -17,9 +20,6 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@gsap/react": "^2.1.2",
     "@hookform/resolvers": "^3.9.1",
-    "@neon/config": "^1.16.0",
-    "@neon/env": "^2.1.27",
-    "@neondatabase/serverless": "^1.2.2",
     "bcryptjs": "^2.4.3",
     "better-auth": "^1.7.31",
     "cloudinary": "^2.5.1",
@@ -45,6 +45,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@neon/config": "^1.18.1",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20.17.9",
     "@types/nodemailer": "^6.4.17",

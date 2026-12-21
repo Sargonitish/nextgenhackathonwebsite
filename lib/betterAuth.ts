@@ -3,7 +3,7 @@ import { betterAuth } from 'better-auth';
 import { dash } from '@better-auth/infra';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { nextCookies } from 'better-auth/next-js';
-import { db, user, session, account, verification } from '@/db';
+import { db, user, session, account, verification, rateLimit } from '@/db';
 import { getSiteUrl } from './siteUrl';
 import {
   getGoogleClientId,
@@ -18,10 +18,27 @@ export function isBetterAuthGoogleConfigured(): boolean {
   );
 }
 
-const betterAuthSecret =
-  process.env.BETTER_AUTH_SECRET?.trim() ||
-  process.env.JWT_SECRET?.trim() ||
-  'better-auth-dev-secret-minimum-32-characters-long';
+function getBetterAuthSecret(): string {
+  const secret = process.env.BETTER_AUTH_SECRET?.trim();
+  if (secret && secret.length >= 32) {
+    return secret;
+  }
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.NEXT_PHASE !== 'phase-production-build'
+  ) {
+    throw new Error(
+      'FATAL: BETTER_AUTH_SECRET environment variable must be set (minimum 32 characters) in production.'
+    );
+  }
+  return (
+    secret ||
+    process.env.JWT_SECRET?.trim() ||
+    'better-auth-dev-secret-minimum-32-characters-long'
+  );
+}
+
+const betterAuthSecret = getBetterAuthSecret();
 
 const googleClientId = getGoogleClientId();
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() || '';
@@ -32,8 +49,11 @@ export const auth = betterAuth({
   secret: betterAuthSecret,
   database: drizzleAdapter(db, {
     provider: 'pg',
-    schema: { user, session, account, verification },
+    schema: { user, session, account, verification, rateLimit },
   }),
+  rateLimit: {
+    storage: 'database',
+  },
   onAPIError: {
     errorURL: '/auth/error',
   },
