@@ -1,5 +1,6 @@
 import { headers } from 'next/headers';
 import { betterAuth } from 'better-auth';
+import { dash } from '@better-auth/infra';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { nextCookies } from 'better-auth/next-js';
 import { db, user, session, account, verification } from '@/db';
@@ -46,7 +47,7 @@ export const auth = betterAuth({
         },
       }
     : {}),
-  plugins: [nextCookies()],
+  plugins: [dash(), nextCookies()],
 });
 
 export interface ResolvedStudentAuth extends VerifiedGoogleUser {
