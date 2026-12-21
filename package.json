@@ -20,6 +20,7 @@
     "@neon/env": "^2.1.27",
     "@neondatabase/serverless": "^1.2.2",
     "bcryptjs": "^2.4.3",
+    "better-auth": "^1.7.31",
     "cloudinary": "^2.5.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.4",

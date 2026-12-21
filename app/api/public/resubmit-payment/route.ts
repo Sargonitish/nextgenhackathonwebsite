@@ -3,7 +3,8 @@ import { and, count, eq } from 'drizzle-orm';
 import { db, teams, teamMembers } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
+import { GoogleTokenError } from '@/lib/googleAuth';
+import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { resubmitPaymentSchema } from '@/lib/validators';
 import {
   computePaymentAmount,
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest) {
 
     let verifiedUser;
     try {
-      verifiedUser = await verifyGoogleIdToken(googleToken);
+      verifiedUser = await resolveVerifiedStudent(googleToken);
     } catch (err: any) {
       if (err instanceof GoogleTokenError) {
         return NextResponse.json(

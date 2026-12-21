@@ -122,7 +122,7 @@ export const teamRegistrationSchema = z
       errorMap: () => ({ message: 'You must agree to the hackathon rules and code of conduct' }),
     }),
     honeypot: z.string().max(0, 'Spam detected').optional(),
-    googleToken: z.string().min(1, 'Please sign in with Google before submitting'),
+    googleToken: z.string().optional(),
     leaderGoogleId: z.string().optional(),
     isGoogleVerified: z.boolean().optional(),
     googleAvatar: z.string().optional(),
@@ -142,7 +142,7 @@ export const teamRegistrationSchema = z
 
 export const resubmitPaymentSchema = z.object({
   teamId: z.string().min(1, 'Team ID is required'),
-  googleToken: z.string().min(1, 'Please sign in with Google'),
+  googleToken: z.string().optional(),
   paymentRef: z.string().min(8, 'UTR / Transaction ID must be 8-24 alphanumeric characters'),
   paymentScreenshotId: z.string().min(1, 'Payment screenshot is required'),
 });

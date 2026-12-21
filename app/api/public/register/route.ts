@@ -6,7 +6,8 @@ import { getActiveEvent } from '@/lib/activeEvent';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { teamRegistrationSchema } from '@/lib/validators';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
+import { GoogleTokenError } from '@/lib/googleAuth';
+import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
 import {
   computePaymentAmount,
@@ -78,7 +79,7 @@ export async function POST(request: NextRequest) {
 
     let verifiedUser;
     try {
-      verifiedUser = await verifyGoogleIdToken(googleToken);
+      verifiedUser = await resolveVerifiedStudent(googleToken);
     } catch (err: any) {
       if (err instanceof GoogleTokenError) {
         return NextResponse.json(

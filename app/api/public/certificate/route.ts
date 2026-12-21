@@ -10,7 +10,8 @@ import {
   normalizeEmail,
   signDownloadProof,
 } from '@/lib/certificate';
-import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
+import { GoogleTokenError } from '@/lib/googleAuth';
+import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { getSiteUrl } from '@/lib/siteUrl';
 
@@ -89,8 +90,8 @@ export async function POST(request: NextRequest) {
     let verifiedEmail = '';
     let requiredTeamCode: string | null = null;
 
-    if (googleCredential) {
-      const googleUser = await verifyGoogleIdToken(googleCredential);
+    if (googleCredential || (!parsed.data.email && !parsed.data.teamCode)) {
+      const googleUser = await resolveVerifiedStudent(googleCredential);
       if (!googleUser.emailVerified) {
         return NextResponse.json(
           { error: 'Google account email must be verified.' },

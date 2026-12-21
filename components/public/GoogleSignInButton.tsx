@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
+import { authClient } from '@/lib/betterAuthClient';
 
 export interface GoogleVerifiedUser {
   googleId: string;
@@ -33,7 +34,23 @@ export default function GoogleSignInButton({
   const [isConfigured, setIsConfigured] = useState<boolean | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [gsiReady, setGsiReady] = useState(false);
+  const [useBetterAuth, setUseBetterAuth] = useState(false);
   const buttonContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/student-mode')
+      .then((r) => r.json())
+      .then((d) => {
+        if (active && d?.betterAuthGoogle) {
+          setUseBetterAuth(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const clientId =
     process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
@@ -131,14 +148,41 @@ export default function GoogleSignInButton({
     }
   }, [clientId, onSuccess, onError]);
 
+  const handleBetterAuthSignIn = async () => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      await authClient.signIn.social({
+        provider: 'google',
+        callbackURL: window.location.href,
+      });
+    } catch (err: any) {
+      const msg = err?.message || 'Google sign-in failed.';
+      setErrorMessage(msg);
+      if (onError) onError(msg);
+      setLoading(false);
+    }
+  };
+
   return (
     <div className={`space-y-2.5 ${className}`}>
-      {/* Google GSI Official Button Container */}
+      {/* Google Sign-In Container (Better Auth OAuth when configured, GSI fallback otherwise) */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-        <div
-          ref={buttonContainerRef}
-          className="min-h-[44px] flex items-center justify-start overflow-hidden border border-line p-1 bg-[#0c223f] shadow-hard-sm"
-        />
+        {useBetterAuth ? (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={handleBetterAuthSignIn}
+            className="min-h-[44px] px-5 bg-[#12141C] hover:border-signal border border-rule text-offwhite font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2.5 transition-colors disabled:opacity-50"
+          >
+            <span>{label || 'CONTINUE WITH GOOGLE'}</span>
+          </button>
+        ) : (
+          <div
+            ref={buttonContainerRef}
+            className="min-h-[44px] flex items-center justify-start overflow-hidden border border-line p-1 bg-[#0c223f] shadow-hard-sm"
+          />
+        )}
 
         {loading && (
           <span className="font-mono text-xs text-yellow animate-pulse">

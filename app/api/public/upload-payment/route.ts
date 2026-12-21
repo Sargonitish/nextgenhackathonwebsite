@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
+import { GoogleTokenError } from '@/lib/googleAuth';
+import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { uploadAuthenticatedPaymentToCloudinary } from '@/lib/cloudinary';
 import { buildPaymentPublicId } from '@/lib/payment';
 
@@ -61,16 +62,9 @@ export async function POST(request: NextRequest) {
     const googleToken = String(formData.get('googleToken') || '').trim();
     const file = formData.get('file') as File | null;
 
-    if (!googleToken) {
-      return NextResponse.json(
-        { error: 'Google sign-in is required before uploading a payment screenshot.' },
-        { status: 401 }
-      );
-    }
-
     let verifiedUser;
     try {
-      verifiedUser = await verifyGoogleIdToken(googleToken);
+      verifiedUser = await resolveVerifiedStudent(googleToken || null);
     } catch (err: any) {
       if (err instanceof GoogleTokenError) {
         return NextResponse.json(

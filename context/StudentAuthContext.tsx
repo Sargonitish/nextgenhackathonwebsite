@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { authClient } from '@/lib/betterAuthClient';
 
 export interface StudentUser {
   googleId: string;
@@ -34,6 +35,7 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
   const [user, setUser] = useState<StudentUser | null>(null);
   const [ticket, setTicket] = useState<StudentTicket | null>(null);
   const [loading, setLoading] = useState(true);
+  const { data: betterSession } = authClient.useSession();
 
   const verifyCachedTicket = useCallback(
     async (cached: StudentTicket | null): Promise<StudentTicket | null> => {
@@ -67,17 +69,12 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
   );
 
   const checkTicketForUser = useCallback(
-    async (u: StudentUser, cachedTicket: StudentTicket | null = null): Promise<StudentTicket | null> => {
-      if (!u.token) {
-        return await verifyCachedTicket(cachedTicket);
-      }
+    async (u: StudentUser | null, cachedTicket: StudentTicket | null = null): Promise<StudentTicket | null> => {
       try {
         const res = await fetch('/api/public/find-registration', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            googleToken: u.token,
-          }),
+          body: JSON.stringify(u?.token ? { googleToken: u.token } : {}),
         });
 
         if (res.ok) {
@@ -137,6 +134,21 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
     }
   }, [checkTicketForUser, verifyCachedTicket]);
 
+  // Sync Better Auth HTTP-only session if active
+  useEffect(() => {
+    if (betterSession?.user?.email) {
+      const baUser: StudentUser = {
+        googleId: betterSession.user.id,
+        email: betterSession.user.email,
+        name: betterSession.user.name || 'Student',
+        avatar: betterSession.user.image || undefined,
+      };
+      setUser(baUser);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(baUser));
+      checkTicketForUser(baUser);
+    }
+  }, [betterSession, checkTicketForUser]);
+
   const login = async (userData: StudentUser): Promise<StudentTicket | null> => {
     setUser(userData);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(userData));
@@ -149,6 +161,7 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
     setTicket(null);
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(TICKET_STORAGE_KEY);
+    authClient.signOut().catch(() => {});
   };
 
   const refreshTicket = async (): Promise<StudentTicket | null> => {

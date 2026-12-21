@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { and, eq, inArray, or } from 'drizzle-orm';
 import { db, events, teamMembers, teams } from '@/db';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { verifyGoogleIdToken, GoogleTokenError } from '@/lib/googleAuth';
+import { GoogleTokenError } from '@/lib/googleAuth';
+import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { getEffectivePaymentStatus, isTicketAllowed } from '@/lib/payment';
 
 export const dynamic = 'force-dynamic';
@@ -35,10 +36,10 @@ export async function POST(request: NextRequest) {
 
     let team: typeof teams.$inferSelect | null = null;
 
-    if (googleToken) {
+    if (googleToken || (!leaderEmail && !phone)) {
       let verifiedUser;
       try {
-        verifiedUser = await verifyGoogleIdToken(googleToken);
+        verifiedUser = await resolveVerifiedStudent(googleToken);
       } catch (err: any) {
         if (err instanceof GoogleTokenError) {
           return NextResponse.json(
