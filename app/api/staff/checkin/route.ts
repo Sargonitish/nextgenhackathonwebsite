@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { db, events, loginLogs, organizers, teamMembers, teams } from '@/db';
 import { requireRole } from '@/lib/auth';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
@@ -77,11 +77,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { action, teamId, token, presentMemberIds, adminOverride } = body;
-
-    if (!teamId) {
-      return NextResponse.json({ error: 'Team ID is required' }, { status: 400 });
-    }
+    const { action, teamId, query, token, presentMemberIds, adminOverride } = body;
 
     const activeRows = await db
       .select({ id: events.id })
@@ -91,6 +87,80 @@ export async function POST(request: NextRequest) {
     const activeEvent = activeRows[0];
     if (!activeEvent) {
       return NextResponse.json({ error: 'No active event found' }, { status: 404 });
+    }
+
+    if (action === 'search') {
+      const cleanQuery = String(query || '').trim();
+      if (cleanQuery.length < 2) {
+        return NextResponse.json(
+          { error: 'Enter at least 2 characters (Team ID, name, mobile, or email).' },
+          { status: 400 }
+        );
+      }
+
+      const pattern = `%${cleanQuery}%`;
+      const digitsOnly = cleanQuery.replace(/\D/g, '');
+      const memberConditions = [
+        ilike(teamMembers.name, pattern),
+        ilike(teamMembers.email, pattern),
+        ilike(teamMembers.phone, pattern),
+      ];
+      if (digitsOnly.length >= 4 && digitsOnly !== cleanQuery) {
+        memberConditions.push(ilike(teamMembers.phone, `%${digitsOnly}%`));
+      }
+
+      const memberMatches = await db
+        .select({ teamRecordId: teamMembers.teamRecordId })
+        .from(teamMembers)
+        .where(and(eq(teamMembers.eventId, activeEvent.id), or(...memberConditions)));
+      const matchedTeamIds = Array.from(new Set(memberMatches.map((m) => m.teamRecordId)));
+
+      const teamConditions = [
+        ilike(teams.teamId, pattern),
+        ilike(teams.teamName, pattern),
+        ilike(teams.leaderEmail, pattern),
+      ];
+      if (matchedTeamIds.length > 0) {
+        teamConditions.push(inArray(teams.id, matchedTeamIds));
+      }
+
+      const matchedTeams = await db
+        .select()
+        .from(teams)
+        .where(and(eq(teams.eventId, activeEvent.id), or(...teamConditions)))
+        .orderBy(desc(teams.createdAt))
+        .limit(10);
+
+      if (matchedTeams.length === 0) {
+        return NextResponse.json({ teams: [] });
+      }
+
+      const teamRecordIds = matchedTeams.map((t) => t.id);
+      const allMembers = await db
+        .select()
+        .from(teamMembers)
+        .where(inArray(teamMembers.teamRecordId, teamRecordIds))
+        .orderBy(asc(teamMembers.order));
+
+      const membersByTeam = new Map<string, (typeof teamMembers.$inferSelect)[]>();
+      for (const m of allMembers) {
+        const arr = membersByTeam.get(m.teamRecordId) || [];
+        arr.push(m);
+        membersByTeam.set(m.teamRecordId, arr);
+      }
+
+      const results = matchedTeams.map((t) => {
+        const full = serializeTeamWithMembers(t, membersByTeam.get(t.id) || []);
+        return user.role === 'admin'
+          ? full
+          : toOrganizerTeamView(full, user.organizerDoc?.permissions);
+      });
+
+      return NextResponse.json({ teams: results });
+    }
+
+    if (!teamId) {
+      return NextResponse.json({ error: 'Team ID is required' }, { status: 400 });
     }
 
     const teamRows = await db

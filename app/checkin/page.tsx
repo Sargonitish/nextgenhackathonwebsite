@@ -39,6 +39,7 @@ function CheckinDeskContent() {
 
   // Lookup Result
   const [team, setTeam] = useState<any>(null);
+  const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isAlreadyCheckedIn, setIsAlreadyCheckedIn] = useState(false);
   const [checkedInAt, setCheckedInAt] = useState<string | null>(null);
   const [checkedInBy, setCheckedInBy] = useState<any>(null);
@@ -106,12 +107,23 @@ function CheckinDeskContent() {
     }
   }, [teamParam, tokenParam]);
 
+  const applySelectedTeam = (selected: any) => {
+    setTeam(selected);
+    setSearchResults([]);
+    setIsAlreadyCheckedIn(Boolean(selected.checkedIn));
+    setCheckedInAt(selected.checkedInAt || null);
+    setCheckedInBy(selected.checkedInBy || null);
+    const allIds = (selected.members || []).map((m: any) => m._id);
+    setPresentMemberIds(allIds);
+  };
+
   const handleLookup = async (teamId: string, token?: string) => {
     if (!teamId.trim()) return;
 
     setLoading(true);
     setLookupError(null);
     setTeam(null);
+    setSearchResults([]);
 
     try {
       const res = await fetch('/api/staff/checkin', {
@@ -131,16 +143,54 @@ function CheckinDeskContent() {
         return;
       }
 
-      setTeam(data.team);
-      setIsAlreadyCheckedIn(data.isAlreadyCheckedIn);
-      setCheckedInAt(data.checkedInAt);
-      setCheckedInBy(data.checkedInBy);
-
-      // Default: all members checked present
-      const allIds = (data.team.members || []).map((m: any) => m._id);
-      setPresentMemberIds(allIds);
+      applySelectedTeam({
+        ...data.team,
+        checkedIn: data.isAlreadyCheckedIn,
+        checkedInAt: data.checkedInAt,
+        checkedInBy: data.checkedInBy,
+      });
     } catch (err) {
       setLookupError('Network error during team lookup');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleManualSearch = async (query: string) => {
+    const clean = query.trim();
+    if (!clean) return;
+
+    setLoading(true);
+    setLookupError(null);
+    setTeam(null);
+    setSearchResults([]);
+
+    try {
+      const res = await fetch('/api/staff/checkin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'search',
+          query: clean,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setLookupError(data.error || 'Search failed');
+        return;
+      }
+
+      const list = data.teams || [];
+      if (list.length === 0) {
+        setLookupError(`No matching team or participant found for "${clean}".`);
+      } else if (list.length === 1) {
+        applySelectedTeam(list[0]);
+      } else {
+        setSearchResults(list);
+      }
+    } catch {
+      setLookupError('Network error during search');
     } finally {
       setLoading(false);
     }
@@ -289,35 +339,74 @@ function CheckinDeskContent() {
 
         {/* Manual Search Form */}
         {!team && !lookupError && activeTab === 'manual' && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleLookup(manualQuery);
-            }}
-            className="p-6 rounded-3xl border border-white/10 bg-[#12121c] space-y-4"
-          >
-            <div>
-              <label className="block text-neutral-400 uppercase text-[10px] tracking-wider mb-1">
-                Enter Team ID
-              </label>
-              <input
-                type="text"
-                value={manualQuery}
-                onChange={(e) => setManualQuery(e.target.value.toUpperCase())}
-                placeholder="e.g. HACKX-0001"
-                required
-                className="w-full px-4 py-3 rounded-xl bg-black/50 border border-white/15 text-white text-sm focus:outline-none focus:border-primary uppercase tracking-wider"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loading || !manualQuery.trim()}
-              className="w-full py-3 rounded-xl bg-primary text-black font-bold flex items-center justify-center gap-2"
+          <div className="space-y-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleManualSearch(manualQuery);
+              }}
+              className="p-6 rounded-3xl border border-white/10 bg-[#12121c] space-y-4"
             >
-              <Search className="w-4 h-4" />
-              Lookup Team Pass
-            </button>
-          </form>
+              <div>
+                <label className="block text-neutral-400 uppercase text-[10px] tracking-wider mb-1">
+                  Team ID, Name, Mobile, or Email
+                </label>
+                <input
+                  type="text"
+                  value={manualQuery}
+                  onChange={(e) => setManualQuery(e.target.value)}
+                  placeholder="e.g. HACKX-001, Nitish, 9876543210, or email@college.edu"
+                  required
+                  className="w-full px-4 py-3 rounded-xl bg-black/50 border border-white/15 text-white text-sm focus:outline-none focus:border-primary"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={loading || !manualQuery.trim()}
+                className="w-full py-3 rounded-xl bg-primary text-black font-bold flex items-center justify-center gap-2"
+              >
+                <Search className="w-4 h-4" />
+                Search Participant / Team
+              </button>
+            </form>
+
+            {searchResults.length > 1 && (
+              <div className="p-4 rounded-2xl border border-white/10 bg-[#12121c] space-y-2">
+                <div className="text-[11px] uppercase tracking-wider text-neutral-400 px-1">
+                  Select Matching Team ({searchResults.length})
+                </div>
+                <div className="space-y-2">
+                  {searchResults.map((item) => (
+                    <button
+                      key={item._id || item.teamId}
+                      type="button"
+                      onClick={() => applySelectedTeam(item)}
+                      className="w-full text-left p-3.5 rounded-xl border border-white/10 bg-black/40 hover:border-primary transition-colors flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-primary font-bold">{item.teamId}</span>
+                          <span className="text-white font-semibold truncate">{item.teamName}</span>
+                        </div>
+                        <div className="text-[11px] text-neutral-400 truncate mt-0.5">
+                          {(item.members || []).map((m: any) => m.name).join(', ')}
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-1 rounded text-[10px] font-bold shrink-0 ${
+                          item.checkedIn
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-white/10 text-neutral-300'
+                        }`}
+                      >
+                        {item.checkedIn ? 'Checked In' : 'Pending'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         )}
 
         {/* Loading Spinner */}
