@@ -175,6 +175,27 @@ export interface EventBulkEmailJob {
   startedAt: string | null;
 }
 
+export type CertificateFieldKey =
+  | 'college'
+  | 'teamName'
+  | 'track'
+  | 'department'
+  | 'year'
+  | 'certId'
+  | 'teamCode';
+
+export interface CertificateOverlayField {
+  key: CertificateFieldKey;
+  label: string;
+  enabled: boolean;
+  x: number;
+  y: number;
+  fontSize: number;
+  fontColor: string;
+  maxWidthPercent: number;
+  prefix?: string;
+}
+
 export interface EventCertificateConfig {
   enabled: boolean;
   templateUrl: string;
@@ -192,6 +213,7 @@ export interface EventCertificateConfig {
   issuerName: string;
   issueDate: string;
   publicNote: string;
+  extraFields?: CertificateOverlayField[];
 }
 
 export interface OrganizerPermissions {

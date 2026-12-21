@@ -1,5 +1,17 @@
 import { z } from 'zod';
 
+export const certificateOverlayFieldSchema = z.object({
+  key: z.enum(['college', 'teamName', 'track', 'department', 'year', 'certId', 'teamCode']),
+  label: z.string().trim().min(1).max(40),
+  enabled: z.boolean(),
+  x: z.number().min(0).max(100),
+  y: z.number().min(0).max(100),
+  fontSize: z.number().min(12).max(120),
+  fontColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Field color must be a 6-digit hex color'),
+  maxWidthPercent: z.number().min(20).max(95),
+  prefix: z.string().max(40).optional(),
+});
+
 export const certificateConfigPatchSchema = z.object({
   enabled: z.boolean().optional(),
   templateUrl: z
@@ -33,6 +45,7 @@ export const certificateConfigPatchSchema = z.object({
   issuerName: z.string().trim().max(120).optional(),
   issueDate: z.string().trim().max(40).optional(),
   publicNote: z.string().trim().max(500).optional(),
+  extraFields: z.array(certificateOverlayFieldSchema).max(10).optional(),
 });
 
 export const emailTemplatePatchSchema = z

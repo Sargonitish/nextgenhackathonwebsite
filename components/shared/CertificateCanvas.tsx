@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Download, FileText, Loader2 } from 'lucide-react';
-import type { EventCertificateConfig } from '@/db/schema';
+import type { CertificateFieldKey, EventCertificateConfig } from '@/db/schema';
 
 const CERT_FONTS_LINK_ID = 'hackx-cert-google-fonts';
 const CERT_FONTS_HREF =
@@ -36,17 +36,54 @@ function resolveFontFamily(family: EventCertificateConfig['fontFamily']): string
 interface CertificateCanvasProps {
   config: EventCertificateConfig;
   participantName: string;
+  fieldValues?: Partial<Record<CertificateFieldKey, string>>;
   verifyUrl?: string;
   fileBaseName?: string;
-  placementMode?: 'name' | 'qr' | null;
+  placementMode?: 'name' | 'qr' | CertificateFieldKey | null;
   onPlaceCoordinate?: (xPercent: number, yPercent: number) => void;
   showDownloads?: boolean;
   onAfterDownload?: () => void | Promise<void>;
 }
 
+function drawCenteredAutoFitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  xPercent: number,
+  yPercent: number,
+  baseFontSize: number,
+  maxWidthPercent: number,
+  color: string,
+  fontFamily: string,
+  canvasWidth: number,
+  canvasHeight: number
+) {
+  const refScale = canvasWidth / 1920;
+  let fontPx = Math.max(12, Math.round(baseFontSize * refScale));
+  const minFontPx = Math.max(10, Math.round(14 * refScale));
+  const maxWidthPx = (Math.min(95, Math.max(20, maxWidthPercent || 80)) / 100) * canvasWidth;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color || '#111827';
+
+  while (fontPx > minFontPx) {
+    ctx.font = `700 ${fontPx}px ${fontFamily}`;
+    if (ctx.measureText(text).width <= maxWidthPx) {
+      break;
+    }
+    fontPx -= 2;
+  }
+  ctx.font = `700 ${fontPx}px ${fontFamily}`;
+
+  const x = (xPercent / 100) * canvasWidth;
+  const y = (yPercent / 100) * canvasHeight;
+  ctx.fillText(text, x, y);
+}
+
 export default function CertificateCanvas({
   config,
   participantName,
+  fieldValues = {},
   verifyUrl,
   fileBaseName = 'certificate',
   placementMode = null,
@@ -110,28 +147,39 @@ export default function CertificateCanvas({
         ctx.drawImage(img, 0, 0, width, height);
 
         // Draw centered auto-fit participant name
-        const refScale = width / 1920;
-        let fontPx = Math.max(16, Math.round(config.fontSize * refScale));
-        const minFontPx = Math.max(14, Math.round(16 * refScale));
-        const maxWidthPx = (Math.min(95, Math.max(20, config.maxWidthPercent || 80)) / 100) * width;
         const displayName = (participantName || 'Participant Name').trim();
+        drawCenteredAutoFitText(
+          ctx,
+          displayName,
+          config.nameX ?? 50,
+          config.nameY ?? 52,
+          config.fontSize,
+          config.maxWidthPercent || 80,
+          config.fontColor || '#111827',
+          resolvedFamily,
+          width,
+          height
+        );
 
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = config.fontColor || '#111827';
-
-        while (fontPx > minFontPx) {
-          ctx.font = `700 ${fontPx}px ${resolvedFamily}`;
-          if (ctx.measureText(displayName).width <= maxWidthPx) {
-            break;
-          }
-          fontPx -= 2;
+        // Draw any enabled additional participant fields (College Name, Team, Track, etc.)
+        for (const field of config.extraFields || []) {
+          if (!field.enabled) continue;
+          const rawVal = (fieldValues[field.key] ?? '').trim();
+          if (!rawVal) continue;
+          const text = field.prefix ? `${field.prefix}${rawVal}` : rawVal;
+          drawCenteredAutoFitText(
+            ctx,
+            text,
+            field.x,
+            field.y,
+            field.fontSize,
+            field.maxWidthPercent,
+            field.fontColor || config.fontColor || '#111827',
+            resolvedFamily,
+            width,
+            height
+          );
         }
-        ctx.font = `700 ${fontPx}px ${resolvedFamily}`;
-
-        const nameX = ((config.nameX ?? 50) / 100) * width;
-        const nameY = ((config.nameY ?? 52) / 100) * height;
-        ctx.fillText(displayName, nameX, nameY);
 
         // Draw centered QR code when verification is enabled
         if (config.verifyEnabled && verifyUrl) {
@@ -178,7 +226,7 @@ export default function CertificateCanvas({
     return () => {
       cancelled = true;
     };
-  }, [config, participantName, verifyUrl]);
+  }, [config, participantName, fieldValues, verifyUrl]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!placementMode || !onPlaceCoordinate || !canvasRef.current) return;

@@ -1,6 +1,16 @@
 import crypto from 'crypto';
-import type { EventCertificateConfig } from '@/db/schema';
+import type { CertificateOverlayField, EventCertificateConfig } from '@/db/schema';
 import { nextSequence } from './dbHelpers';
+
+export const DEFAULT_EXTRA_CERTIFICATE_FIELDS: CertificateOverlayField[] = [
+  { key: 'college', label: 'College Name', enabled: false, x: 50, y: 58, fontSize: 30, fontColor: '#111827', maxWidthPercent: 80, prefix: '' },
+  { key: 'teamName', label: 'Team Name', enabled: false, x: 50, y: 63, fontSize: 28, fontColor: '#111827', maxWidthPercent: 70, prefix: '' },
+  { key: 'track', label: 'Track', enabled: false, x: 50, y: 68, fontSize: 26, fontColor: '#111827', maxWidthPercent: 70, prefix: '' },
+  { key: 'department', label: 'Department', enabled: false, x: 50, y: 73, fontSize: 24, fontColor: '#111827', maxWidthPercent: 70, prefix: '' },
+  { key: 'year', label: 'Year', enabled: false, x: 50, y: 78, fontSize: 24, fontColor: '#111827', maxWidthPercent: 50, prefix: '' },
+  { key: 'certId', label: 'Certificate ID', enabled: false, x: 18, y: 88, fontSize: 20, fontColor: '#111827', maxWidthPercent: 40, prefix: '' },
+  { key: 'teamCode', label: 'Team ID', enabled: false, x: 18, y: 84, fontSize: 20, fontColor: '#111827', maxWidthPercent: 40, prefix: '' },
+];
 
 export const DEFAULT_CERTIFICATE_CONFIG: EventCertificateConfig = {
   enabled: false,
@@ -19,14 +29,26 @@ export const DEFAULT_CERTIFICATE_CONFIG: EventCertificateConfig = {
   issuerName: 'HackX 2026 Organizing Committee',
   issueDate: '',
   publicNote: '',
+  extraFields: DEFAULT_EXTRA_CERTIFICATE_FIELDS,
 };
 
 export function normalizeCertConfig(
   raw?: Partial<EventCertificateConfig> | null
 ): EventCertificateConfig {
+  const existingMap = new Map(
+    (raw?.extraFields || []).map((f) => [f.key, f])
+  );
+  const mergedFields: CertificateOverlayField[] = DEFAULT_EXTRA_CERTIFICATE_FIELDS.map(
+    (def) => ({
+      ...def,
+      ...(existingMap.get(def.key) || {}),
+    })
+  );
+
   return {
     ...DEFAULT_CERTIFICATE_CONFIG,
     ...(raw || {}),
+    extraFields: mergedFields,
   };
 }
 

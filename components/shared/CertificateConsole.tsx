@@ -19,8 +19,22 @@ import {
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { EventCertificateConfig } from '@/db/schema';
+import type {
+  CertificateFieldKey,
+  CertificateOverlayField,
+  EventCertificateConfig,
+} from '@/db/schema';
 import CertificateCanvas from './CertificateCanvas';
+
+const SAMPLE_FIELD_VALUES: Record<CertificateFieldKey, string> = {
+  college: 'Tagore Engineering College',
+  teamName: 'AgentForge',
+  track: 'Autonomous Agents',
+  department: 'CSE',
+  year: '3rd Year',
+  certId: 'HACKX-CERT-000001',
+  teamCode: 'HACKX-001',
+};
 
 interface CertificateRecord {
   id: string;
@@ -105,8 +119,10 @@ export default function CertificateConsole({
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [tab, setTab] = useState<'editor' | 'participants' | 'audit'>('editor');
-  const [placementMode, setPlacementMode] = useState<'name' | 'qr' | null>('name');
+  const [placementMode, setPlacementMode] = useState<'name' | 'qr' | CertificateFieldKey | null>('name');
   const [sampleName, setSampleName] = useState('Aarav Sharma');
+  const [sampleFieldValues, setSampleFieldValues] =
+    useState<Record<CertificateFieldKey, string>>(SAMPLE_FIELD_VALUES);
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'pending' | 'sent' | 'failed' | 'revoked' | 'ineligible'>('all');
@@ -727,6 +743,132 @@ export default function CertificateConsole({
                 className="w-full px-3 py-2 bg-[#0A0B0F] border border-rule text-xs font-mono text-offwhite"
               />
             </div>
+
+            {/* Additional Participant Fields (College Name, Team, Track, etc.) */}
+            <div className="pt-4 border-t border-rule space-y-3">
+              <div>
+                <div className="font-mono text-xs uppercase font-bold text-offwhite">
+                  Additional Participant Details
+                </div>
+                <p className="font-mono text-[11px] text-muted mt-0.5">
+                  Toggle fields like College Name, click Place, then click anywhere on the canvas.
+                </p>
+              </div>
+              <div className="space-y-2">
+                {(config.extraFields || []).map((field: CertificateOverlayField) => {
+                  const updateField = (patch: Partial<CertificateOverlayField>) => {
+                    const nextFields = (config.extraFields || []).map((f) =>
+                      f.key === field.key ? { ...f, ...patch } : f
+                    );
+                    setConfig({ ...config, extraFields: nextFields });
+                  };
+
+                  return (
+                    <div
+                      key={field.key}
+                      className={`p-3 border ${
+                        field.enabled
+                          ? 'border-signal/50 bg-[#0A0B0F]'
+                          : 'border-rule bg-[#0A0B0F]/60'
+                      } space-y-2.5`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="flex items-center gap-2 cursor-pointer font-mono text-xs text-offwhite">
+                          <input
+                            type="checkbox"
+                            checked={field.enabled}
+                            onChange={(e) => {
+                              const enabled = e.target.checked;
+                              updateField({ enabled });
+                              if (enabled) setPlacementMode(field.key);
+                              else if (placementMode === field.key) setPlacementMode('name');
+                            }}
+                            className="w-4 h-4 accent-[#EA580C]"
+                          />
+                          <span>{field.label}</span>
+                        </label>
+                        {field.enabled && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPlacementMode(placementMode === field.key ? null : field.key)
+                            }
+                            className={`px-2 py-1 border font-mono text-[10px] uppercase ${
+                              placementMode === field.key
+                                ? 'bg-signal text-signal-ink border-signal font-bold'
+                                : 'border-rule text-muted hover:text-offwhite'
+                            }`}
+                          >
+                            {placementMode === field.key ? 'Placing...' : 'Place'}
+                          </button>
+                        )}
+                      </div>
+
+                      {field.enabled && (
+                        <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                          <div>
+                            <label className="text-muted block mb-0.5">
+                              Size ({field.fontSize}px)
+                            </label>
+                            <input
+                              type="range"
+                              min={12}
+                              max={90}
+                              value={field.fontSize}
+                              onChange={(e) =>
+                                updateField({ fontSize: Number(e.target.value) })
+                              }
+                              className="w-full accent-[#EA580C]"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-muted block mb-0.5">Color</label>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="color"
+                                value={field.fontColor}
+                                onChange={(e) => updateField({ fontColor: e.target.value })}
+                                className="h-7 w-9 bg-[#12141C] border border-rule cursor-pointer"
+                              />
+                              <input
+                                type="text"
+                                value={field.fontColor}
+                                onChange={(e) => updateField({ fontColor: e.target.value })}
+                                className="w-full px-2 py-1 bg-[#12141C] border border-rule text-offwhite"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="text-muted block mb-0.5">Prefix (optional)</label>
+                            <input
+                              type="text"
+                              value={field.prefix || ''}
+                              onChange={(e) => updateField({ prefix: e.target.value })}
+                              placeholder="e.g. of "
+                              className="w-full px-2 py-1 bg-[#12141C] border border-rule text-offwhite"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-muted block mb-0.5">Preview Text</label>
+                            <input
+                              type="text"
+                              value={sampleFieldValues[field.key]}
+                              onChange={(e) =>
+                                setSampleFieldValues({
+                                  ...sampleFieldValues,
+                                  [field.key]: e.target.value,
+                                })
+                              }
+                              className="w-full px-2 py-1 bg-[#12141C] border border-rule text-offwhite"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           <div className="lg:col-span-7 space-y-4">
@@ -769,6 +911,7 @@ export default function CertificateConsole({
             <CertificateCanvas
               config={config}
               participantName={sampleName}
+              fieldValues={sampleFieldValues}
               verifyUrl="https://marvelzhack.vercel.app/verify/HACKX-CERT-000001?token=preview"
               placementMode={placementMode}
               onPlaceCoordinate={(x, y) => {
@@ -776,6 +919,11 @@ export default function CertificateConsole({
                   setConfig({ ...config, nameX: x, nameY: y });
                 } else if (placementMode === 'qr') {
                   setConfig({ ...config, qrX: x, qrY: y });
+                } else if (placementMode) {
+                  const nextFields = (config.extraFields || []).map((f) =>
+                    f.key === placementMode ? { ...f, x, y } : f
+                  );
+                  setConfig({ ...config, extraFields: nextFields });
                 }
               }}
             />

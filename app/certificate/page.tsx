@@ -37,8 +37,12 @@ interface LookupResult {
     certId: string;
     memberName: string;
     memberEmail: string;
+    teamCode: string;
     teamName: string;
     track: string;
+    college: string;
+    department: string;
+    year: string;
     issuedAt: string;
     downloadProof: string;
   };
@@ -384,6 +388,15 @@ function CertificatePortalContent() {
                   <CertificateCanvas
                     config={result.config}
                     participantName={result.certificate.memberName}
+                    fieldValues={{
+                      college: result.certificate.college,
+                      teamName: result.certificate.teamName,
+                      track: result.certificate.track,
+                      department: result.certificate.department,
+                      year: result.certificate.year,
+                      certId: result.certificate.certId,
+                      teamCode: result.certificate.teamCode,
+                    }}
                     verifyUrl={result.verifyUrl}
                     fileBaseName={`${result.certificate.memberName.replace(/[^a-zA-Z0-9]+/g, '_')}_${result.event.slug}`}
                     showDownloads
