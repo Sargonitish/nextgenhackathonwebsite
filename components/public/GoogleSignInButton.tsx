@@ -155,6 +155,7 @@ export default function GoogleSignInButton({
       await authClient.signIn.social({
         provider: 'google',
         callbackURL: window.location.href,
+        errorCallbackURL: '/auth/error',
       });
     } catch (err: any) {
       const msg = err?.message || 'Google sign-in failed.';
