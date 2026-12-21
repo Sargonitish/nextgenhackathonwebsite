@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
     const parsed = sendBulkSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Invalid bulk request' },
+        { error: parsed.error.issues[0]?.message || 'Invalid bulk request' },
         { status: 400 }
       );
     }

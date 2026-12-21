@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
     const validation = teamRegistrationSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json(
-        { error: validation.error.errors[0]?.message || 'Invalid form data' },
+        { error: validation.error.issues[0]?.message || 'Invalid form data' },
         { status: 400 }
       );
     }

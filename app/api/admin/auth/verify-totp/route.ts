@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     const validation = verifyTotpSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json(
-        { error: validation.error.errors[0]?.message || 'Please provide a 6-digit code' },
+        { error: validation.error.issues[0]?.message || 'Please provide a 6-digit code' },
         { status: 400 }
       );
     }

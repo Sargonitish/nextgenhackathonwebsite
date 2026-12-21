@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     const validation = timerActionSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json(
-        { error: validation.error.errors[0]?.message || 'Invalid timer action parameters' },
+        { error: validation.error.issues[0]?.message || 'Invalid timer action parameters' },
         { status: 400 }
       );
     }

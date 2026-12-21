@@ -119,7 +119,7 @@ export const teamRegistrationSchema = z
     track: z.string().min(1, 'Please select an innovation track'),
     members: z.array(teamMemberSchema).min(2, 'A team must have at least 2 members').max(4, 'A team can have at most 4 members'),
     agreeRules: z.literal(true, {
-      errorMap: () => ({ message: 'You must agree to the hackathon rules and code of conduct' }),
+      message: 'You must agree to the hackathon rules and code of conduct',
     }),
     honeypot: z.string().max(0, 'Spam detected').optional(),
     googleToken: z.string().optional(),

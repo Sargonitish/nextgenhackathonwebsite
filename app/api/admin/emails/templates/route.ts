@@ -183,7 +183,7 @@ export async function PATCH(request: NextRequest) {
     const parsed = updateTemplateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Invalid template data' },
+        { error: parsed.error.issues[0]?.message || 'Invalid template data' },
         { status: 400 }
       );
     }
@@ -256,7 +256,7 @@ export async function POST(request: NextRequest) {
     const parsed = actionSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0]?.message || 'Invalid request' },
+        { error: parsed.error.issues[0]?.message || 'Invalid request' },
         { status: 400 }
       );
     }

@@ -20,7 +20,7 @@ export async function POST(
     const validation = organizerDecisionSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json(
-        { error: validation.error.errors[0]?.message || 'Invalid decision parameters' },
+        { error: validation.error.issues[0]?.message || 'Invalid decision parameters' },
         { status: 400 }
       );
     }

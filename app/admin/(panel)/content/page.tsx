@@ -156,7 +156,7 @@ export default function ContentPage() {
 
     const creditCheck = footerCreditSchema.safeParse({ madeBy, builtBy });
     if (!creditCheck.success) {
-      toast.error(creditCheck.error.errors[0]?.message || 'Invalid footer credit URL');
+      toast.error(creditCheck.error.issues[0]?.message || 'Invalid footer credit URL');
       return;
     }
 
