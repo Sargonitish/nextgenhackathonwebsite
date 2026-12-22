@@ -40,11 +40,13 @@ export function computeTimerView(
   const durationMs = timer.durationMs || 86400000;
   const totalPausedMs = timer.totalPausedMs || 0;
 
-  // 1. Not Started State
-  if (timer.status === 'not_started') {
-    if (timer.scheduledStart) {
-      const startTime = new Date(timer.scheduledStart).getTime();
-      const diff = startTime - nowTimestamp;
+  // 1. Not Started State (or scheduled future start overriding stale ended status)
+  const scheduledMs = timer.scheduledStart ? new Date(timer.scheduledStart).getTime() : NaN;
+  const hasValidSchedule = !Number.isNaN(scheduledMs);
+
+  if (timer.status === 'not_started' || (timer.status === 'ended' && hasValidSchedule && scheduledMs > nowTimestamp)) {
+    if (hasValidSchedule) {
+      const diff = scheduledMs - nowTimestamp;
       if (diff > 0) {
         return {
           label: 'Hackathon starts in',
@@ -55,9 +57,36 @@ export function computeTimerView(
           remainingMs: diff,
         };
       }
+      // If scheduled start already passed and we are inside scheduledStart + durationMs,
+      // compute live progress automatically so stage displays stay accurate.
+      const elapsedFromSchedule = nowTimestamp - scheduledMs;
+      if (elapsedFromSchedule >= 0 && elapsedFromSchedule < durationMs) {
+        const remaining = durationMs - elapsedFromSchedule;
+        return {
+          label: 'Time Remaining',
+          ...breakdownMs(remaining),
+          progressPercent: Math.min(100, Math.round((elapsedFromSchedule / durationMs) * 100)),
+          isOver: false,
+          status: 'running',
+          remainingMs: remaining,
+        };
+      }
+      if (elapsedFromSchedule >= durationMs) {
+        return {
+          label: 'Hackathon Concluded',
+          days: 0,
+          hours: 0,
+          minutes: 0,
+          seconds: 0,
+          progressPercent: 100,
+          isOver: true,
+          status: 'ended',
+          remainingMs: 0,
+        };
+      }
     }
     return {
-      label: 'Stay tuned',
+      label: 'Schedule to be announced',
       days: 0,
       hours: 0,
       minutes: 0,
@@ -72,7 +101,7 @@ export function computeTimerView(
   // 2. Ended State
   if (timer.status === 'ended') {
     return {
-      label: '🎉 Hackathon Over',
+      label: 'Hackathon Concluded',
       days: 0,
       hours: 0,
       minutes: 0,
@@ -92,7 +121,7 @@ export function computeTimerView(
     const remaining = Math.max(0, durationMs - elapsedBeforePause);
 
     return {
-      label: '⏸ Paused',
+      label: 'Timer Paused',
       ...breakdownMs(remaining),
       progressPercent: Math.min(100, Math.round((elapsedBeforePause / durationMs) * 100)),
       isOver: remaining <= 0,
@@ -108,7 +137,7 @@ export function computeTimerView(
 
   if (remaining <= 0) {
     return {
-      label: '🎉 Hackathon Over',
+      label: 'Hackathon Concluded',
       days: 0,
       hours: 0,
       minutes: 0,

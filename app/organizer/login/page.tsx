@@ -169,6 +169,15 @@ function OrganizerLoginContent() {
               </Link>
             </div>
             <div>
+              Evaluating HackX?{' '}
+              <Link
+                href="/demo"
+                className="text-offwhite hover:text-signal underline underline-offset-4 transition"
+              >
+                Try the Read-Only Organizer &amp; Check-In Demo
+              </Link>
+            </div>
+            <div>
               Administrator?{' '}
               <Link
                 href="/admin/login"

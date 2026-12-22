@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
+import { slugifyTrackTitle } from '@/lib/tracks';
 
 interface PrizeItem {
   _id?: string;
@@ -115,7 +116,7 @@ export function SwissTracksSection({ tracks }: { tracks: TrackItem[] }) {
 
           <div className="lg:col-span-8 border-t border-ink">
             {sortedTracks.map((track, idx) => {
-              const href = track._id ? `/tracks/${track._id}` : '/register';
+              const href = `/tracks/${slugifyTrackTitle(track.title)}`;
               return (
                 <Link
                   key={track._id || idx}

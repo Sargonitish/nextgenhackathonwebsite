@@ -9,7 +9,7 @@ interface HeroBadge3DProps {
   feeLabel: string;
   minTeamSize: number;
   maxTeamSize: number;
-  registrationOpen: boolean;
+  statusLabel: string;
 }
 
 export default function HeroBadge3D({
@@ -18,7 +18,7 @@ export default function HeroBadge3D({
   feeLabel,
   minTeamSize,
   maxTeamSize,
-  registrationOpen,
+  statusLabel,
 }: HeroBadge3DProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const rafLockRef = useRef<number | null>(null);
@@ -179,7 +179,7 @@ export default function HeroBadge3D({
             </div>
 
             <div className="relative mt-4 pt-3 border-t border-rule flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em]">
-              <span className="text-muted">STATUS // {registrationOpen ? 'LIVE' : 'CLOSED'}</span>
+              <span className="text-muted">STATUS // {statusLabel}</span>
               <span className="text-ink/80">UNIT-2026</span>
             </div>
           </div>

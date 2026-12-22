@@ -74,6 +74,101 @@ function CertificatePortalContent() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<LookupResult | null>(null);
+  const [isSampleMode, setIsSampleMode] = useState(false);
+
+  const loadSampleCertificate = () => {
+    const svgTemplate = encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1131" viewBox="0 0 1600 1131">
+        <rect width="1600" height="1131" fill="#0A0B0F"/>
+        <rect x="44" y="44" width="1512" height="1043" fill="#12141C" stroke="#EA580C" stroke-width="4"/>
+        <rect x="64" y="64" width="1472" height="1003" fill="none" stroke="#2D3142" stroke-width="2"/>
+        <text x="800" y="190" fill="#EA580C" font-family="sans-serif" font-size="28" font-weight="700" letter-spacing="8" text-anchor="middle">HACKX 2026 // OFFICIAL CREDENTIAL</text>
+        <text x="800" y="290" fill="#F5F5F7" font-family="sans-serif" font-size="64" font-weight="700" text-anchor="middle">Certificate of Participation</text>
+        <text x="800" y="390" fill="#A1A1A6" font-family="sans-serif" font-size="28" text-anchor="middle">This is proudly presented to</text>
+        <line x1="420" y1="620" x2="1180" y2="620" stroke="#2D3142" stroke-width="2"/>
+        <text x="800" y="810" fill="#A1A1A6" font-family="sans-serif" font-size="24" text-anchor="middle">for building and presenting an autonomous software prototype during the 24-hour sprint.</text>
+        <line x1="220" y1="950" x2="540" y2="950" stroke="#A1A1A6" stroke-width="2"/>
+        <text x="380" y="990" fill="#A1A1A6" font-family="sans-serif" font-size="20" text-anchor="middle">Faculty Coordinator</text>
+        <line x1="640" y1="950" x2="960" y2="950" stroke="#A1A1A6" stroke-width="2"/>
+        <text x="800" y="990" fill="#A1A1A6" font-family="sans-serif" font-size="20" text-anchor="middle">HackX Organizing Lead</text>
+      </svg>`
+    );
+
+    const origin =
+      typeof window !== 'undefined' ? window.location.origin : 'https://marvelzhack.vercel.app';
+
+    setError(null);
+    setIsSampleMode(true);
+    setResult({
+      certificate: {
+        certId: 'HACKX-DEMO-0001',
+        memberName: 'Aarav Sharma',
+        memberEmail: 'aarav.demo@college.edu',
+        teamCode: 'HACKX-DEMO-01',
+        teamName: 'Agent Force',
+        track: 'Autonomous AI & Intelligent Agents',
+        college: 'Tagore Engineering College, Chennai',
+        department: 'Computer Science',
+        year: '3rd Year',
+        issuedAt: new Date().toISOString(),
+        downloadProof: '',
+      },
+      config: {
+        enabled: true,
+        templateUrl: `data:image/svg+xml;charset=utf-8,${svgTemplate}`,
+        nameX: 50,
+        nameY: 48,
+        maxWidthPercent: 72,
+        fontSize: 64,
+        fontColor: '#F5F5F7',
+        fontFamily: 'Space Grotesk',
+        verifyEnabled: true,
+        qrX: 84,
+        qrY: 82,
+        qrSize: 13,
+        eligibility: 'checked_in_members',
+        issuerName: 'HackX 2026 Organizing Committee',
+        issueDate: '',
+        publicNote: '',
+        extraFields: [
+          {
+            key: 'college',
+            label: 'College Name',
+            enabled: true,
+            x: 50,
+            y: 61,
+            fontSize: 28,
+            fontColor: '#EA580C',
+            maxWidthPercent: 76,
+            prefix: '',
+          },
+          {
+            key: 'teamName',
+            label: 'Team Name',
+            enabled: true,
+            x: 50,
+            y: 67,
+            fontSize: 24,
+            fontColor: '#A1A1A6',
+            maxWidthPercent: 70,
+            prefix: 'Team: ',
+          },
+        ],
+      },
+      event: {
+        id: 'demo',
+        name: 'HackX 2026 (Sample)',
+        slug: 'hackx-2026-sample',
+      },
+      verifyUrl: `${origin}/demo`,
+    });
+  };
+
+  useEffect(() => {
+    if (searchParams.get('demo') === '1') {
+      loadSampleCertificate();
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     let active = true;
@@ -112,6 +207,7 @@ function CertificatePortalContent() {
     setSubmitting(true);
     setError(null);
     setResult(null);
+    setIsSampleMode(false);
 
     try {
       const res = await fetch('/api/public/certificate', {
@@ -149,7 +245,7 @@ function CertificatePortalContent() {
   };
 
   const handleRecordDownload = async () => {
-    if (!result) return;
+    if (!result || isSampleMode || !result.certificate.downloadProof) return;
     try {
       await fetch('/api/public/certificate/download', {
         method: 'POST',
@@ -202,21 +298,31 @@ function CertificatePortalContent() {
             <Loader2 className="w-4 h-4 animate-spin text-signal" />
             Loading available certificate editions...
           </div>
-        ) : events.length === 0 ? (
-          <div className="border border-rule bg-[#12141C] p-8 space-y-3">
+        ) : events.length === 0 && !result ? (
+          <div className="border border-rule bg-[#12141C] p-8 space-y-4">
             <h2 className="font-grotesk text-xl font-bold text-offwhite">
               Certificates Not Published Yet
             </h2>
             <p className="text-sm text-muted">
               No hackathon editions currently have public certificates enabled. Check back after
-              the event concludes or contact the organizing team.
+              the event concludes, or preview a sample certificate to see how the generator works.
             </p>
-            <Link
-              href="/"
-              className="inline-flex items-center justify-center min-h-[44px] px-5 bg-signal text-signal-ink font-mono text-xs font-bold uppercase tracking-wider"
-            >
-              Return Home
-            </Link>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={loadSampleCertificate}
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 bg-signal text-signal-ink font-mono text-xs font-bold uppercase tracking-wider cursor-pointer"
+              >
+                <Award className="w-4 h-4" />
+                <span>Preview Sample Certificate</span>
+              </button>
+              <Link
+                href="/"
+                className="inline-flex items-center justify-center min-h-[44px] px-5 border border-rule text-offwhite hover:border-signal font-mono text-xs font-bold uppercase tracking-wider"
+              >
+                Return Home
+              </Link>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -350,6 +456,17 @@ function CertificatePortalContent() {
                   </button>
                 </form>
 
+                <div className="pt-3 border-t border-rule">
+                  <button
+                    type="button"
+                    onClick={loadSampleCertificate}
+                    className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 border border-rule bg-[#0A0B0F] text-offwhite hover:border-signal font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                  >
+                    <Award className="w-4 h-4 text-signal" />
+                    <span>Preview Sample Certificate</span>
+                  </button>
+                </div>
+
                 {error && (
                   <div className="p-3.5 border border-red-500/40 bg-red-500/10 font-mono text-xs text-red-300">
                     {error}
@@ -366,23 +483,37 @@ function CertificatePortalContent() {
                     <div>
                       <div className="inline-flex items-center gap-1.5 font-mono text-xs text-emerald-400">
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>Verified for {result.certificate.memberName}</span>
+                        <span>
+                          {isSampleMode
+                            ? `Sample Preview: ${result.certificate.memberName}`
+                            : `Verified for ${result.certificate.memberName}`}
+                        </span>
                       </div>
                       <div className="font-mono text-xs text-muted mt-1">
                         {result.certificate.teamName} &middot; {result.certificate.track}
                       </div>
                     </div>
-                    <Link
-                      href={`/verify/${encodeURIComponent(result.certificate.certId)}?token=${encodeURIComponent(
-                        new URL(result.verifyUrl).searchParams.get('token') || ''
-                      )}`}
-                      target="_blank"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-rule font-mono text-[11px] text-offwhite hover:border-signal"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 text-signal" />
-                      <span>Verify Link</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </Link>
+                    {isSampleMode ? (
+                      <Link
+                        href="/demo"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-rule font-mono text-[11px] text-offwhite hover:border-signal"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-signal" />
+                        <span>Open Organizer Demo</span>
+                      </Link>
+                    ) : (
+                      <Link
+                        href={`/verify/${encodeURIComponent(result.certificate.certId)}?token=${encodeURIComponent(
+                          new URL(result.verifyUrl).searchParams.get('token') || ''
+                        )}`}
+                        target="_blank"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-rule font-mono text-[11px] text-offwhite hover:border-signal"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-signal" />
+                        <span>Verify Link</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </Link>
+                    )}
                   </div>
 
                   <CertificateCanvas

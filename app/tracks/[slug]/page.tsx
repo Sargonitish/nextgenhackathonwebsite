@@ -19,6 +19,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { getActiveEvent } from '@/lib/activeEvent';
+import { formatIstDateOnly } from '@/lib/eventStatus';
 import {
   DEFAULT_TRACKS,
   TrackItem,
@@ -120,6 +121,7 @@ export default async function TrackDetailPage({
   const problemList = parseTrackLines(track.problemStatements);
   const deliverableList = parseTrackLines(track.deliverables);
   const criteriaList = parseTrackLines(track.judgingCriteria);
+  const releaseDateLabel = formatIstDateOnly(plainEvent?.timer?.scheduledStart);
   const otherTracks = allTracks
     .map((t, i) => ({ track: t, num: String(i + 1).padStart(2, '0') }))
     .filter((_, i) => i !== index);
@@ -159,7 +161,7 @@ export default async function TrackDetailPage({
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-3xl">
               <div className="font-mono text-xs text-yellow uppercase tracking-widest mb-3">
-                [ {displayTitle} — Track {trackNum} ]
+                [ {displayTitle} / Track {trackNum} ]
               </div>
               <h1 className="font-display font-black text-3xl sm:text-5xl text-offwhite tracking-tight leading-[1.08]">
                 {track.title}
@@ -203,8 +205,8 @@ export default async function TrackDetailPage({
             </p>
           </section>
 
-          {/* 02: Problem Statements */}
-          {problemList.length > 0 && (
+          {/* 02: Problem Statements (or transparent release notice when unpublished) */}
+          {problemList.length > 0 ? (
             <section>
               <div className="text-xs text-yellow uppercase tracking-widest font-bold mb-4 flex items-center gap-2">
                 <Layers className="w-4 h-4" />
@@ -223,6 +225,19 @@ export default async function TrackDetailPage({
                   </div>
                 ))}
               </div>
+            </section>
+          ) : (
+            <section className="border border-line bg-[#0c223f]/55 p-6 sm:p-8 space-y-3">
+              <div className="text-xs text-yellow uppercase tracking-widest font-bold flex items-center gap-2">
+                <Layers className="w-4 h-4" />
+                <span>02 // Problem Statements &amp; Judging Rubric</span>
+              </div>
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-offwhite">
+                Problem statements release on {releaseDateLabel}
+              </h2>
+              <p className="text-xs sm:text-sm text-offwhite/80 leading-relaxed max-w-2xl">
+                Detailed challenge prompts and judging rubrics for {track.title} are unlocked at opening ceremony so every team starts on equal footing. Register your team now, prepare your development environment, and bring your laptops and college IDs.
+              </p>
             </section>
           )}
 

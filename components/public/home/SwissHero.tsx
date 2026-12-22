@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import { formatFeeLabel, type PaymentSettings } from '@/lib/payment';
+import { deriveEventStatus } from '@/lib/eventStatus';
+import type { TimerState } from '@/lib/timer';
 import HeroBadge3D from '@/components/public/home/HeroBadge3D';
 
 interface SwissHeroProps {
@@ -8,6 +10,7 @@ interface SwissHeroProps {
   tagline?: string;
   venueName?: string;
   scheduledStart?: string | null;
+  timer?: Partial<TimerState> | null;
   minTeamSize: number;
   maxTeamSize: number;
   prizePool?: string;
@@ -21,6 +24,7 @@ export default function SwissHero({
   tagline,
   venueName,
   scheduledStart,
+  timer,
   minTeamSize,
   maxTeamSize,
   prizePool,
@@ -30,14 +34,13 @@ export default function SwissHero({
 }: SwissHeroProps) {
   const feeLabel = formatFeeLabel(payment);
   const isPaid = Boolean(payment?.isPaid && payment?.amount && payment.amount > 0);
-  const formattedDate = scheduledStart
-    ? new Date(scheduledStart).toLocaleString('en-IN', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : 'Dec 23, 08:00 AM';
+  const eventStatus = deriveEventStatus(
+    timer || { scheduledStart: scheduledStart ?? null },
+    registrationOpen,
+    Date.now(),
+    durationLabel
+  );
+  const formattedDate = eventStatus.formattedStartIst;
 
   return (
     <section className="border-b border-rule">
@@ -56,10 +59,10 @@ export default function SwissHero({
 
             <div className="flex flex-col sm:flex-row gap-3">
               <Link
-                href={registrationOpen ? '/register' : '/find-registration'}
+                href={eventStatus.canRegister ? '/register' : '/find-registration'}
                 className="inline-flex items-center justify-center gap-2 min-h-[48px] px-7 bg-signal text-signal-ink text-sm font-medium shadow-hard-ink motion-safe:hover:translate-x-[2px] motion-safe:hover:translate-y-[2px] transition-transform motion-reduce:transition-none"
               >
-                <span>{registrationOpen ? 'Register Your Team' : 'Find My Ticket'}</span>
+                <span>{eventStatus.canRegister ? 'Register Your Team' : 'Find My Ticket'}</span>
                 <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
               </Link>
               <a
@@ -78,7 +81,7 @@ export default function SwissHero({
               feeLabel={feeLabel}
               minTeamSize={minTeamSize}
               maxTeamSize={maxTeamSize}
-              registrationOpen={registrationOpen}
+              statusLabel={eventStatus.badgeStatus}
             />
 
             <aside

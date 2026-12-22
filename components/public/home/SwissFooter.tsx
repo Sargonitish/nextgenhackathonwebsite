@@ -225,8 +225,22 @@ export default function SwissFooter({
 
         {/* Bottom Utility & Developer Credit Bar */}
         <div className="border-t border-rule pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
-          <div className="text-muted">
-            &copy; 2026 {eventName}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted">
+            <span>&copy; 2026 {eventName}</span>
+            <a
+              href="https://github.com/Sargonitish/nextgenhackathonwebsite"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-ink underline decoration-rule underline-offset-4 hover:decoration-signal hover:text-signal transition-colors"
+            >
+              Open-Source Repo
+            </a>
+            <Link
+              href="/demo"
+              className="hover:text-signal transition-colors"
+            >
+              Organizer Demo
+            </Link>
           </div>
 
           {showCredit && (

@@ -3,7 +3,9 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play, ExternalLink } from 'lucide-react';
+import { deriveEventStatus } from '@/lib/eventStatus';
+import type { TimerState } from '@/lib/timer';
 
 interface Announcement {
   _id: string;
@@ -31,34 +33,14 @@ interface SwissHeaderProps {
   eventName: string;
   logoUrl?: string;
   registrationOpen: boolean;
-  timer?: TimerData;
+  timer?: Partial<TimerState> | null;
   sections?: SectionsConfig;
   durationLabel?: string;
+  initialServerNow?: number;
 }
 
-function formatCountdown(targetIso?: string | null, status?: string): string {
-  if (status === 'running') return 'LIVE NOW · 24H SPRINT IN PROGRESS';
-  if (status === 'paused') return 'TIMER PAUSED';
-  if (status === 'ended') return 'HACKATHON CONCLUDED';
-  if (!targetIso) return 'DATES TO BE ANNOUNCED';
-
-  const target = new Date(targetIso);
-  if (Number.isNaN(target.getTime())) return 'DATES TO BE ANNOUNCED';
-
-  const diff = target.getTime() - Date.now();
-  if (diff <= 0) {
-    return `Starts ${target.toLocaleDateString('en-IN', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    })}`;
-  }
-
-  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-  const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
-  const mins = Math.floor((diff / (1000 * 60)) % 60);
-  return `Starts in ${days}d ${hours}h ${mins}m`;
-}
+const REPO_URL = 'https://github.com/Sargonitish/nextgenhackathonwebsite';
+const SHOW_DEMO_BANNER = process.env.NEXT_PUBLIC_DEMO_MODE !== 'false';
 
 export default function SwissHeader({
   eventName,
@@ -67,25 +49,21 @@ export default function SwissHeader({
   timer,
   sections = {},
   durationLabel = '24 Hours',
+  initialServerNow,
 }: SwissHeaderProps) {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [isPaused, setIsPaused] = useState(false);
-  const [countdownLabel, setCountdownLabel] = useState<string>(() =>
-    timer?.scheduledStart
-      ? new Date(timer.scheduledStart).toLocaleDateString('en-IN', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        })
-      : `${durationLabel} Campus Sprint`
+  const [eventStatus, setEventStatus] = useState(() =>
+    deriveEventStatus(timer, registrationOpen, initialServerNow || Date.now(), durationLabel)
   );
 
   useEffect(() => {
-    const update = () => setCountdownLabel(formatCountdown(timer?.scheduledStart, timer?.status));
+    const update = () =>
+      setEventStatus(deriveEventStatus(timer, registrationOpen, Date.now(), durationLabel));
     update();
     const id = setInterval(update, 30000);
     return () => clearInterval(id);
-  }, [timer?.scheduledStart, timer?.status]);
+  }, [timer, registrationOpen, durationLabel]);
 
   useEffect(() => {
     let active = true;
@@ -123,17 +101,49 @@ export default function SwissHeader({
 
   return (
     <>
-      {/* Status & Countdown Bar (Registration Open/Closed controlled by Super Admin) */}
+      {/* Open-Source Live Demo Banner (disable on self-hosted sites with NEXT_PUBLIC_DEMO_MODE=false) */}
+      {SHOW_DEMO_BANNER && (
+        <div className="border-b border-rule bg-paper text-ink">
+          <div className="mx-auto max-w-7xl px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-xs">
+            <p className="text-muted">
+              <span className="font-mono text-signal font-semibold uppercase tracking-wider mr-2">
+                Open Source
+              </span>
+              This is a live demo of HackX, the free college hackathon platform.
+            </p>
+            <div className="flex flex-wrap items-center gap-3 font-medium">
+              <Link
+                href="/demo"
+                className="text-ink hover:text-signal underline underline-offset-4 transition-colors"
+              >
+                Try Organizer &amp; Check-In Demo
+              </Link>
+              <span className="text-rule" aria-hidden="true">|</span>
+              <a
+                href={REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-signal hover:underline underline-offset-4"
+              >
+                <span>Deploy Your Own</span>
+                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unified Status & Countdown Bar */}
       <div className="border-b border-rule bg-paper-2">
         <div className="mx-auto max-w-7xl px-4 sm:px-8 py-2.5 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-sm">
           <div className="flex items-center gap-2.5 text-ink font-medium">
             <span
-              className={`inline-block w-2 h-2 ${registrationOpen ? 'bg-live' : 'bg-signal'}`}
+              className={`inline-block w-2 h-2 ${eventStatus.canRegister || eventStatus.phase === 'live' ? 'bg-live' : 'bg-signal'}`}
               aria-hidden="true"
             />
-            <span>{registrationOpen ? 'Registrations open' : 'Registrations closed'}</span>
+            <span>{eventStatus.registrationLabel}</span>
           </div>
-          <span className="font-mono text-sm text-muted">{countdownLabel}</span>
+          <span className="font-mono text-sm text-muted">{eventStatus.countdownSummary}</span>
         </div>
       </div>
 

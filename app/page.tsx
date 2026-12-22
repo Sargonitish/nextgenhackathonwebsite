@@ -125,6 +125,7 @@ export default async function HomePage() {
         timer={plainEvent.timer}
         sections={sections}
         durationLabel={durationLabel}
+        initialServerNow={Date.now()}
       />
 
       <main className="flex-1">
@@ -134,6 +135,7 @@ export default async function HomePage() {
             tagline={displayTagline}
             venueName={plainEvent.content?.venueName}
             scheduledStart={plainEvent.timer?.scheduledStart}
+            timer={plainEvent.timer}
             minTeamSize={minTeamSize}
             maxTeamSize={maxTeamSize}
             prizePool={plainEvent.content?.prizePool}

@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 interface FlipCountdownProps {
   initialTimer?: TimerState | null;
+  initialServerNow?: number;
   eventId?: string;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   showProgress?: boolean;
@@ -79,13 +80,18 @@ function DigitCard({ value, label, size = 'md' }: { value: number; label: string
 
 export default function FlipCountdown({
   initialTimer,
+  initialServerNow,
   eventId,
   size = 'md',
   showProgress = true,
 }: FlipCountdownProps) {
   const [timerState, setTimerState] = useState<TimerState | null>(initialTimer || null);
-  const [serverOffset, setServerOffset] = useState<number>(0);
-  const [view, setView] = useState<TimerView>(() => computeTimerView(initialTimer, Date.now()));
+  const [serverOffset, setServerOffset] = useState<number>(() =>
+    initialServerNow ? initialServerNow - Date.now() : 0
+  );
+  const [view, setView] = useState<TimerView>(() =>
+    computeTimerView(initialTimer, initialServerNow || Date.now())
+  );
 
   // Fetch updated timer from server
   const fetchTimer = async () => {
