@@ -16,6 +16,7 @@ interface GoogleSignInButtonProps {
   onError?: (errMessage: string) => void;
   label?: string;
   className?: string;
+  callbackURL?: string;
 }
 
 declare global {
@@ -29,6 +30,7 @@ export default function GoogleSignInButton({
   onError,
   label = 'CONTINUE WITH GOOGLE // ONE-CLICK AUTOFILL',
   className = '',
+  callbackURL,
 }: GoogleSignInButtonProps) {
   const [loading, setLoading] = useState(false);
   const [isConfigured, setIsConfigured] = useState<boolean | null>(null);
@@ -152,7 +154,7 @@ export default function GoogleSignInButton({
     try {
       await authClient.signIn.social({
         provider: 'google',
-        callbackURL: window.location.href,
+        callbackURL: callbackURL || window.location.href,
         errorCallbackURL: '/auth/error',
       });
     } catch (err: any) {

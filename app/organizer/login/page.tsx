@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import {
   ShieldCheck,
   User,
@@ -15,16 +15,72 @@ import {
   Ban,
   ArrowLeft,
 } from 'lucide-react';
+import GoogleSignInButton, {
+  type GoogleVerifiedUser,
+} from '@/components/public/GoogleSignInButton';
 
 function OrganizerLoginContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectUrl = searchParams.get('redirect') || '/organizer';
+  const rawRedirect = searchParams.get('redirect') || '/organizer';
+  const redirectUrl =
+    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
+      ? rawRedirect
+      : '/organizer';
+  const googleReturn = searchParams.get('google') === '1';
 
   const [usernameOrEmail, setUsernameOrEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [googleCallbackUrl, setGoogleCallbackUrl] = useState<string | undefined>(
+    undefined
+  );
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setGoogleCallbackUrl(
+        `${window.location.origin}/organizer/login?google=1&redirect=${encodeURIComponent(
+          redirectUrl
+        )}`
+      );
+    }
+  }, [redirectUrl]);
+
+  const exchangeGoogleSession = useCallback(
+    async (googleToken?: string) => {
+      setError(null);
+      setGoogleLoading(true);
+      try {
+        const res = await fetch('/api/organizer/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(googleToken ? { googleToken } : {}),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || 'Google sign-in failed');
+        }
+        window.location.href = redirectUrl;
+      } catch (err: any) {
+        setError(err.message || 'Google authentication failed');
+      } finally {
+        setGoogleLoading(false);
+      }
+    },
+    [redirectUrl]
+  );
+
+  // Complete Better Auth OAuth redirect flow when returning with ?google=1
+  useEffect(() => {
+    if (googleReturn) {
+      exchangeGoogleSession();
+    }
+  }, [googleReturn, exchangeGoogleSession]);
+
+  const handleGoogleSuccess = (gUser: GoogleVerifiedUser) => {
+    exchangeGoogleSession(gUser.token);
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,13 +109,13 @@ function OrganizerLoginContent() {
 
   const getErrorIcon = () => {
     if (!error) return null;
-    if (error.includes('⏳') || error.includes('waiting for admin')) {
+    if (error.includes('waiting for') || error.includes('pending')) {
       return <Clock className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />;
     }
-    if (error.includes('❌') || error.includes('rejected')) {
+    if (error.includes('rejected')) {
       return <XCircle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />;
     }
-    if (error.includes('🚫') || error.includes('revoked') || error.includes('locked')) {
+    if (error.includes('revoked') || error.includes('suspended') || error.includes('locked')) {
       return <Ban className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />;
     }
     return <AlertCircle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-0.5" />;
@@ -104,6 +160,33 @@ function OrganizerLoginContent() {
               <div className="leading-relaxed whitespace-pre-wrap">{error}</div>
             </div>
           )}
+
+          {/* Google Sign-In for Super Admin-Approved Organizers */}
+          <div className="space-y-2.5 mb-6">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-muted">
+              Approved Organizers
+            </div>
+            <GoogleSignInButton
+              onSuccess={handleGoogleSuccess}
+              onError={(msg) => setError(msg)}
+              label={googleLoading ? 'Verifying organizer approval...' : 'Continue with Google'}
+              callbackURL={googleCallbackUrl}
+            />
+            {googleLoading && (
+              <p className="text-[11px] font-mono text-signal flex items-center gap-1.5">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Checking Super Admin approval status...
+              </p>
+            )}
+          </div>
+
+          <div className="relative flex items-center mb-6">
+            <div className="flex-grow border-t border-rule" />
+            <span className="mx-3 font-mono text-[10px] uppercase tracking-widest text-muted">
+              Or username &amp; password
+            </span>
+            <div className="flex-grow border-t border-rule" />
+          </div>
 
           <form onSubmit={handleLogin} className="space-y-5">
             <div>
