@@ -93,12 +93,6 @@ export default function SwissFooter({
             >
               Register Team
             </Link>
-            <Link
-              href="/find-registration"
-              className="min-h-[44px] px-5 py-2.5 border border-rule bg-paper text-ink text-xs font-semibold uppercase tracking-wider inline-flex items-center justify-center hover:border-ink transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal"
-            >
-              Find My Ticket
-            </Link>
           </div>
         </div>
 
@@ -170,12 +164,6 @@ export default function SwissFooter({
                 className="min-h-[40px] inline-flex items-center text-muted hover:text-ink transition-colors"
               >
                 Team Registration
-              </Link>
-              <Link
-                href="/find-registration"
-                className="min-h-[40px] inline-flex items-center text-muted hover:text-ink transition-colors"
-              >
-                Find Registration Pass
               </Link>
               <Link
                 href="/live"

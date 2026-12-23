@@ -248,10 +248,10 @@ export default function SwissHeader({
             )}
 
             <Link
-              href={eventStatus.canRegister ? '/register' : '/find-registration'}
+              href="/register"
               className="inline-flex items-center justify-center min-h-[44px] px-5 bg-signal text-signal-ink text-sm font-medium hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
             >
-              {eventStatus.canRegister ? 'Register' : 'Find Ticket'}
+              Register
             </Link>
           </div>
         </div>

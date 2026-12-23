@@ -205,17 +205,11 @@ export default async function HomePage() {
             </div>
             <div className="flex flex-col sm:flex-row gap-3 shrink-0">
               <Link
-                href={registrationOpen ? '/register' : '/find-registration'}
+                href="/register"
                 className="inline-flex items-center justify-center gap-2 min-h-[48px] px-8 bg-signal text-signal-ink text-sm font-medium shadow-hard-ink motion-safe:hover:translate-x-[2px] motion-safe:hover:translate-y-[2px] transition-transform motion-reduce:transition-none"
               >
-                <span>{registrationOpen ? 'Register Your Team' : 'Find My Ticket'}</span>
+                <span>Register Your Team</span>
                 <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-              </Link>
-              <Link
-                href="/find-registration"
-                className="inline-flex items-center justify-center min-h-[48px] px-6 border border-ink text-sm font-medium text-ink hover:bg-white/5 transition-colors"
-              >
-                Find My Ticket
               </Link>
             </div>
           </div>

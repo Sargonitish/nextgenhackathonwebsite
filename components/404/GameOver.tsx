@@ -237,13 +237,6 @@ export default function GameOver({
                     <UserPlus className="w-4 h-4" />
                     <span>[ REGISTER INSTEAD ]</span>
                   </Link>
-                  <Link
-                    href="/find-registration"
-                    className="min-h-[44px] px-4 py-2.5 bg-[#0c223f] text-offwhite font-bold uppercase text-xs flex items-center justify-center gap-2 border border-line hover:border-yellow hover:text-yellow shadow-hard-sm transition-colors"
-                  >
-                    <Ticket className="w-4 h-4" />
-                    <span>[ FIND MY TICKET ]</span>
-                  </Link>
                 </div>
               </div>
             )}

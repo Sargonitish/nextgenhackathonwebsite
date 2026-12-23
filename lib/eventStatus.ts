@@ -75,7 +75,7 @@ export function deriveEventStatus(
     phase = 'upcoming';
   }
 
-  const canRegister = phase !== 'concluded' && Boolean(registrationOpen);
+  const canRegister = Boolean(registrationOpen);
 
   let registrationLabel: string;
   if (phase === 'concluded') {

@@ -446,24 +446,13 @@ export default function Navbar({
                 </button>
               </div>
             ) : (
-              <>
-                {registrationOpen && (
-                  <Link
-                    href="/register"
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="w-full py-4 text-center bg-yellow text-navy font-bold text-sm tracking-wider uppercase shadow-[4px_4px_0_rgba(242,239,230,0.3)]"
-                  >
-                    Register Your Team →
-                  </Link>
-                )}
-                <Link
-                  href="/find-registration"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full py-3 text-center border border-line text-offwhite/70 text-xs uppercase"
-                >
-                  Lookup Team Pass
-                </Link>
-              </>
+              <Link
+                href="/register"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-full py-4 text-center bg-yellow text-navy font-bold text-sm tracking-wider uppercase shadow-[4px_4px_0_rgba(242,239,230,0.3)]"
+              >
+                Register Your Team
+              </Link>
             )}
           </div>
         </div>
