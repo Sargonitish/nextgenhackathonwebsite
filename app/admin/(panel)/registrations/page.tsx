@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -61,8 +62,14 @@ export default function RegistrationsPage() {
   const [screenshotLoading, setScreenshotLoading] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
 
-  const fetchTeams = async (targetPage = page) => {
-    setLoading(true);
+  const prevTotalRef = useRef<number | null>(null);
+
+  const fetchTeams = async (
+    targetPage = page,
+    opts?: { silent?: boolean }
+  ) => {
+    const silent = Boolean(opts?.silent);
+    if (!silent) setLoading(true);
     try {
       const params = new URLSearchParams();
       if (eventId) params.set('event', eventId);
@@ -74,20 +81,61 @@ export default function RegistrationsPage() {
       if (emailStatusFilter) params.set('emailStatus', emailStatusFilter);
       if (paymentStatusFilter) params.set('paymentStatus', paymentStatusFilter);
 
-      const res = await fetch(`/api/admin/teams?${params.toString()}`);
+      const res = await fetch(`/api/admin/teams?${params.toString()}`, {
+        cache: 'no-store',
+      });
       if (res.ok) {
         const data = await res.json();
-        setTeams(data.teams || []);
-        setTotal(data.total || 0);
+        const nextTeams = data.teams || [];
+        const nextTotal = data.total || 0;
+
+        if (
+          silent &&
+          prevTotalRef.current !== null &&
+          nextTotal > prevTotalRef.current &&
+          !search.trim() &&
+          !track &&
+          !checkedIn &&
+          !emailStatusFilter &&
+          !paymentStatusFilter
+        ) {
+          const diff = nextTotal - prevTotalRef.current;
+          toast.info(
+            `${diff} new team registration${diff === 1 ? '' : 's'} received`
+          );
+        }
+        if (
+          !search.trim() &&
+          !track &&
+          !checkedIn &&
+          !emailStatusFilter &&
+          !paymentStatusFilter
+        ) {
+          prevTotalRef.current = nextTotal;
+        }
+
+        setTeams(nextTeams);
+        setTotal(nextTotal);
         setPage(data.page || 1);
         setPages(data.pages || 1);
+        setSelectedTeam((prev: any) => {
+          if (!prev) return null;
+          const updated = nextTeams.find((t: any) => t._id === prev._id);
+          return updated || prev;
+        });
       }
     } catch {
-      toast.error('Failed to load teams');
+      if (!silent) toast.error('Failed to load teams');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
+
+  const { liveEnabled, toggleLive, isSyncing, updatedLabel, triggerRefresh } =
+    useLiveRefresh({
+      onRefresh: () => fetchTeams(page, { silent: true }),
+      intervalMs: 10_000,
+    });
 
   useEffect(() => {
     fetchTeams(1);
@@ -343,6 +391,33 @@ export default function RegistrationsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleLive}
+            className={`px-3 py-2 rounded-lg border font-mono text-xs flex items-center gap-2 transition-all cursor-pointer ${
+              liveEnabled
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                : 'border-white/15 bg-white/5 text-neutral-400 hover:text-white'
+            }`}
+            title={liveEnabled ? 'Click to pause auto-refresh' : 'Click to resume auto-refresh'}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                liveEnabled ? 'bg-emerald-400 motion-safe:animate-pulse' : 'bg-neutral-500'
+              }`}
+            />
+            <span>{liveEnabled ? `Live (${updatedLabel})` : 'Auto-refresh paused'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => triggerRefresh()}
+            disabled={isSyncing}
+            className="p-2 rounded-lg border border-white/15 bg-white/5 text-neutral-300 hover:text-white hover:border-primary transition-all disabled:opacity-50 cursor-pointer"
+            title="Refresh now"
+            aria-label="Refresh teams now"
+          >
+            <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-primary' : ''}`} />
+          </button>
           <button
             onClick={handleExportCsv}
             className="px-4 py-2 rounded-lg bg-primary hover:opacity-90 text-black font-bold flex items-center gap-2 shadow-lg shadow-primary/20 transition-all"

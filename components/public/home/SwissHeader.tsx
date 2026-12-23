@@ -3,15 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import {
-  Award,
-  ExternalLink,
-  Pause,
-  Play,
-  ScanLine,
-  Ticket,
-  X,
-} from 'lucide-react';
+import { Pause, Play } from 'lucide-react';
 import { deriveEventStatus } from '@/lib/eventStatus';
 import type { TimerState } from '@/lib/timer';
 
@@ -47,27 +39,6 @@ interface SwissHeaderProps {
   initialServerNow?: number;
 }
 
-const REPO_URL = 'https://github.com/Sargonitish/nextgenhackathonwebsite';
-const SHOW_OPEN_SOURCE_INFO = process.env.NEXT_PUBLIC_DEMO_MODE !== 'false';
-
-function OpenSourceEmblem({ className = 'w-5 h-5' }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      className={className}
-    >
-      <path
-        d="M12 2.75a9.25 9.25 0 1 0 3.57 17.78l-2.08-4.98a3.85 3.85 0 1 1-2.98 0l-2.08 4.98A9.25 9.25 0 0 0 12 2.75Z"
-        stroke="currentColor"
-        strokeWidth="1.9"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 export default function SwissHeader({
   eventName,
   logoUrl,
@@ -79,19 +50,9 @@ export default function SwissHeader({
 }: SwissHeaderProps) {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [isPaused, setIsPaused] = useState(false);
-  const [osModalOpen, setOsModalOpen] = useState(false);
   const [eventStatus, setEventStatus] = useState(() =>
     deriveEventStatus(timer, registrationOpen, initialServerNow || Date.now(), durationLabel)
   );
-
-  useEffect(() => {
-    if (!osModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOsModalOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [osModalOpen]);
 
   useEffect(() => {
     const update = () =>
@@ -232,28 +193,12 @@ export default function SwissHeader({
             ))}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {SHOW_OPEN_SOURCE_INFO && (
-              <button
-                type="button"
-                onClick={() => setOsModalOpen(true)}
-                title="Open-source platform info"
-                aria-label="About HackX open-source platform"
-                aria-haspopup="dialog"
-                aria-expanded={osModalOpen}
-                className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] border border-rule bg-paper-2 text-ink hover:border-signal hover:text-signal transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal cursor-pointer"
-              >
-                <OpenSourceEmblem className="w-5 h-5" />
-              </button>
-            )}
-
-            <Link
-              href="/register"
-              className="inline-flex items-center justify-center min-h-[44px] px-5 bg-signal text-signal-ink text-sm font-medium hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
-            >
-              Register
-            </Link>
-          </div>
+          <Link
+            href="/register"
+            className="inline-flex items-center justify-center min-h-[44px] px-5 bg-signal text-signal-ink text-sm font-medium hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
+          >
+            Register
+          </Link>
         </div>
 
         {/* Mobile anchor nav (360px friendly, >= 44px tap height) */}
@@ -272,103 +217,6 @@ export default function SwissHeader({
           ))}
         </nav>
       </header>
-
-      {/* Open-Source Platform Info Modal */}
-      {SHOW_OPEN_SOURCE_INFO && osModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="opensource-dialog-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
-          onClick={() => setOsModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg border border-rule bg-[#12141C] text-ink p-6 sm:p-7 space-y-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-4 border-b border-rule pb-4">
-              <div className="flex items-start gap-3">
-                <span className="w-10 h-10 shrink-0 border border-signal/40 bg-signal/10 text-signal flex items-center justify-center">
-                  <OpenSourceEmblem className="w-5 h-5" />
-                </span>
-                <div>
-                  <p className="font-mono text-[11px] uppercase tracking-widest text-signal">
-                    Open-Source Platform
-                  </p>
-                  <h2
-                    id="opensource-dialog-title"
-                    className="font-grotesk text-xl sm:text-2xl font-bold text-ink mt-0.5"
-                  >
-                    HackX Hackathon Engine
-                  </h2>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOsModalOpen(false)}
-                aria-label="Close open-source dialog"
-                className="min-w-[40px] min-h-[40px] border border-rule bg-paper text-muted hover:text-ink hover:border-ink inline-flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <p className="text-sm text-muted leading-relaxed">
-              This website is a live demo of HackX, a free, zero-cost-tier open-source platform for college hackathons built with Next.js 14, Neon Postgres, Drizzle ORM, Better Auth, and Cloudinary.
-            </p>
-
-            <ul className="space-y-3 text-sm">
-              <li className="flex items-start gap-3">
-                <Ticket className="w-4 h-4 text-signal shrink-0 mt-0.5" aria-hidden="true" />
-                <span className="text-ink/90">
-                  Multi-step Free or Paid UPI team registration with instant QR Builder Passes.
-                </span>
-              </li>
-              <li className="flex items-start gap-3">
-                <ScanLine className="w-4 h-4 text-signal shrink-0 mt-0.5" aria-hidden="true" />
-                <span className="text-ink/90">
-                  Organizer RBAC portal, payment verification gate, and camera QR desk check-in.
-                </span>
-              </li>
-              <li className="flex items-start gap-3">
-                <Award className="w-4 h-4 text-signal shrink-0 mt-0.5" aria-hidden="true" />
-                <span className="text-ink/90">
-                  Browser-rendered PNG/PDF Certificate Studio with 128-bit QR verification.
-                </span>
-              </li>
-            </ul>
-
-            <div className="pt-2 border-t border-rule space-y-2.5">
-              <a
-                href={REPO_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full min-h-[44px] px-4 bg-signal text-signal-ink font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
-              >
-                <span>Deploy Your Own on GitHub</span>
-                <ExternalLink className="w-4 h-4" aria-hidden="true" />
-              </a>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <Link
-                  href="/demo"
-                  onClick={() => setOsModalOpen(false)}
-                  className="min-h-[44px] px-4 border border-rule bg-paper text-ink hover:border-signal font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center transition-colors"
-                >
-                  Organizer Demo
-                </Link>
-                <Link
-                  href="/certificate?demo=1"
-                  onClick={() => setOsModalOpen(false)}
-                  className="min-h-[44px] px-4 border border-rule bg-paper text-ink hover:border-signal font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center transition-colors"
-                >
-                  Sample Certificate
-                </Link>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }

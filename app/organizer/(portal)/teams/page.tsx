@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -22,6 +23,7 @@ import {
   Send,
   Image as ImageIcon,
   ZoomIn,
+  RefreshCw,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -113,9 +115,11 @@ function OrganizerTeamsContent() {
     }
   }, [searchParams]);
 
-  const fetchTeams = useCallback(async () => {
+  const prevOverallCountRef = useRef<number | null>(null);
+
+  const fetchTeams = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const query = new URLSearchParams({
         search,
         status,
@@ -124,15 +128,31 @@ function OrganizerTeamsContent() {
         page: page.toString(),
         limit: '15',
       });
-      const res = await fetch(`/api/organizer/teams?${query.toString()}`);
+      const res = await fetch(`/api/organizer/teams?${query.toString()}`, {
+        cache: 'no-store',
+      });
       if (!res.ok) {
         throw new Error('Failed to load teams');
       }
       const data = await res.json();
       const loaded: TeamItem[] = data.teams || [];
+      const nextOverall = data.overallTeamsCount ?? data.pagination?.total ?? 0;
+
+      if (
+        silent &&
+        prevOverallCountRef.current !== null &&
+        nextOverall > prevOverallCountRef.current
+      ) {
+        const diff = nextOverall - prevOverallCountRef.current;
+        toast.info(
+          `${diff} new team registration${diff === 1 ? '' : 's'} received`
+        );
+      }
+      prevOverallCountRef.current = nextOverall;
+
       setTeams(loaded);
       setTrackStats(data.trackStats || []);
-      setOverallTeamsCount(data.overallTeamsCount ?? data.pagination?.total ?? 0);
+      setOverallTeamsCount(nextOverall);
       setCanManagePayments(Boolean(data.permissions?.managePayments));
       setTotalPages(data.pagination?.pages || 1);
       setTotalCount(data.pagination?.total || 0);
@@ -144,13 +164,19 @@ function OrganizerTeamsContent() {
     } catch (e) {
       console.error(e);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [search, status, paymentFilter, selectedTrack, page]);
 
+  const { liveEnabled, toggleLive, isSyncing, updatedLabel, triggerRefresh } =
+    useLiveRefresh({
+      onRefresh: () => fetchTeams(true),
+      intervalMs: 10_000,
+    });
+
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetchTeams();
+      fetchTeams(false);
     }, 200);
     return () => clearTimeout(timer);
   }, [fetchTeams]);
@@ -517,9 +543,38 @@ function OrganizerTeamsContent() {
           </p>
         </div>
 
-        <div className="text-xs font-mono text-slate-300 bg-[#0b0e17] px-3.5 py-2 rounded-xl border border-white/10 self-start sm:self-center">
-          Showing <span className="text-white font-bold">{teams.length}</span> of{' '}
-          <span className="text-cyan-400 font-bold">{totalCount}</span> teams
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+          <button
+            type="button"
+            onClick={toggleLive}
+            className={`px-3 py-2 rounded-xl border font-mono text-xs flex items-center gap-2 transition cursor-pointer ${
+              liveEnabled
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                : 'border-white/10 bg-[#0b0e17] text-slate-400 hover:text-white'
+            }`}
+            title={liveEnabled ? 'Click to pause auto-refresh' : 'Click to resume auto-refresh'}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                liveEnabled ? 'bg-emerald-400 motion-safe:animate-pulse' : 'bg-slate-500'
+              }`}
+            />
+            <span>{liveEnabled ? `Live (${updatedLabel})` : 'Paused'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => triggerRefresh()}
+            disabled={isSyncing}
+            className="p-2 rounded-xl border border-white/10 bg-[#0b0e17] text-slate-300 hover:text-white hover:border-cyan-400/50 transition disabled:opacity-50 cursor-pointer"
+            title="Refresh roster now"
+            aria-label="Refresh roster now"
+          >
+            <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-cyan-400' : ''}`} />
+          </button>
+          <div className="text-xs font-mono text-slate-300 bg-[#0b0e17] px-3.5 py-2 rounded-xl border border-white/10">
+            Showing <span className="text-white font-bold">{teams.length}</span> of{' '}
+            <span className="text-cyan-400 font-bold">{totalCount}</span> teams
+          </div>
         </div>
       </div>
 

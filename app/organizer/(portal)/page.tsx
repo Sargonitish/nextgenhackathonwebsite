@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import Link from 'next/link';
 import {
   QrCode,
@@ -43,7 +44,7 @@ export default function OrganizerDashboardPage() {
   const loadStats = async (isManual = false) => {
     if (isManual) setRefreshing(true);
     try {
-      const res = await fetch('/api/organizer/stats');
+      const res = await fetch('/api/organizer/stats', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         setStats(data);
@@ -56,10 +57,13 @@ export default function OrganizerDashboardPage() {
     }
   };
 
+  useLiveRefresh({
+    onRefresh: () => loadStats(false),
+    intervalMs: 15_000,
+  });
+
   useEffect(() => {
     loadStats();
-    const interval = setInterval(() => loadStats(), 15000);
-    return () => clearInterval(interval);
   }, []);
 
   if (loading) {

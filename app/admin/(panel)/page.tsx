@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -38,10 +39,10 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [startingTimer, setStartingTimer] = useState(false);
 
-  const fetchStats = async () => {
+  const fetchStats = async (silent = false) => {
     try {
       const url = eventId ? `/api/admin/stats?event=${eventId}` : '/api/admin/stats';
-      const res = await fetch(url);
+      const res = await fetch(url, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         setStats(data);
@@ -49,12 +50,18 @@ export default function AdminDashboardPage() {
     } catch (err) {
       console.error('Error fetching dashboard stats:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
+  const { liveEnabled, toggleLive, isSyncing, updatedLabel, triggerRefresh } =
+    useLiveRefresh({
+      onRefresh: () => fetchStats(true),
+      intervalMs: 15_000,
+    });
+
   useEffect(() => {
-    fetchStats();
+    fetchStats(false);
   }, [eventId]);
 
   const handleQuickStartTimer = async () => {
@@ -96,7 +103,37 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      {/* 🔔 Pending Organizers Alert Banner */}
+      {/* Live Sync Bar */}
+      <div className="flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={toggleLive}
+          className={`px-3 py-1.5 rounded-lg border font-mono text-xs flex items-center gap-2 transition-all cursor-pointer ${
+            liveEnabled
+              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+              : 'border-white/15 bg-white/5 text-neutral-400 hover:text-white'
+          }`}
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              liveEnabled ? 'bg-emerald-400 motion-safe:animate-pulse' : 'bg-neutral-500'
+            }`}
+          />
+          <span>{liveEnabled ? `Live (${updatedLabel})` : 'Auto-refresh paused'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => triggerRefresh()}
+          disabled={isSyncing}
+          className="p-1.5 rounded-lg border border-white/15 bg-white/5 text-neutral-300 hover:text-white hover:border-primary transition-all disabled:opacity-50 cursor-pointer"
+          title="Refresh dashboard"
+          aria-label="Refresh dashboard"
+        >
+          <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-primary' : ''}`} />
+        </button>
+      </div>
+
+      {/* Pending Organizers Alert Banner */}
       {stats?.pendingOrganizers > 0 && (
         <div className="flex items-center justify-between p-4 rounded-xl border border-red-500/30 bg-red-500/10 backdrop-blur-md">
           <div className="flex items-center gap-3">
