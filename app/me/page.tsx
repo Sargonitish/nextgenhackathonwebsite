@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   Award,
@@ -190,6 +191,8 @@ function ParticipantJourneyStepper({
 }
 
 export default function ParticipantDashboardPage() {
+  const router = useRouter();
+  const [signingOut, setSigningOut] = useState(false);
   const {
     user,
     loading: authLoading,
@@ -319,15 +322,18 @@ export default function ParticipantDashboardPage() {
             {(data || user) && (
               <button
                 type="button"
-                onClick={() => {
-                  logout();
+                disabled={signingOut}
+                onClick={async () => {
+                  setSigningOut(true);
+                  await logout();
                   setData(null);
                   setSessionExpired(false);
+                  setSigningOut(false);
                 }}
-                className="min-h-[40px] px-3.5 border border-rule bg-[#12141C] text-offwhite/80 hover:border-red-500/60 hover:text-red-400 font-mono text-xs uppercase tracking-wider inline-flex items-center gap-2 transition-colors cursor-pointer"
+                className="min-h-[40px] px-3.5 border border-rule bg-[#12141C] text-offwhite/80 hover:border-red-500/60 hover:text-red-400 font-mono text-xs uppercase tracking-wider inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
               >
                 <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                Sign Out
+                {signingOut ? 'Signing Out...' : 'Sign Out'}
               </button>
             )}
           </div>
@@ -394,14 +400,31 @@ export default function ParticipantDashboardPage() {
                 </p>
                 <p className="font-mono text-xs text-offwhite/70">{data.user.email}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => loadDashboard(user?.token)}
-                className="min-h-[40px] px-3.5 border border-rule bg-[#161923] text-offwhite font-mono text-xs uppercase tracking-wider inline-flex items-center gap-2 hover:border-signal transition-colors self-start sm:self-auto cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                Refresh
-              </button>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                {data.registration && (
+                  <button
+                    type="button"
+                    disabled={signingOut}
+                    onClick={async () => {
+                      setSigningOut(true);
+                      await logout();
+                      router.push('/register');
+                    }}
+                    className="min-h-[40px] px-3.5 border border-rule bg-[#161923] text-offwhite/85 font-mono text-xs uppercase tracking-wider inline-flex items-center gap-2 hover:border-signal hover:text-offwhite transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                    Register with Another Email
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => loadDashboard(user?.token)}
+                  className="min-h-[40px] px-3.5 border border-rule bg-[#161923] text-offwhite font-mono text-xs uppercase tracking-wider inline-flex items-center gap-2 hover:border-signal transition-colors cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Refresh
+                </button>
+              </div>
             </div>
 
             {/* Unified Journey Stepper */}

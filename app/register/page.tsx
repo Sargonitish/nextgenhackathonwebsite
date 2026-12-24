@@ -75,6 +75,8 @@ export default function RegisterPage() {
   const {
     user,
     ticket,
+    hasRegistration,
+    checkingRegistration,
     loading: authLoading,
     authExpired,
     login,
@@ -161,6 +163,14 @@ export default function RegisterPage() {
       setReauthNeeded(true);
     }
   }, [authExpired]);
+
+  // If the signed-in email already has a registered team, send them straight to /me
+  const alreadyRegistered = Boolean(user && (hasRegistration || ticket));
+  useEffect(() => {
+    if (!authLoading && !checkingRegistration && alreadyRegistered) {
+      router.replace('/me');
+    }
+  }, [authLoading, checkingRegistration, alreadyRegistered, router]);
 
   useEffect(() => {
     async function loadConfig() {
@@ -279,8 +289,8 @@ export default function RegisterPage() {
     }
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     setValue('members.0.email', '');
     setValue('members.0.name', '');
     setValue('leaderGoogleId', '');
@@ -574,12 +584,16 @@ export default function RegisterPage() {
     }
   };
 
-  if (loading || authLoading) {
+  if (loading || authLoading || (user && (checkingRegistration || alreadyRegistered))) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-navy text-offwhite font-inter text-[15px]">
         <div className="inline-flex items-center gap-2.5 text-label-2">
           <RefreshCw className="w-5 h-5 animate-spin text-yellow" aria-hidden="true" />
-          <span>Loading registration...</span>
+          <span>
+            {alreadyRegistered
+              ? 'Opening your Participant Hub...'
+              : 'Loading registration...'}
+          </span>
         </div>
       </main>
     );
@@ -726,32 +740,6 @@ export default function RegisterPage() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-10">
-        {/* Existing Ticket Banner */}
-        {ticket && (
-          <div className="mb-6 p-4 sm:p-5 rounded-card bg-surface border border-yellow/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <span className="w-9 h-9 rounded-field bg-yellow/15 text-yellow flex items-center justify-center shrink-0">
-                <QrCode className="w-4 h-4" aria-hidden="true" />
-              </span>
-              <div className="space-y-0.5">
-                <p className="text-[15px] font-semibold text-offwhite">
-                  You already have a pass for {ticket.teamName || ticket.teamId}
-                </p>
-                <p className="text-[13px] text-label-2">
-                  Pass ID <span className="font-mono text-offwhite">{ticket.teamId}</span>. Open your existing ticket or register another team below.
-                </p>
-              </div>
-            </div>
-            <Link
-              href={`/register/success/${encodeURIComponent(ticket.teamId)}?token=${encodeURIComponent(ticket.token)}`}
-              className="min-h-[44px] px-4 rounded-field bg-yellow text-navy font-semibold text-[14px] inline-flex items-center justify-center gap-1.5 shrink-0 hover:opacity-95 transition-opacity"
-            >
-              <span>View Pass</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </Link>
-          </div>
-        )}
-
         {/* Split Studio Grid */}
         <div className="lg:grid lg:grid-cols-12 lg:gap-10 lg:items-start space-y-6 lg:space-y-0">
           {/* Mobile Compact Pass Preview (shown at top on < lg) */}

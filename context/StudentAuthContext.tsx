@@ -20,10 +20,12 @@ export interface StudentTicket {
 interface StudentAuthContextType {
   user: StudentUser | null;
   ticket: StudentTicket | null;
+  hasRegistration: boolean;
+  checkingRegistration: boolean;
   loading: boolean;
   authExpired: boolean;
   login: (userData: StudentUser) => Promise<StudentTicket | null>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refreshTicket: () => Promise<StudentTicket | null>;
   markAuthExpired: () => void;
   clearAuthExpired: () => void;
@@ -37,6 +39,8 @@ const StudentAuthContext = createContext<StudentAuthContextType | undefined>(und
 export function StudentAuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<StudentUser | null>(null);
   const [ticket, setTicket] = useState<StudentTicket | null>(null);
+  const [hasRegistration, setHasRegistration] = useState(false);
+  const [checkingRegistration, setCheckingRegistration] = useState(false);
   const [storageLoaded, setStorageLoaded] = useState(false);
   const [authExpired, setAuthExpired] = useState(false);
   const { data: betterSession, isPending: betterAuthPending } = authClient.useSession();
@@ -57,11 +61,13 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
             teamName: data.team?.teamName || cached.teamName,
           };
           setTicket(refreshed);
+          setHasRegistration(true);
           localStorage.setItem(TICKET_STORAGE_KEY, JSON.stringify(refreshed));
           return refreshed;
         }
         if (res.status === 404) {
           setTicket(null);
+          setHasRegistration(false);
           localStorage.removeItem(TICKET_STORAGE_KEY);
           return null;
         }
@@ -75,6 +81,7 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
 
   const checkTicketForUser = useCallback(
     async (u: StudentUser | null, cachedTicket: StudentTicket | null = null): Promise<StudentTicket | null> => {
+      setCheckingRegistration(true);
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (u?.token) {
@@ -90,18 +97,26 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
         if (res.ok) {
           setAuthExpired(false);
           const data = await res.json();
-          if (data.teamId && data.token) {
-            const t: StudentTicket = {
-              teamId: data.teamId,
-              token: data.token,
-              teamName: data.teamName,
-            };
-            setTicket(t);
-            localStorage.setItem(TICKET_STORAGE_KEY, JSON.stringify(t));
-            return t;
+          if (data.teamId) {
+            setHasRegistration(true);
+            if (data.token) {
+              const t: StudentTicket = {
+                teamId: data.teamId,
+                token: data.token,
+                teamName: data.teamName,
+              };
+              setTicket(t);
+              localStorage.setItem(TICKET_STORAGE_KEY, JSON.stringify(t));
+              return t;
+            }
+            // Pending or rejected paid registration: team exists, QR token not unlocked yet
+            setTicket(null);
+            localStorage.removeItem(TICKET_STORAGE_KEY);
+            return null;
           }
         } else if (res.status === 404) {
           setAuthExpired(false);
+          setHasRegistration(false);
           setTicket(null);
           localStorage.removeItem(TICKET_STORAGE_KEY);
           return null;
@@ -114,6 +129,8 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
         }
       } catch (err) {
         console.warn('Failed to sync student ticket:', err);
+      } finally {
+        setCheckingRegistration(false);
       }
       return cachedTicket;
     },
@@ -178,13 +195,18 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
     return t;
   };
 
-  const logout = () => {
+  const logout = async () => {
     setAuthExpired(false);
     setUser(null);
     setTicket(null);
+    setHasRegistration(false);
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(TICKET_STORAGE_KEY);
-    authClient.signOut().catch(() => {});
+    try {
+      await authClient.signOut();
+    } catch {
+      // Ignore network errors during sign-out cleanup
+    }
   };
 
   const refreshTicket = async (): Promise<StudentTicket | null> => {
@@ -207,6 +229,8 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
       value={{
         user,
         ticket,
+        hasRegistration,
+        checkingRegistration,
         loading,
         authExpired,
         login,
