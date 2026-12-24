@@ -13,6 +13,7 @@ import {
   AlertCircle,
   Loader2,
   Upload,
+  Check,
 } from 'lucide-react';
 import { compressImage } from '@/lib/compressImage';
 
@@ -55,6 +56,13 @@ export default function OrganizerProfilePage() {
   const [saving, setSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const hasMinLength = newPassword.length >= 10;
+  const hasUpper = /[A-Z]/.test(newPassword);
+  const hasLower = /[a-z]/.test(newPassword);
+  const hasNumber = /[0-9]/.test(newPassword);
+  const hasSpecial = /[^A-Za-z0-9]/.test(newPassword);
+  const passwordValid = hasMinLength && hasUpper && hasLower && hasNumber && hasSpecial;
 
   useEffect(() => {
     fetch('/api/organizer/profile')
@@ -107,9 +115,21 @@ export default function OrganizerProfilePage() {
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    if (newPassword && newPassword !== confirmPassword) {
-      setErrorMsg('New password and confirmation do not match');
-      return;
+    if (newPassword) {
+      if (!currentPassword) {
+        setErrorMsg('Current password is required to set a new password');
+        return;
+      }
+      if (!passwordValid) {
+        setErrorMsg(
+          'New password must be at least 10 characters and include uppercase, lowercase, number, and special character'
+        );
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setErrorMsg('New password and confirmation do not match');
+        return;
+      }
     }
 
     try {
@@ -137,7 +157,14 @@ export default function OrganizerProfilePage() {
       }
 
       setProfile(data.organizer);
-      setSuccessMsg('Profile updated successfully!');
+      setName(data.organizer?.name || name);
+      setPhone(data.organizer?.phone || phone);
+      setPhotoUrl(data.organizer?.photoUrl || photoUrl);
+      setSuccessMsg(
+        newPassword
+          ? 'Profile and password updated! Your session remains active.'
+          : 'Profile updated successfully!'
+      );
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -273,7 +300,7 @@ export default function OrganizerProfilePage() {
             Change Password
           </h3>
           <p className="text-[11px] text-slate-400 font-mono">
-            Leave blank if you do not want to change your login password.
+            Leave blank if you do not want to change your login password. New passwords require at least 10 characters with uppercase, lowercase, number, and special character.
           </p>
 
           <div className="space-y-3 text-xs font-mono">
@@ -290,13 +317,13 @@ export default function OrganizerProfilePage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-300 mb-1">New Password</label>
+                <label className="block text-slate-300 mb-1">New Password (min 10 chars)</label>
                 <input
                   type="password"
-                  minLength={8}
+                  minLength={10}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Min 8 characters"
+                  placeholder="Min 10 characters"
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:outline-none focus:border-cyan-500"
                 />
               </div>
@@ -305,7 +332,7 @@ export default function OrganizerProfilePage() {
                 <label className="block text-slate-300 mb-1">Confirm New Password</label>
                 <input
                   type="password"
-                  minLength={8}
+                  minLength={10}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Repeat new password"
@@ -313,6 +340,26 @@ export default function OrganizerProfilePage() {
                 />
               </div>
             </div>
+
+            {newPassword.length > 0 && (
+              <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px] font-mono">
+                <span className={`inline-flex items-center gap-1.5 ${hasMinLength ? 'text-cyan-400' : 'text-slate-500'}`}>
+                  <Check className="w-3.5 h-3.5 shrink-0" /> 10+ characters
+                </span>
+                <span className={`inline-flex items-center gap-1.5 ${hasUpper ? 'text-cyan-400' : 'text-slate-500'}`}>
+                  <Check className="w-3.5 h-3.5 shrink-0" /> Uppercase letter
+                </span>
+                <span className={`inline-flex items-center gap-1.5 ${hasLower ? 'text-cyan-400' : 'text-slate-500'}`}>
+                  <Check className="w-3.5 h-3.5 shrink-0" /> Lowercase letter
+                </span>
+                <span className={`inline-flex items-center gap-1.5 ${hasNumber ? 'text-cyan-400' : 'text-slate-500'}`}>
+                  <Check className="w-3.5 h-3.5 shrink-0" /> Number
+                </span>
+                <span className={`col-span-2 inline-flex items-center gap-1.5 ${hasSpecial ? 'text-cyan-400' : 'text-slate-500'}`}>
+                  <Check className="w-3.5 h-3.5 shrink-0" /> Special character (!@#$%^&amp;*)
+                </span>
+              </div>
+            )}
           </div>
         </div>
 

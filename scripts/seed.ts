@@ -27,7 +27,7 @@ loadEnvFile(path.resolve(process.cwd(), '.env'));
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/hackathon';
 
 async function seed() {
-  console.log('🌱 Starting Hackathon seed script...');
+  console.log('Starting Hackathon seed script...');
   console.log(`Connecting to MongoDB: ${MONGODB_URI.replace(/\/\/([^:]+):([^@]+)@/, '//$1:***@')}`);
 
   await mongoose.connect(MONGODB_URI);
@@ -435,7 +435,7 @@ async function seed() {
   });
 
   await demoEvent.save();
-  console.log(`✅ Demo Event "${demoEvent.name}" (${demoEvent.slug}) created successfully and set as ACTIVE!`);
+  console.log(`Demo Event "${demoEvent.name}" (${demoEvent.slug}) created successfully and set as ACTIVE!`);
   console.log(`Event ID: ${demoEvent._id}`);
   console.log(`Team Prefix: ${demoEvent.teamIdPrefix}`);
 
@@ -444,6 +444,6 @@ async function seed() {
 }
 
 seed().catch((err) => {
-  console.error('❌ Error during seeding:', err);
+  console.error('Error during seeding:', err);
   process.exit(1);
 });

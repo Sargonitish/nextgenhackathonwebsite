@@ -17,6 +17,7 @@ import {
 import FlipCountdown from '@/components/public/FlipCountdown';
 import Link from 'next/link';
 import { toast } from 'sonner';
+import { parseIstDatetimeLocal, toIstDatetimeLocalValue } from '@/lib/istTime';
 
 export default function AdminTimerPage() {
   const searchParams = useSearchParams();
@@ -42,9 +43,9 @@ export default function AdminTimerPage() {
         if (target) {
           setEventData(target);
           if (target.timer?.scheduledStart) {
-            setScheduledStart(
-              new Date(target.timer.scheduledStart).toISOString().slice(0, 16)
-            );
+            setScheduledStart(toIstDatetimeLocalValue(target.timer.scheduledStart));
+          } else {
+            setScheduledStart('');
           }
           if (target.timer?.durationMs) {
             const totalMins = Math.floor(target.timer.durationMs / (60 * 1000));
@@ -116,6 +117,16 @@ export default function AdminTimerPage() {
       return;
     }
 
+    let parsedStartIso: string | undefined = undefined;
+    if (scheduledStart.trim()) {
+      const converted = parseIstDatetimeLocal(scheduledStart);
+      if (!converted) {
+        toast.error('Invalid IST scheduled start timestamp');
+        return;
+      }
+      parsedStartIso = converted;
+    }
+
     setSubmitting(true);
     try {
       const res = await fetch('/api/admin/timer', {
@@ -124,7 +135,7 @@ export default function AdminTimerPage() {
         body: JSON.stringify({
           eventId: currentId,
           action: 'schedule',
-          scheduledStart: scheduledStart ? new Date(scheduledStart).toISOString() : undefined,
+          scheduledStart: parsedStartIso,
           value: totalMs,
         }),
       });

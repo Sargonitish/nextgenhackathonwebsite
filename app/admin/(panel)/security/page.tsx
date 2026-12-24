@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Clock,
   Terminal,
+  LogOut,
 } from 'lucide-react';
 
 interface SecurityLog {
@@ -61,6 +62,11 @@ export default function AdminSecurityPage() {
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [twoFaSuccess, setTwoFaSuccess] = useState<string | null>(null);
   const [twoFaError, setTwoFaError] = useState<string | null>(null);
+
+  // Admin sessions revocation state
+  const [revokingAdminSessions, setRevokingAdminSessions] = useState(false);
+  const [adminSessionSuccess, setAdminSessionSuccess] = useState<string | null>(null);
+  const [adminSessionError, setAdminSessionError] = useState<string | null>(null);
 
   // Logs state
   const [logs, setLogs] = useState<SecurityLog[]>([]);
@@ -115,6 +121,38 @@ export default function AdminSecurityPage() {
     }
   };
 
+  const handleRevokeOtherAdminSessions = async () => {
+    if (
+      !window.confirm(
+        'Revoke all other active admin sessions? Any other logged-in browser or device will be signed out immediately.'
+      )
+    ) {
+      return;
+    }
+    try {
+      setRevokingAdminSessions(true);
+      setAdminSessionError(null);
+      setAdminSessionSuccess(null);
+
+      const res = await fetch('/api/admin/security/sessions', {
+        method: 'POST',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to revoke other admin sessions');
+      }
+
+      setAdminSessionSuccess(
+        data.message || 'All other admin sessions have been revoked. Your current session remains active.'
+      );
+      fetchLogs();
+    } catch (err: any) {
+      setAdminSessionError(err.message || 'Failed to revoke admin sessions');
+    } finally {
+      setRevokingAdminSessions(false);
+    }
+  };
+
   useEffect(() => {
     fetchLogs();
     fetchOAuthSessions();
@@ -130,6 +168,19 @@ export default function AdminSecurityPage() {
       return;
     }
 
+    if (
+      newPassword.length < 10 ||
+      !/[A-Z]/.test(newPassword) ||
+      !/[a-z]/.test(newPassword) ||
+      !/[0-9]/.test(newPassword) ||
+      !/[^A-Za-z0-9]/.test(newPassword)
+    ) {
+      setPasswordError(
+        'New password must be at least 10 characters and include uppercase, lowercase, a number, and a special character'
+      );
+      return;
+    }
+
     try {
       setPasswordLoading(true);
       const res = await fetch('/api/admin/security/password', {
@@ -138,7 +189,7 @@ export default function AdminSecurityPage() {
         body: JSON.stringify({
           currentPassword,
           newPassword,
-          totpCode: passwordTotp,
+          code: passwordTotp,
         }),
       });
 
@@ -266,14 +317,14 @@ export default function AdminSecurityPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-300 mb-1">New Password (min 8 chars)</label>
+                <label className="block text-slate-300 mb-1">New Password (min 10 chars)</label>
                 <input
                   type="password"
                   required
-                  minLength={8}
+                  minLength={10}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder="••••••••••"
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:outline-none focus:border-cyan-500"
                 />
               </div>
@@ -283,14 +334,17 @@ export default function AdminSecurityPage() {
                 <input
                   type="password"
                   required
-                  minLength={8}
+                  minLength={10}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder="••••••••••"
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:outline-none focus:border-cyan-500"
                 />
               </div>
             </div>
+            <p className="text-[11px] text-slate-400">
+              Policy: minimum 10 characters with at least one uppercase letter, one lowercase letter, one number, and one special character.
+            </p>
 
             <div>
               <label className="block text-slate-300 mb-1">Current 6-Digit Authenticator Code</label>
@@ -436,6 +490,48 @@ export default function AdminSecurityPage() {
         </div>
       </div>
 
+      {/* Admin Session Controls */}
+      <div className="bg-[#0b101d] border border-slate-800 rounded-2xl p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-base font-bold font-mono text-white flex items-center gap-2">
+              <LogOut className="w-5 h-5 text-cyan-400" />
+              Admin Session Revocation
+            </h2>
+            <p className="text-xs font-mono text-slate-400">
+              Increment the admin session version to invalidate all other signed-in admin sessions while keeping your current session active.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={revokingAdminSessions}
+            onClick={handleRevokeOtherAdminSessions}
+            className="self-start sm:self-center px-4 py-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-mono font-bold transition flex items-center gap-2 disabled:opacity-50 shrink-0"
+          >
+            {revokingAdminSessions ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <LogOut className="w-4 h-4" />
+            )}
+            Revoke All Other Admin Sessions
+          </button>
+        </div>
+
+        {adminSessionSuccess && (
+          <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs p-3.5 rounded-xl flex items-center gap-2.5 font-mono">
+            <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+            <span>{adminSessionSuccess}</span>
+          </div>
+        )}
+
+        {adminSessionError && (
+          <div className="bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs p-3.5 rounded-xl flex items-center gap-2.5 font-mono">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <span>{adminSessionError}</span>
+          </div>
+        )}
+      </div>
+
       {/* Access Logs Table */}
       <div className="bg-[#0b101d] border border-slate-800 rounded-2xl p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -505,7 +601,7 @@ export default function AdminSecurityPage() {
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-slate-400 max-w-xs truncate">
-                      {log.reason || (log.success ? 'Authenticated' : '—')}
+                      {log.reason || (log.success ? 'Authenticated' : '-')}
                     </td>
                   </tr>
                 ))}

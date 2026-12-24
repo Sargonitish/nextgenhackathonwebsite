@@ -27,7 +27,7 @@ export default async function ResultsPage() {
         <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-rule pb-6">
           <div className="space-y-2">
             <p className="font-mono text-[11px] uppercase tracking-widest text-signal">
-              {event?.name || 'HackX 2026'} // Official Standings
+              {event?.name || 'HackX 2026'} {'//'} Official Standings
             </p>
             <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight">
               {results?.heading || 'Final Results & Leaderboard'}

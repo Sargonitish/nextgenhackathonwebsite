@@ -8,6 +8,7 @@ import {
   type teamMembers,
   type teams,
 } from '@/db';
+import { getIstDayBounds } from './istTime';
 
 export type EmailTemplateKey =
   | 'confirmation'
@@ -57,10 +58,7 @@ export async function nextSequence(counterId: string): Promise<number> {
 }
 
 export function getMidnightIstDate(): Date {
-  const istOffsetMs = 5.5 * 60 * 60 * 1000;
-  const nowIst = new Date(Date.now() + istOffsetMs);
-  nowIst.setUTCHours(0, 0, 0, 0);
-  return new Date(nowIst.getTime() - istOffsetMs);
+  return getIstDayBounds().startUtc;
 }
 
 export async function getTodaySentCount(eventId?: string | null): Promise<number> {
@@ -133,7 +131,7 @@ export const DEFAULT_EMAIL_TEMPLATES: Record<EmailTemplateKey, DefaultTemplateSe
     key: 'waitlist',
     name: 'Waitlist / Status Update',
     subject: '[{{eventName}}] Registration Status Update for {{teamName}}',
-    heading: 'Waitlist Update — {{teamName}}',
+    heading: 'Waitlist Update: {{teamName}}',
     bodyMarkdown:
       'Hi {{memberName}},\n\nThank you for registering **{{teamName}}** (`{{teamId}}`) for **{{eventName}}**.\n\nYour team is currently on our priority waitlist. We will notify you immediately if a slot opens up.',
     footerText: 'Thank you for your patience.',
@@ -152,7 +150,7 @@ export const DEFAULT_EMAIL_TEMPLATES: Record<EmailTemplateKey, DefaultTemplateSe
     key: 'update',
     name: 'Important Event Update',
     subject: '[{{eventName}}] Important Update for {{teamName}}',
-    heading: 'Important Announcement — {{eventName}}',
+    heading: 'Important Announcement: {{eventName}}',
     bodyMarkdown:
       'Hi {{memberName}},\n\nHere is an important update regarding **{{eventName}}** for team **{{teamName}}** (`{{teamId}}`).\n\nPlease review the schedule and venue details below.',
     footerText: 'Stay tuned for live updates at the venue.',
@@ -189,7 +187,7 @@ export const DEFAULT_EMAIL_TEMPLATES: Record<EmailTemplateKey, DefaultTemplateSe
   'certificate-ready': {
     key: 'certificate-ready',
     name: 'Certificate Ready Notification',
-    subject: '[{{eventName}}] Your Certificate is Ready — {{memberName}}',
+    subject: '[{{eventName}}] Your Certificate is Ready: {{memberName}}',
     heading: 'Your Certificate for {{eventName}} is Ready',
     bodyMarkdown:
       'Hi {{memberName}},\n\nThank you for participating with team **{{teamName}}** in **{{eventName}}**.\n\nYour verified certificate is now ready to preview and download as PNG or PDF on the certificate portal:\n\n[Open Certificate Portal]({{ticketLink}})\n\nVerify using your registered Google account or your email + Team ID.',

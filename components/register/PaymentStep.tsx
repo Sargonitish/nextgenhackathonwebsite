@@ -28,6 +28,8 @@ interface PaymentStepProps {
   paymentScreenshotId: string;
   paymentScreenshotName: string;
   onPaymentUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  isAuthenticated?: boolean;
+  authExpired?: boolean;
 }
 
 export default function PaymentStep({
@@ -47,6 +49,8 @@ export default function PaymentStep({
   paymentScreenshotId,
   paymentScreenshotName,
   onPaymentUpload,
+  isAuthenticated = true,
+  authExpired = false,
 }: PaymentStepProps) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
@@ -67,6 +71,7 @@ export default function PaymentStep({
 
   const cleanUtr = paymentRef.trim().toUpperCase();
   const isUtrValid = /^[A-Z0-9]{8,24}$/.test(cleanUtr);
+  const canUpload = isAuthenticated && !authExpired;
 
   return (
     <section
@@ -170,7 +175,13 @@ export default function PaymentStep({
           <span className="block text-[13px] font-medium text-label-2 leading-tight">
             Payment screenshot
           </span>
-          <label className="min-h-[48px] px-4 py-2.5 rounded-field border border-dashed border-white/20 bg-surface-raised hover:border-yellow/70 cursor-pointer transition-colors flex items-center gap-3">
+          <label
+            className={`min-h-[48px] px-4 py-2.5 rounded-field border border-dashed transition-colors flex items-center gap-3 ${
+              canUpload
+                ? 'border-white/20 bg-surface-raised hover:border-yellow/70 cursor-pointer'
+                : 'border-line bg-surface/50 opacity-70 cursor-not-allowed'
+            }`}
+          >
             {previewUrl && paymentScreenshotId ? (
               <img
                 src={previewUrl}
@@ -188,11 +199,13 @@ export default function PaymentStep({
 
             <div className="min-w-0 flex-1">
               <p className="text-[14px] font-medium text-offwhite truncate">
-                {uploadingPayment
-                  ? 'Uploading screenshot...'
-                  : paymentScreenshotId
-                    ? paymentScreenshotName || 'Screenshot attached'
-                    : 'Upload receipt image'}
+                {!canUpload
+                  ? 'Sign in with Google to upload'
+                  : uploadingPayment
+                    ? 'Uploading screenshot...'
+                    : paymentScreenshotId
+                      ? paymentScreenshotName || 'Screenshot attached'
+                      : 'Upload receipt image'}
               </p>
               <p className="text-[12px] text-label-3">JPG, PNG or WebP up to 3 MB</p>
             </div>
@@ -201,7 +214,7 @@ export default function PaymentStep({
               type="file"
               accept="image/jpeg,image/png,image/webp"
               onChange={handleFileChange}
-              disabled={uploadingPayment}
+              disabled={uploadingPayment || !canUpload}
               className="sr-only"
             />
           </label>

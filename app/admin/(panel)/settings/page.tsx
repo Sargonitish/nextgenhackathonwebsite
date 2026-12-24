@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Sliders, Save, RefreshCw, AlertCircle, Key, Mail, IndianRupee, Upload } from 'lucide-react';
 import { toast } from 'sonner';
+import SelectDropdown from '@/components/shared/SelectDropdown';
+import { parseIstDatetimeLocal, toIstDatetimeLocalValue } from '@/lib/istTime';
 
 export default function SettingsPage() {
   const searchParams = useSearchParams();
@@ -56,9 +58,7 @@ export default function SettingsPage() {
             setEventData(target);
             const s = target.settings || {};
             setRegistrationOpen(s.registrationOpen ?? true);
-            setRegistrationDeadline(
-              s.registrationDeadline ? new Date(s.registrationDeadline).toISOString().slice(0, 16) : ''
-            );
+            setRegistrationDeadline(toIstDatetimeLocalValue(s.registrationDeadline));
             setMaxTeams(s.maxTeams ?? '');
             setMinTeamSize(s.minTeamSize ?? 2);
             setMaxTeamSize(s.maxTeamSize ?? 4);
@@ -116,6 +116,15 @@ export default function SettingsPage() {
       return;
     }
 
+    let parsedDeadlineIso: string | null = null;
+    if (registrationDeadline.trim()) {
+      parsedDeadlineIso = parseIstDatetimeLocal(registrationDeadline);
+      if (!parsedDeadlineIso) {
+        toast.error('Invalid IST registration deadline format');
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       const res = await fetch(`/api/admin/events/${idToUpdate}`, {
@@ -125,7 +134,7 @@ export default function SettingsPage() {
           section: 'settings',
           data: {
             registrationOpen,
-            registrationDeadline: registrationDeadline ? new Date(registrationDeadline).toISOString() : null,
+            registrationDeadline: parsedDeadlineIso,
             maxTeams: maxTeams === '' ? null : Number(maxTeams),
             minTeamSize: Number(minTeamSize),
             maxTeamSize: Number(maxTeamSize),
@@ -172,7 +181,7 @@ export default function SettingsPage() {
       }
       if (eJson.event) setEventData(eJson.event);
 
-      toast.success('Saved ✓');
+      toast.success('Settings saved');
     } catch {
       toast.error('Network error saving settings');
     } finally {
@@ -395,25 +404,29 @@ export default function SettingsPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-neutral-400 mb-1">Confirmation Mode</label>
-            <select
+            <SelectDropdown
+              ariaLabel="Confirmation Mode"
+              variant="admin"
               value={confirmationMode}
-              onChange={(e) => setConfirmationMode(e.target.value as 'auto' | 'manual')}
-              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
-            >
-              <option value="manual">Manual (Admin triggers send)</option>
-              <option value="auto">Auto (Send immediately on registration)</option>
-            </select>
+              onChange={(val) => setConfirmationMode(val as 'auto' | 'manual')}
+              options={[
+                { value: 'manual', label: 'Manual (Admin triggers send)' },
+                { value: 'auto', label: 'Auto (Send immediately on registration)' },
+              ]}
+            />
           </div>
           <div>
             <label className="block text-neutral-400 mb-1">Recipients</label>
-            <select
+            <SelectDropdown
+              ariaLabel="Email Recipients"
+              variant="admin"
               value={emailRecipients}
-              onChange={(e) => setEmailRecipients(e.target.value as 'leader' | 'all_members')}
-              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
-            >
-              <option value="leader">Team Leader Only (Saves quota)</option>
-              <option value="all_members">All Team Members</option>
-            </select>
+              onChange={(val) => setEmailRecipients(val as 'leader' | 'all_members')}
+              options={[
+                { value: 'leader', label: 'Team Leader Only (Saves quota)' },
+                { value: 'all_members', label: 'All Team Members' },
+              ]}
+            />
           </div>
           <div>
             <label className="block text-neutral-400 mb-1">Sender Display Name</label>
@@ -511,14 +524,16 @@ export default function SettingsPage() {
           </div>
           <div>
             <label className="block text-neutral-400 mb-1">Fee Mode</label>
-            <select
+            <SelectDropdown
+              ariaLabel="Fee Mode"
+              variant="admin"
               value={feeMode}
-              onChange={(e) => setFeeMode(e.target.value as 'per_team' | 'per_member')}
-              className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
-            >
-              <option value="per_team">Per Team</option>
-              <option value="per_member">Per Member</option>
-            </select>
+              onChange={(val) => setFeeMode(val as 'per_team' | 'per_member')}
+              options={[
+                { value: 'per_team', label: 'Per Team' },
+                { value: 'per_member', label: 'Per Member' },
+              ]}
+            />
           </div>
           <div>
             <label className="block text-neutral-400 mb-1">Official UPI ID</label>
@@ -557,7 +572,7 @@ export default function SettingsPage() {
               <span>{uploadingQr ? 'Uploading QR...' : upiQrUrl ? 'Replace UPI QR' : 'Upload UPI QR'}</span>
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/svg+xml"
+                accept="image/jpeg,image/png,image/webp,image/gif"
                 disabled={uploadingQr}
                 className="hidden"
                 onChange={async (e) => {

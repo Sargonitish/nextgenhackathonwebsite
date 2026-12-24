@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, desc, eq, ilike, or } from 'drizzle-orm';
 import { db, organizers } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
@@ -45,8 +45,9 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ organizers: withIds(rows) });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to fetch organizers' }, { status: 500 });
   }

@@ -113,6 +113,8 @@ export const config = {
   matcher: [
     '/admin/:path*',
     '/api/admin/:path*',
+    '/certificates-admin',
+    '/certificates-admin/:path*',
     '/organizer/:path*',
     '/api/organizer/:path*',
     '/checkin',

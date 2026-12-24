@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { count, desc, eq } from 'drizzle-orm';
 import { db, events, organizers } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
@@ -30,8 +30,9 @@ export async function GET() {
       pendingOrganizersCount: Number(pendingRows[0]?.value ?? 0),
     });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized access' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Admin Context Error:', error);
     return NextResponse.json({ error: 'Failed to fetch admin context' }, { status: 500 });

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { uploadStreamToCloudinary } from '@/lib/cloudinary';
 import { isAllowedRasterImageBuffer } from '@/lib/imageValidation';
 
@@ -31,8 +31,9 @@ export async function POST(request: NextRequest) {
     const result = await uploadStreamToCloudinary(buffer, folder);
     return NextResponse.json({ url: result.url, publicId: result.publicId });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Admin Certificate Template Upload error:', error);
     return NextResponse.json({ error: 'Failed to upload template' }, { status: 500 });

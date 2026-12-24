@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
 
     if (organizer.status === 'pending') {
       return NextResponse.json(
-        { error: '⏳ Your request is waiting for admin approval.' },
+        { error: 'Your request is waiting for admin approval.' },
         { status: 403 }
       );
     }
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
     if (organizer.status === 'rejected') {
       return NextResponse.json(
         {
-          error: `❌ Your request was rejected: ${
+          error: `Your request was rejected: ${
             organizer.rejectReason || 'Does not match event requirements.'
           }`,
         },
@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
 
     if (organizer.status === 'suspended') {
       return NextResponse.json(
-        { error: '🚫 Your access has been revoked. Please contact the administrator.' },
+        { error: 'Your access has been revoked. Please contact the administrator.' },
         { status: 403 }
       );
     }

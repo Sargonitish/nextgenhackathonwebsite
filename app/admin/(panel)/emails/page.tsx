@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ImageUpload from '@/components/admin/ImageUpload';
+import SelectDropdown from '@/components/shared/SelectDropdown';
 
 const PLACEHOLDERS = [
   'eventName',
@@ -108,7 +109,7 @@ export default function AdminEmailsPage() {
         toast.error(dryData.error || 'Failed to estimate reminder recipients');
         return;
       }
-      const targetCount = dryData.matchedTeams ?? dryData.totalMatched ?? 0;
+      const targetCount = dryData.teamCount ?? 0;
       if (targetCount === 0) {
         toast.info('No un-checked-in teams matched for reminder dispatch.');
         return;
@@ -118,24 +119,54 @@ export default function AdminEmailsPage() {
       );
       if (!confirmed) return;
 
-      const sendRes = await fetch('/api/admin/emails/send-bulk', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          eventId: eventId || undefined,
-          templateKey: 'reminder',
-          filter: 'not_checked_in',
-          dryRun: false,
-        }),
-      });
-      const sendData = await sendRes.json();
-      if (!sendRes.ok) {
-        toast.error(sendData.error || 'Reminder dispatch failed');
-        return;
+      let totalSent = 0;
+      let totalFailed = 0;
+      let afterTeamId: string | undefined = undefined;
+      let dailyLimitReached = false;
+
+      while (true) {
+        const sendRes: Response = await fetch('/api/admin/emails/send-bulk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            eventId: eventId || undefined,
+            templateKey: 'reminder',
+            filter: 'not_checked_in',
+            dryRun: false,
+            ...(afterTeamId ? { afterTeamId } : {}),
+          }),
+        });
+        const sendData: {
+          error?: string;
+          sent?: number;
+          failed?: number;
+          remaining?: number;
+          nextCursor?: string | null;
+          dailyLimitReached?: boolean;
+        } = await sendRes.json();
+        if (!sendRes.ok) {
+          toast.error(sendData.error || 'Reminder dispatch failed');
+          break;
+        }
+        totalSent += sendData.sent ?? 0;
+        totalFailed += sendData.failed ?? 0;
+
+        if (sendData.dailyLimitReached) {
+          dailyLimitReached = true;
+          toast.warning('Daily email limit reached: remaining teams can be notified tomorrow.');
+          break;
+        }
+        if (!sendData.nextCursor || (sendData.remaining ?? 0) <= 0) {
+          break;
+        }
+        afterTeamId = sendData.nextCursor;
       }
-      toast.success(
-        `${windowLabel} reminder batch complete: ${sendData.sent ?? 0} sent, ${sendData.failed ?? 0} failed.`
-      );
+
+      if (!dailyLimitReached || totalSent > 0 || totalFailed > 0) {
+        toast.success(
+          `${windowLabel} reminder dispatch complete: ${totalSent} sent, ${totalFailed} failed.`
+        );
+      }
     } catch {
       toast.error('Network error while dispatching reminders');
     } finally {
@@ -552,17 +583,16 @@ export default function AdminEmailsPage() {
                 <label className="block text-neutral-400 uppercase text-[10px] mb-1">
                   Select Template
                 </label>
-                <select
+                <SelectDropdown
+                  ariaLabel="Select email template"
+                  variant="admin"
                   value={draft.key}
-                  onChange={(e) => handleSelectTemplate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
-                >
-                  {templates.map((t) => (
-                    <option key={t.key} value={t.key}>
-                      {TEMPLATE_LABELS[t.key] || t.name} (v{t.version})
-                    </option>
-                  ))}
-                </select>
+                  onChange={handleSelectTemplate}
+                  options={templates.map((t) => ({
+                    value: t.key,
+                    label: `${TEMPLATE_LABELS[t.key] || t.name} (v${t.version})`,
+                  }))}
+                />
               </div>
 
               <div className="flex items-center gap-2 pt-4">
@@ -843,15 +873,18 @@ export default function AdminEmailsPage() {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-white/10 bg-[#12121c]">
             <div className="flex items-center gap-2">
-              <select
+              <SelectDropdown
+                ariaLabel="Filter email logs by status"
+                variant="admin"
                 value={logStatusFilter}
-                onChange={(e) => setLogStatusFilter(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
-              >
-                <option value="">All Statuses</option>
-                <option value="sent">Sent Only</option>
-                <option value="failed">Failed Only</option>
-              </select>
+                onChange={setLogStatusFilter}
+                className="min-w-[150px]"
+                options={[
+                  { value: '', label: 'All Statuses' },
+                  { value: 'sent', label: 'Sent Only' },
+                  { value: 'failed', label: 'Failed Only' },
+                ]}
+              />
               <button
                 type="button"
                 onClick={loadLogs}

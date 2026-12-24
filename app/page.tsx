@@ -132,6 +132,8 @@ export default async function HomePage() {
         {sections.hero !== false && (
           <SwissHero
             title={displayName}
+            heroTitle={plainEvent.content?.heroTitle}
+            typingWords={plainEvent.content?.typingWords}
             tagline={displayTagline}
             venueName={plainEvent.content?.venueName}
             scheduledStart={plainEvent.timer?.scheduledStart}

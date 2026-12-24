@@ -196,7 +196,7 @@ export default function ContentPage() {
       }
       if (json.event) setEventData(json.event);
 
-      toast.success('Saved ✓');
+      toast.success('Content saved');
     } catch {
       toast.error('Network error during save');
     } finally {

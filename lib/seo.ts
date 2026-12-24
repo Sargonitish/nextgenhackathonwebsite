@@ -13,7 +13,7 @@ export const GSC_VERIFICATION_TOKEN = 'googleaa3aca20d0729753';
 
 export const DEFAULT_SEO = {
   siteName: 'HACKX 2026',
-  title: 'HACKX 2026 — 24-Hour Autonomous Agents Hackathon',
+  title: 'HACKX 2026: 24-Hour Autonomous Agents Hackathon',
   description:
     'HACKX 2026 is a 24-hour collegiate hackathon in Chennai for building autonomous AI agents, intelligent systems, and production code. Register your team now.',
   keywords: [
@@ -213,7 +213,7 @@ export function generateEventJsonLd(event: EventDataForSeo | null) {
       {
         '@type': 'Hackathon',
         '@id': `${siteUrl}/#event`,
-        name: `${eventName} — 24-Hour Autonomous Agents Hackathon`,
+        name: `${eventName}: 24-Hour Autonomous Agents Hackathon`,
         description,
         url: siteUrl,
         image: [`${siteUrl}/og-image.png`],

@@ -68,30 +68,25 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = getClientIp(request);
-    const ipLimit = await checkRateLimit(`cert_lookup_ip:${ip}`, 25, 10 * 60 * 1000);
-    if (!ipLimit.allowed) {
-      return NextResponse.json(
-        { error: 'Too many certificate lookup attempts. Please wait a few minutes.' },
-        { status: 429 }
-      );
-    }
-
     const body = await request.json().catch(() => ({}));
-    const parsed = lookupSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: 'Please select an event and provide valid credentials.' },
-        { status: 400 }
-      );
-    }
+    const rawBody = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+    const authHeader = request.headers.get('authorization');
+    const bearerToken = authHeader?.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+    const rawGoogleCredential =
+      typeof rawBody.googleCredential === 'string' ? rawBody.googleCredential.trim() : '';
+    const hasEmail = typeof rawBody.email === 'string' && rawBody.email.trim().length > 0;
+    const hasTeamCode =
+      typeof rawBody.teamCode === 'string' && rawBody.teamCode.trim().length > 0;
 
-    const { eventId, googleCredential } = parsed.data;
     let verifiedEmail = '';
     let requiredTeamCode: string | null = null;
 
-    if (googleCredential || (!parsed.data.email && !parsed.data.teamCode)) {
-      const googleUser = await resolveVerifiedStudent(googleCredential);
+    if (rawGoogleCredential || bearerToken || !(hasEmail && hasTeamCode)) {
+      const googleUser = await resolveVerifiedStudent(
+        rawGoogleCredential || bearerToken || null
+      );
       if (!googleUser.emailVerified) {
         return NextResponse.json(
           { error: 'Google account email must be verified.' },
@@ -99,7 +94,18 @@ export async function POST(request: NextRequest) {
         );
       }
       verifiedEmail = normalizeEmail(googleUser.email);
-    } else {
+    }
+
+    const parsed = lookupSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: 'Please select an event and provide valid credentials.' },
+        { status: 400 }
+      );
+    }
+
+    const { eventId } = parsed.data;
+    if (!verifiedEmail) {
       if (!parsed.data.email || !parsed.data.teamCode) {
         return NextResponse.json(
           { error: 'Both registered Email and Team ID are required (or sign in with Google).' },
@@ -108,6 +114,15 @@ export async function POST(request: NextRequest) {
       }
       verifiedEmail = normalizeEmail(parsed.data.email);
       requiredTeamCode = parsed.data.teamCode.trim().toUpperCase();
+    }
+
+    const ip = getClientIp(request);
+    const ipLimit = await checkRateLimit(`cert_lookup_ip:${ip}`, 25, 10 * 60 * 1000);
+    if (!ipLimit.allowed) {
+      return NextResponse.json(
+        { error: 'Too many certificate lookup attempts. Please wait a few minutes.' },
+        { status: 429 }
+      );
     }
 
     const targetLimit = await checkRateLimit(

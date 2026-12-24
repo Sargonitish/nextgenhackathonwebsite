@@ -98,13 +98,13 @@ export default function AnnouncementsAdminPage() {
       {/* Post Form */}
       <form onSubmit={handlePost} className="p-5 rounded-xl border border-white/10 bg-[#12121c] space-y-4">
         <label className="block text-neutral-300 font-semibold">
-          Broadcast Message (supports emojis)
+          Broadcast Message
         </label>
         <textarea
           rows={3}
           value={message}
           onChange={(e) => setMessage(e.target.value)}
-          placeholder="e.g. 🍕 Midnight Pizza has arrived at the Cafeteria Lounge! Bring your hacker badges."
+          placeholder="e.g. Midnight Pizza has arrived at the Cafeteria Lounge. Bring your hacker badges."
           required
           className="w-full px-3.5 py-2.5 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary text-xs"
         />

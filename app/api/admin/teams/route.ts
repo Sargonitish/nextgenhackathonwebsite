@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { and, asc, count, desc, eq, ilike, inArray, or } from 'drizzle-orm';
 import { db, events, teamMembers, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
@@ -19,10 +19,15 @@ export async function GET(request: NextRequest) {
     const track = searchParams.get('track')?.trim();
     const checkedInParam = searchParams.get('checkedIn');
     const emailStatusParam = searchParams.get('emailStatus')?.trim();
+    const paymentStatusParam = searchParams.get('paymentStatus')?.trim();
 
     const eventRows = eventId
       ? await db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).limit(1)
-      : await db.select({ id: events.id }).from(events).where(eq(events.isActive, true)).limit(1);
+      : await db
+          .select({ id: events.id })
+          .from(events)
+          .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+          .limit(1);
     const event = eventRows[0];
 
     if (!event) {
@@ -47,6 +52,15 @@ export async function GET(request: NextRequest) {
     ) {
       conditions.push(
         eq(teams.emailStatus, emailStatusParam as 'not_sent' | 'queued' | 'sent' | 'failed')
+      );
+    }
+
+    if (
+      paymentStatusParam &&
+      ['free', 'pending', 'verified', 'rejected'].includes(paymentStatusParam)
+    ) {
+      conditions.push(
+        eq(teams.paymentStatus, paymentStatusParam as 'free' | 'pending' | 'verified' | 'rejected')
       );
     }
 
@@ -117,8 +131,9 @@ export async function GET(request: NextRequest) {
       pages: Math.ceil(total / limit),
     });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Admin teams fetch error:', error);
     return NextResponse.json({ error: 'Failed to fetch teams' }, { status: 500 });
@@ -153,7 +168,7 @@ export async function DELETE(request: NextRequest) {
       : await db
           .select({ id: events.id, name: events.name })
           .from(events)
-          .where(eq(events.isActive, true))
+          .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
           .limit(1);
 
     const event = eventRows[0];
@@ -177,8 +192,9 @@ export async function DELETE(request: NextRequest) {
       message: `Deleted ${deleted.length} registration(s) from ${event.name}.`,
     });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Admin delete all teams error:', error);
     return NextResponse.json(

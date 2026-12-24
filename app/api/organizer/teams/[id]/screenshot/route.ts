@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import { db, loginLogs, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { getSignedPaymentDownloadUrl } from '@/lib/cloudinary';
 
@@ -60,12 +60,10 @@ export async function GET(
       .catch((err) => console.error('Failed to log screenshot view:', err));
 
     return NextResponse.json({ url: signedUrl });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'SESSION_REVOKED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    if (error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Organizer signed payment screenshot error:', error);
     return NextResponse.json(

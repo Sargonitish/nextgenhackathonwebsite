@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireRole } from '@/lib/auth';
+import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { uploadStreamToCloudinary } from '@/lib/cloudinary';
+import { isAllowedRasterImageBuffer } from '@/lib/imageValidation';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,15 +25,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size === 0 || file.size > 5 * 1024 * 1024) {
       return NextResponse.json(
-        { error: 'File size exceeds 5MB limit' },
+        { error: 'File size must be between 1 byte and 5MB' },
         { status: 400 }
       );
     }
 
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
+
+    if (!isAllowedRasterImageBuffer(buffer, file.type)) {
+      return NextResponse.json(
+        { error: 'Invalid image file. Only genuine JPG, PNG, or WebP images are accepted.' },
+        { status: 400 }
+      );
+    }
 
     const folder = `hackathon/organizers/${user.id}`;
     const result = await uploadStreamToCloudinary(buffer, folder);
@@ -41,15 +49,14 @@ export async function POST(request: NextRequest) {
       url: result.url,
       publicId: result.publicId,
     });
-  } catch (error: any) {
-    if (error.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
-    if (error.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    const message = error instanceof Error ? error.message : 'Upload failed';
     return NextResponse.json(
-      { error: error.message || 'Upload failed' },
+      { error: message || 'Upload failed' },
       { status: 500 }
     );
   }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { desc, eq } from 'drizzle-orm';
-import { db, session, user } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { desc, eq, sql } from 'drizzle-orm';
+import { admins, db, loginLogs, session, user } from '@/db';
+import { getAuthErrorStatus, requireRole, signSession } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,12 +29,85 @@ export async function GET(request: NextRequest) {
       .limit(limit);
 
     return NextResponse.json({ sessions: rows });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
+    const message = error instanceof Error ? error.message : 'Failed to fetch OAuth sessions';
     return NextResponse.json(
-      { error: error.message || 'Failed to fetch OAuth sessions' },
+      { error: message || 'Failed to fetch OAuth sessions' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const adminUser = await requireRole('admin');
+
+    const updatedRows = await db
+      .update(admins)
+      .set({
+        sessionVersion: sql`${admins.sessionVersion} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(admins.id, adminUser.id))
+      .returning();
+
+    const updatedAdmin = updatedRows[0];
+    if (!updatedAdmin) {
+      return NextResponse.json({ error: 'Admin account not found' }, { status: 404 });
+    }
+
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const userAgent = request.headers.get('user-agent') || 'Unknown';
+    await db
+      .insert(loginLogs)
+      .values({
+        username: updatedAdmin.username,
+        role: 'admin',
+        ip,
+        userAgent,
+        success: true,
+        reason: 'ADMIN_SESSIONS_REVOKED',
+      })
+      .catch((err) => console.error('Failed to log admin session revocation:', err));
+
+    const sessionToken = await signSession(
+      {
+        sub: updatedAdmin.id,
+        role: 'admin',
+        name: updatedAdmin.username,
+        ver: updatedAdmin.sessionVersion,
+      },
+      '8h'
+    );
+
+    const response = NextResponse.json({
+      ok: true,
+      success: true,
+      message: 'All other admin sessions have been revoked.',
+    });
+
+    const isHttps = request.url.startsWith('https://');
+    response.cookies.set('session', sessionToken, {
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 8 * 60 * 60,
+    });
+
+    return response;
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
+    }
+    const message = error instanceof Error ? error.message : 'Failed to revoke admin sessions';
+    return NextResponse.json(
+      { error: message || 'Failed to revoke admin sessions' },
       { status: 500 }
     );
   }
@@ -50,12 +123,14 @@ export async function DELETE(request: NextRequest) {
     }
     await db.delete(session).where(eq(session.id, id));
     return NextResponse.json({ ok: true });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
+    const message = error instanceof Error ? error.message : 'Failed to revoke session';
     return NextResponse.json(
-      { error: error.message || 'Failed to revoke session' },
+      { error: message || 'Failed to revoke session' },
       { status: 500 }
     );
   }

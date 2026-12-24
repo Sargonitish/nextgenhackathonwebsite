@@ -2,12 +2,24 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { db, events, loginLogs, organizers, teamMembers, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { toOrganizerTeamView } from '@/lib/permissions';
 import { getEffectivePaymentStatus, isTicketAllowed } from '@/lib/payment';
 
 export const dynamic = 'force-dynamic';
+
+function isValidCheckinToken(provided: unknown, expected: string): boolean {
+  if (typeof provided !== 'string') return false;
+  const trimmed = provided.trim();
+  if (!trimmed || !expected) return false;
+  const tokenBuf = Buffer.from(trimmed);
+  const expectedBuf = Buffer.from(expected);
+  return (
+    tokenBuf.length === expectedBuf.length &&
+    crypto.timingSafeEqual(tokenBuf, expectedBuf)
+  );
+}
 
 export async function GET() {
   try {
@@ -49,10 +61,11 @@ export async function GET() {
       },
     });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
       return NextResponse.json(
-        { authenticated: false, error: 'Unauthorized access', dashboardUrl: '/' },
-        { status: 401 }
+        { authenticated: false, error: authErr.message, dashboardUrl: '/' },
+        { status: authErr.status }
       );
     }
     console.error('Checkin API GET error:', error);
@@ -185,13 +198,8 @@ export async function POST(request: NextRequest) {
     const fullTeam = serializeTeamWithMembers(team, members);
 
     if (action === 'lookup') {
-      if (token) {
-        const tokenBuf = Buffer.from(token.trim());
-        const expectedBuf = Buffer.from(team.checkinToken);
-        if (
-          tokenBuf.length !== expectedBuf.length ||
-          !crypto.timingSafeEqual(tokenBuf, expectedBuf)
-        ) {
+      if (token !== undefined && token !== null && token !== '') {
+        if (!isValidCheckinToken(token, team.checkinToken)) {
           return NextResponse.json({ error: 'Invalid QR verification token.' }, { status: 403 });
         }
       }
@@ -210,6 +218,33 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'confirm') {
+      if (token !== undefined && token !== null && token !== '') {
+        if (!isValidCheckinToken(token, team.checkinToken)) {
+          return NextResponse.json(
+            { error: 'Invalid or tampered QR security token.' },
+            { status: 403 }
+          );
+        }
+      }
+
+      const validMemberIds = new Set(members.map((m) => m.id));
+      const filteredPresentIds = Array.isArray(presentMemberIds)
+        ? Array.from(
+            new Set(
+              presentMemberIds.filter(
+                (id): id is string => typeof id === 'string' && validMemberIds.has(id)
+              )
+            )
+          )
+        : [];
+
+      if (filteredPresentIds.length === 0) {
+        return NextResponse.json(
+          { error: 'Select at least one team member to check in.' },
+          { status: 400 }
+        );
+      }
+
       const paymentStatus = getEffectivePaymentStatus(team);
       if (!isTicketAllowed(team)) {
         if (user.role !== 'admin' || adminOverride !== true) {
@@ -240,21 +275,42 @@ export async function POST(request: NextRequest) {
       }
 
       const now = new Date();
-      await db
-        .update(teams)
-        .set({
-          checkedIn: true,
-          checkedInAt: team.checkedInAt || now,
-          checkedInBy: {
-            id: user.id,
-            name: user.name,
-            role: user.role,
-          },
-          updatedAt: now,
-        })
-        .where(eq(teams.id, team.id));
+      let transitionedToCheckedIn = false;
+      if (!team.checkedIn) {
+        const firstCheckinRows = await db
+          .update(teams)
+          .set({
+            checkedIn: true,
+            checkedInAt: now,
+            checkedInBy: {
+              id: user.id,
+              name: user.name,
+              role: user.role,
+            },
+            updatedAt: now,
+          })
+          .where(and(eq(teams.id, team.id), eq(teams.checkedIn, false)))
+          .returning({ id: teams.id });
+        transitionedToCheckedIn = firstCheckinRows.length > 0;
+      }
 
-      const presentSet = new Set<string>(Array.isArray(presentMemberIds) ? presentMemberIds : []);
+      if (!transitionedToCheckedIn) {
+        await db
+          .update(teams)
+          .set({
+            checkedIn: true,
+            checkedInAt: team.checkedInAt || now,
+            checkedInBy: {
+              id: user.id,
+              name: user.name,
+              role: user.role,
+            },
+            updatedAt: now,
+          })
+          .where(eq(teams.id, team.id));
+      }
+
+      const presentSet = new Set<string>(filteredPresentIds);
       await Promise.all(
         members.map((m) =>
           db
@@ -264,7 +320,7 @@ export async function POST(request: NextRequest) {
         )
       );
 
-      if (user.role === 'organizer') {
+      if (user.role === 'organizer' && transitionedToCheckedIn) {
         await db
           .update(organizers)
           .set({ checkinsDone: sql`${organizers.checkinsDone} + 1` })
@@ -280,8 +336,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized access' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Checkin API error:', error);
     return NextResponse.json({ error: 'Failed to process check-in' }, { status: 500 });

@@ -184,20 +184,25 @@ export default function AdminSetupPage() {
                   <div className={`h-full flex-1 transition-all ${strengthScore === 5 ? 'bg-primary' : 'bg-transparent'}`} />
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 text-xs font-mono">
-                  <span className={hasMinLength ? 'text-primary' : 'text-neutral-500'}>
-                    ✓ 10+ characters
+                  <span className={`inline-flex items-center gap-1.5 ${hasMinLength ? 'text-primary' : 'text-neutral-500'}`}>
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>10+ characters</span>
                   </span>
-                  <span className={hasUpper ? 'text-primary' : 'text-neutral-500'}>
-                    ✓ Uppercase letter
+                  <span className={`inline-flex items-center gap-1.5 ${hasUpper ? 'text-primary' : 'text-neutral-500'}`}>
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>Uppercase letter</span>
                   </span>
-                  <span className={hasLower ? 'text-primary' : 'text-neutral-500'}>
-                    ✓ Lowercase letter
+                  <span className={`inline-flex items-center gap-1.5 ${hasLower ? 'text-primary' : 'text-neutral-500'}`}>
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>Lowercase letter</span>
                   </span>
-                  <span className={hasNumber ? 'text-primary' : 'text-neutral-500'}>
-                    ✓ Number
+                  <span className={`inline-flex items-center gap-1.5 ${hasNumber ? 'text-primary' : 'text-neutral-500'}`}>
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>Number</span>
                   </span>
-                  <span className={`col-span-2 ${hasSpecial ? 'text-primary' : 'text-neutral-500'}`}>
-                    ✓ Special character (!@#$%^&*)
+                  <span className={`col-span-2 inline-flex items-center gap-1.5 ${hasSpecial ? 'text-primary' : 'text-neutral-500'}`}>
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>Special character (!@#$%^&amp;*)</span>
                   </span>
                 </div>
               </div>

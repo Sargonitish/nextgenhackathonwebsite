@@ -19,7 +19,10 @@ import {
   Phone,
   Mail,
   Building,
+  GraduationCap,
+  Globe,
 } from 'lucide-react';
+import SelectDropdown from '@/components/shared/SelectDropdown';
 
 interface Organizer {
   _id: string;
@@ -127,8 +130,10 @@ export default function AdminOrganizersPage() {
     setModalMode('reject');
   };
 
-  const handleDecision = async (action: 'approve' | 'reject' | 'suspend' | 'reactivate' | 'reset-password') => {
-    if (!selectedOrg) return;
+  const handleDecision = async (
+    targetOrg: Organizer,
+    action: 'approve' | 'reject' | 'suspend' | 'reactivate' | 'reset-password'
+  ) => {
     try {
       setActionLoading(true);
       const payload: any = { action };
@@ -141,7 +146,7 @@ export default function AdminOrganizersPage() {
         payload.reason = rejectReason;
       }
 
-      const res = await fetch(`/api/admin/organizers/${selectedOrg._id}/decision`, {
+      const res = await fetch(`/api/admin/organizers/${targetOrg._id}/decision`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -154,6 +159,7 @@ export default function AdminOrganizersPage() {
       }
 
       if (action === 'reset-password') {
+        setSelectedOrg(targetOrg);
         setTempPassword(data.tempPassword);
         setModalMode('tempPass');
         return;
@@ -236,17 +242,17 @@ export default function AdminOrganizersPage() {
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className={`px-4 py-2 rounded-lg text-xs font-mono font-medium capitalize transition-all whitespace-nowrap ${
+              className={`px-4 py-2 rounded-lg text-xs font-mono font-medium capitalize transition-all whitespace-nowrap inline-flex items-center gap-1.5 ${
                 activeTab === tab
                   ? 'bg-cyan-500/10 border border-cyan-500/50 text-cyan-400 shadow-sm'
                   : 'bg-slate-800/40 text-slate-400 hover:text-slate-200 border border-transparent'
               }`}
             >
-              {tab === 'pending' && '⏳ '}
-              {tab === 'approved' && '✅ '}
-              {tab === 'rejected' && '❌ '}
-              {tab === 'suspended' && '🚫 '}
-              {tab}
+              {tab === 'pending' && <Clock className="w-3.5 h-3.5" aria-hidden="true" />}
+              {tab === 'approved' && <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" />}
+              {tab === 'rejected' && <XCircle className="w-3.5 h-3.5" aria-hidden="true" />}
+              {tab === 'suspended' && <Ban className="w-3.5 h-3.5" aria-hidden="true" />}
+              <span>{tab}</span>
             </button>
           ))}
         </div>
@@ -291,8 +297,22 @@ export default function AdminOrganizersPage() {
                         @{org.username}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      {org.yearOrDesignation} • {org.type === 'faculty' ? '🏛️ Faculty' : '🎓 Student'}
+                    <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                      <span>{org.yearOrDesignation}</span>
+                      <span aria-hidden="true">/</span>
+                      <span className="inline-flex items-center gap-1">
+                        {org.type === 'faculty' ? (
+                          <>
+                            <Building className="w-3 h-3 text-cyan-400" aria-hidden="true" />
+                            <span>Faculty</span>
+                          </>
+                        ) : (
+                          <>
+                            <GraduationCap className="w-3 h-3 text-cyan-400" aria-hidden="true" />
+                            <span>Student</span>
+                          </>
+                        )}
+                      </span>
                     </p>
                   </div>
                   <span
@@ -342,8 +362,9 @@ export default function AdminOrganizersPage() {
                     </span>
                   )}
                   {org.showOnWebsite && (
-                    <span className="px-2 py-1 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                      🌐 Public Roster
+                    <span className="px-2 py-1 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20 inline-flex items-center gap-1">
+                      <Globe className="w-3 h-3" aria-hidden="true" />
+                      <span>Public Roster</span>
                     </span>
                   )}
                 </div>
@@ -397,10 +418,7 @@ export default function AdminOrganizersPage() {
                         <Edit className="w-3.5 h-3.5" />
                       </button>
                       <button
-                        onClick={() => {
-                          setSelectedOrg(org);
-                          handleDecision('reset-password');
-                        }}
+                        onClick={() => handleDecision(org, 'reset-password')}
                         title="Generate Temp Password"
                         className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs transition"
                       >
@@ -408,9 +426,8 @@ export default function AdminOrganizersPage() {
                       </button>
                       <button
                         onClick={() => {
-                          setSelectedOrg(org);
                           if (confirm(`Suspend access for ${org.name}? Their active login sessions will be immediately invalidated.`)) {
-                            handleDecision('suspend');
+                            handleDecision(org, 'suspend');
                           }
                         }}
                         title="Suspend Account"
@@ -424,10 +441,7 @@ export default function AdminOrganizersPage() {
                   {org.status === 'suspended' && (
                     <>
                       <button
-                        onClick={() => {
-                          setSelectedOrg(org);
-                          handleDecision('reactivate');
-                        }}
+                        onClick={() => handleDecision(org, 'reactivate')}
                         className="px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-mono font-medium transition"
                       >
                         Reactivate
@@ -479,18 +493,20 @@ export default function AdminOrganizersPage() {
             <div className="space-y-4 text-xs font-mono">
               <div>
                 <label className="block text-slate-300 mb-1">Assigned Duty</label>
-                <select
+                <SelectDropdown
+                  ariaLabel="Assigned Duty"
+                  variant="admin"
                   value={duty}
-                  onChange={(e) => setDuty(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:outline-none focus:border-cyan-500"
-                >
-                  <option value="registration_desk">Registration Desk</option>
-                  <option value="finance_verification">Finance &amp; Payment Verification</option>
-                  <option value="tech_support">Tech Support</option>
-                  <option value="hospitality">Hospitality</option>
-                  <option value="logistics">Logistics</option>
-                  <option value="other">Other</option>
-                </select>
+                  onChange={setDuty}
+                  options={[
+                    { value: 'registration_desk', label: 'Registration Desk' },
+                    { value: 'finance_verification', label: 'Finance & Payment Verification' },
+                    { value: 'tech_support', label: 'Tech Support' },
+                    { value: 'hospitality', label: 'Hospitality' },
+                    { value: 'logistics', label: 'Logistics' },
+                    { value: 'other', label: 'Other' },
+                  ]}
+                />
               </div>
 
               <div className="space-y-2 pt-2 border-t border-slate-800">
@@ -594,7 +610,9 @@ export default function AdminOrganizersPage() {
               <button
                 type="button"
                 disabled={actionLoading}
-                onClick={() => (modalMode === 'approve' ? handleDecision('approve') : handleSaveEdit())}
+                onClick={() =>
+                  modalMode === 'approve' ? handleDecision(selectedOrg, 'approve') : handleSaveEdit()
+                }
                 className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black text-xs font-mono font-bold transition flex items-center gap-1.5"
               >
                 {actionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -637,7 +655,7 @@ export default function AdminOrganizersPage() {
               <button
                 type="button"
                 disabled={actionLoading || !rejectReason.trim()}
-                onClick={() => handleDecision('reject')}
+                onClick={() => handleDecision(selectedOrg, 'reject')}
                 className="px-4 py-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-mono font-bold transition flex items-center gap-1.5 disabled:opacity-50"
               >
                 {actionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

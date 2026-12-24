@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { db, loginLogs, teamMembers, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
@@ -230,12 +230,10 @@ export async function PATCH(
     }
 
     return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'SESSION_REVOKED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    if (error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Organizer payment update error:', error);
     return NextResponse.json({ error: 'Failed to update payment status' }, { status: 500 });

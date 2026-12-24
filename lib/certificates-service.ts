@@ -36,7 +36,7 @@ export async function resolveEventForCertificateActor(
     const activeRows = await db
       .select()
       .from(events)
-      .where(eq(events.isActive, true))
+      .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
       .limit(1);
     const active = activeRows[0];
     if (!active) {
@@ -61,13 +61,14 @@ export async function resolveEventForCertificateActor(
   const activeRows = await db
     .select()
     .from(events)
-    .where(eq(events.isActive, true))
+    .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
     .limit(1);
   if (activeRows[0]) return activeRows[0];
 
   const fallbackRows = await db
     .select()
     .from(events)
+    .where(eq(events.isArchived, false))
     .orderBy(desc(events.createdAt))
     .limit(1);
   if (!fallbackRows[0]) throw new Error('NO_ACTIVE_EVENT');

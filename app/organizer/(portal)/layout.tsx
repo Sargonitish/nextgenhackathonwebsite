@@ -259,7 +259,7 @@ function OrganizerPortalShell({
           {children}
         </main>
         <footer className="border-t border-white/10 py-4 px-6 text-center text-[11px] font-mono text-slate-500">
-          HACKX Operations Portal — Organizer Session Active
+          HACKX Operations Portal: Organizer Session Active
         </footer>
       </div>
     </div>

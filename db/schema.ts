@@ -269,6 +269,7 @@ export const admins = pgTable('admins', {
   passwordHash: text('password_hash').notNull(),
   totpSecret: text('totp_secret').notNull(),
   totpEnabled: boolean('totp_enabled').notNull().default(false),
+  sessionVersion: integer('session_version').notNull().default(1),
   failedAttempts: integer('failed_attempts').notNull().default(0),
   lockUntil: timestamp('lock_until', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

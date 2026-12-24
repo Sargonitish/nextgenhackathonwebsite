@@ -41,16 +41,42 @@ export function isScreenshotOwnedByUser(
   googleId: string,
   eventSlug?: string
 ): boolean {
-  if (!publicId || !googleId) return false;
-  const tag = getUploaderTag(googleId);
-  const expectedPrefix = `pay_${tag}_`;
+  if (!publicId || !googleId || typeof publicId !== 'string' || typeof googleId !== 'string') {
+    return false;
+  }
+  if (
+    publicId.includes('..') ||
+    publicId.includes('\\') ||
+    publicId.includes('%') ||
+    /[\s?&#]/.test(publicId)
+  ) {
+    return false;
+  }
+
   const parts = publicId.split('/');
-  const leaf = parts[parts.length - 1] || '';
-  if (!leaf.startsWith(expectedPrefix)) return false;
+  if (parts.length !== 4 || parts[0] !== 'hackathon' || parts[2] !== 'payments') {
+    return false;
+  }
+
+  const slugSegment = parts[1];
+  const leaf = parts[3];
+  if (!slugSegment || !/^[a-zA-Z0-9_-]+$/.test(slugSegment)) {
+    return false;
+  }
+
   if (eventSlug) {
     const cleanSlug = eventSlug.replace(/[^a-zA-Z0-9_-]/g, '');
-    if (!publicId.startsWith(`hackathon/${cleanSlug}/payments/`)) return false;
+    if (!cleanSlug || slugSegment !== cleanSlug) {
+      return false;
+    }
   }
+
+  const tag = getUploaderTag(googleId);
+  const expectedPrefix = `pay_${tag}_`;
+  if (!leaf.startsWith(expectedPrefix) || !/^[a-zA-Z0-9_-]+$/.test(leaf)) {
+    return false;
+  }
+
   return true;
 }
 

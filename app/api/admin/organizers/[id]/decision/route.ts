@@ -3,7 +3,7 @@ import { revalidatePath } from 'next/cache';
 import crypto from 'crypto';
 import { eq } from 'drizzle-orm';
 import { db, organizers } from '@/db';
-import { requireRole, hashPassword } from '@/lib/auth';
+import { requireRole, hashPassword, getAuthErrorStatus } from '@/lib/auth';
 import { organizerDecisionSchema } from '@/lib/validators';
 import { withId } from '@/lib/dbHelpers';
 
@@ -53,6 +53,7 @@ export async function POST(
             viewTeams: Boolean(permissions.viewTeams),
             viewContacts: Boolean(permissions.viewContacts),
             managePayments: Boolean(permissions.managePayments),
+            manageCertificates: Boolean(permissions.manageCertificates),
           };
         }
         if (showOnWebsite !== undefined) updates.showOnWebsite = showOnWebsite;
@@ -124,8 +125,9 @@ export async function POST(
       organizer: withId(updatedRows[0]),
     });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Organizer decision error:', error);
     return NextResponse.json({ error: 'Failed to process organizer decision' }, { status: 500 });

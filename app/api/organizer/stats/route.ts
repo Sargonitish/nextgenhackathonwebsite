@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { and, count, eq } from 'drizzle-orm';
 import { db, events, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,11 +78,13 @@ export async function GET() {
         viewTeams: Boolean(perms?.viewTeams),
         viewContacts: Boolean(perms?.viewContacts),
         managePayments: Boolean(perms?.managePayments),
+        manageCertificates: Boolean(perms?.manageCertificates),
       },
     });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized access' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to retrieve stats' }, { status: 500 });
   }

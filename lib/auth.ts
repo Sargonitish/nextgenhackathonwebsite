@@ -145,6 +145,9 @@ export async function requireRole(
     if (!admin) {
       throw new Error('UNAUTHORIZED');
     }
+    if (admin.sessionVersion !== (payload.ver ?? 1)) {
+      throw new Error('SESSION_REVOKED');
+    }
     if (admin.lockUntil && admin.lockUntil > new Date()) {
       throw new Error('ACCOUNT_LOCKED');
     }
@@ -165,7 +168,7 @@ export async function requireRole(
     if (organizer.status !== 'approved') {
       throw new Error('ORGANIZER_NOT_APPROVED');
     }
-    if (organizer.sessionVersion !== payload.ver) {
+    if (organizer.sessionVersion !== (payload.ver ?? 0)) {
       throw new Error('SESSION_REVOKED');
     }
     if (organizer.lockUntil && organizer.lockUntil > new Date()) {
@@ -180,4 +183,32 @@ export async function requireRole(
   }
 
   throw new Error('UNAUTHORIZED');
+}
+
+export function getAuthErrorStatus(
+  error: unknown
+): { status: number; message: string } | null {
+  const msg =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message?: unknown }).message ?? '')
+        : typeof error === 'string'
+          ? error
+          : '';
+
+  switch (msg) {
+    case 'UNAUTHORIZED':
+      return { status: 401, message: 'Unauthorized' };
+    case 'SESSION_REVOKED':
+      return { status: 401, message: 'Session revoked. Please log in again.' };
+    case 'FORBIDDEN':
+      return { status: 403, message: 'Forbidden' };
+    case 'ACCOUNT_LOCKED':
+      return { status: 403, message: 'Account locked due to security policy.' };
+    case 'ORGANIZER_NOT_APPROVED':
+      return { status: 403, message: 'Organizer account is not approved.' };
+    default:
+      return null;
+  }
 }

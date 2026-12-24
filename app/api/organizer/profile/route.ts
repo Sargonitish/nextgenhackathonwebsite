@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, organizers } from '@/db';
-import { requireRole, hashPassword, comparePassword } from '@/lib/auth';
+import {
+  requireRole,
+  hashPassword,
+  comparePassword,
+  signSession,
+  getAuthErrorStatus,
+} from '@/lib/auth';
+import { organizerChangePasswordSchema } from '@/lib/validators';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,14 +41,13 @@ export async function GET() {
         createdAt: organizer.createdAt,
       },
     });
-  } catch (error: any) {
-    if (error.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
-    if (error.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-    return NextResponse.json({ error: error.message || 'Server error' }, { status: 500 });
+    const message = error instanceof Error ? error.message : 'Server error';
+    return NextResponse.json({ error: message || 'Server error' }, { status: 500 });
   }
 }
 
@@ -84,27 +90,30 @@ export async function PATCH(request: NextRequest) {
       updates.photoUrl = photoUrl;
     }
 
-    if (newPassword) {
-      if (!currentPassword) {
+    let passwordUpdated = false;
+    if (newPassword !== undefined && newPassword !== '') {
+      const parsed = organizerChangePasswordSchema.safeParse({
+        currentPassword: typeof currentPassword === 'string' ? currentPassword : '',
+        newPassword,
+      });
+      if (!parsed.success) {
         return NextResponse.json(
-          { error: 'Current password is required to set a new password' },
+          { error: parsed.error.issues[0]?.message || 'Invalid password format' },
           { status: 400 }
         );
       }
-      const match = await comparePassword(currentPassword, doc.passwordHash);
+
+      const match = await comparePassword(parsed.data.currentPassword, doc.passwordHash);
       if (!match) {
         return NextResponse.json(
           { error: 'Current password is incorrect' },
           { status: 400 }
         );
       }
-      if (newPassword.length < 8) {
-        return NextResponse.json(
-          { error: 'New password must be at least 8 characters long' },
-          { status: 400 }
-        );
-      }
-      updates.passwordHash = await hashPassword(newPassword);
+
+      updates.passwordHash = await hashPassword(parsed.data.newPassword);
+      updates.sessionVersion = sql`${organizers.sessionVersion} + 1` as unknown as number;
+      passwordUpdated = true;
     }
 
     const updatedRows = await db
@@ -114,7 +123,7 @@ export async function PATCH(request: NextRequest) {
       .returning();
     const updated = updatedRows[0];
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       message: 'Profile updated successfully',
       organizer: {
@@ -134,13 +143,34 @@ export async function PATCH(request: NextRequest) {
         checkinsDone: updated.checkinsDone,
       },
     });
-  } catch (error: any) {
-    if (error.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    if (passwordUpdated) {
+      const sessionToken = await signSession(
+        {
+          sub: updated.id,
+          role: 'organizer',
+          name: updated.name,
+          ver: updated.sessionVersion,
+        },
+        '12h'
+      );
+      const isHttps = request.url.startsWith('https://');
+      response.cookies.set('session', sessionToken, {
+        httpOnly: true,
+        secure: isHttps,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 12 * 60 * 60,
+      });
     }
-    if (error.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+
+    return response;
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
-    return NextResponse.json({ error: error.message || 'Server error' }, { status: 500 });
+    const message = error instanceof Error ? error.message : 'Server error';
+    return NextResponse.json({ error: message || 'Server error' }, { status: 500 });
   }
 }

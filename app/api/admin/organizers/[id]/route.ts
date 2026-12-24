@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { eq } from 'drizzle-orm';
 import { db, organizers } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { withId } from '@/lib/dbHelpers';
+import { organizerPermissionsSchema } from '@/lib/validators';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,8 +32,9 @@ export async function GET(
 
     return NextResponse.json({ organizer: withId(organizer) });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to retrieve organizer' }, { status: 500 });
   }
@@ -66,7 +68,22 @@ export async function PATCH(
     if (body.department) updates.department = body.department.trim();
     if (body.duty) updates.duty = body.duty;
     if (body.photoUrl !== undefined) updates.photoUrl = body.photoUrl;
-    if (body.permissions) updates.permissions = body.permissions;
+    if (body.permissions !== undefined) {
+      const permValidation = organizerPermissionsSchema.safeParse(body.permissions);
+      if (!permValidation.success) {
+        return NextResponse.json(
+          { error: permValidation.error.issues[0]?.message || 'Invalid permissions payload' },
+          { status: 400 }
+        );
+      }
+      updates.permissions = {
+        checkin: permValidation.data.checkin,
+        viewTeams: permValidation.data.viewTeams,
+        viewContacts: permValidation.data.viewContacts,
+        managePayments: permValidation.data.managePayments,
+        manageCertificates: permValidation.data.manageCertificates,
+      };
+    }
     if (body.showOnWebsite !== undefined) updates.showOnWebsite = body.showOnWebsite;
 
     const updatedRows = await db
@@ -87,8 +104,9 @@ export async function PATCH(
       organizer: withId(updatedRows[0]),
     });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to update organizer' }, { status: 500 });
   }
@@ -120,8 +138,9 @@ export async function DELETE(
       message: 'Organizer permanently deleted',
     });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to delete organizer' }, { status: 500 });
   }

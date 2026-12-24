@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import WarpIntro from '@/components/404/WarpIntro';
 
 export const metadata: Metadata = {
-  title: '404 — Lost in Hyperspace | HACKX 2026',
+  title: '404: Lost in Hyperspace | HACKX 2026',
   robots: { index: false, follow: false },
 };
 

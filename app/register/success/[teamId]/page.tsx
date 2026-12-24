@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -9,6 +9,7 @@ import {
   Copy,
   Download,
   Check,
+  CheckCircle2,
   ArrowLeft,
   AlertTriangle,
   RotateCcw,
@@ -16,34 +17,162 @@ import {
   Clock,
   Upload,
   RefreshCw,
+  Award,
+  QrCode,
+  UserCheck,
+  ShieldAlert,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import GoogleSignInButton from '@/components/public/GoogleSignInButton';
 import { useStudentAuth } from '@/context/StudentAuthContext';
+import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import {
   ReceiptPrinter,
   type ReceiptPrinterStage,
 } from '@/components/shared/ReceiptPrinter';
 
+interface JourneyStepperProps {
+  paymentStatus: 'free' | 'pending' | 'verified' | 'rejected';
+  hasToken: boolean;
+  checkedIn: boolean;
+}
+
+function JourneyStepper({
+  paymentStatus,
+  hasToken,
+  checkedIn,
+}: JourneyStepperProps) {
+  const paymentDone = paymentStatus === 'free' || paymentStatus === 'verified';
+  const paymentLabel =
+    paymentStatus === 'free'
+      ? 'Free Pass'
+      : paymentStatus === 'verified'
+        ? 'Payment Verified'
+        : paymentStatus === 'rejected'
+          ? 'Action Needed'
+          : 'Pending Review';
+
+  const steps = [
+    {
+      key: 'registered',
+      label: 'Registered',
+      status: 'done' as const,
+      icon: CheckCircle2,
+    },
+    {
+      key: 'payment',
+      label: paymentLabel,
+      status: paymentDone
+        ? ('done' as const)
+        : paymentStatus === 'rejected'
+          ? ('error' as const)
+          : ('active' as const),
+      icon: paymentDone ? CheckCircle2 : paymentStatus === 'rejected' ? ShieldAlert : Clock,
+    },
+    {
+      key: 'qr',
+      label: 'QR Ticket Ready',
+      status: hasToken ? ('done' as const) : ('upcoming' as const),
+      icon: QrCode,
+    },
+    {
+      key: 'checkin',
+      label: 'Checked In',
+      status: checkedIn ? ('done' as const) : hasToken ? ('active' as const) : ('upcoming' as const),
+      icon: UserCheck,
+    },
+    {
+      key: 'results',
+      label: 'Results & Certificate',
+      status: checkedIn ? ('active' as const) : ('upcoming' as const),
+      icon: Award,
+    },
+  ];
+
+  return (
+    <nav
+      aria-label="Participant journey progress"
+      className="w-full border border-line bg-[#0c223f]/80 p-4 font-mono"
+    >
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <span className="text-[10px] uppercase tracking-widest text-yellow font-bold">
+          Registration Lifecycle
+        </span>
+        <Link
+          href="/me"
+          className="text-[10px] uppercase tracking-wider text-offwhite/75 hover:text-yellow underline"
+        >
+          Open Participant Hub
+        </Link>
+      </div>
+      <ol className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        {steps.map((step, idx) => {
+          const Icon = step.icon;
+          const borderClass =
+            step.status === 'done'
+              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+              : step.status === 'error'
+                ? 'border-red-500/50 bg-red-500/10 text-red-300'
+                : step.status === 'active'
+                  ? 'border-yellow/50 bg-yellow/10 text-yellow'
+                  : 'border-line bg-navy/60 text-offwhite/45';
+
+          return (
+            <li
+              key={step.key}
+              className={`border p-2.5 flex flex-col gap-1.5 ${borderClass}`}
+            >
+              <div className="flex items-center justify-between text-[10px]">
+                <span>0{idx + 1}</span>
+                <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              </div>
+              <span className="text-[11px] font-bold leading-tight">{step.label}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
 function RegisterSuccessContent() {
   const params = useParams();
   const searchParams = useSearchParams();
-  const teamId = params.teamId as string;
-  const token = searchParams.get('token');
+  const rawTeamId = Array.isArray(params.teamId) ? params.teamId[0] : (params.teamId || '');
+  const teamId = (() => {
+    try {
+      return decodeURIComponent(rawTeamId);
+    } catch {
+      return rawTeamId;
+    }
+  })();
+
+  const queryToken = searchParams.get('token');
   const statusParam = searchParams.get('status');
   const amountParam = searchParams.get('amount');
   const reasonParam = searchParams.get('reason');
-  const { user, login } = useStudentAuth();
+  const {
+    user,
+    loading: authLoading,
+    authExpired,
+    login,
+    refreshTicket,
+    markAuthExpired,
+    clearAuthExpired,
+  } = useStudentAuth();
 
+  const [resolvedToken, setResolvedToken] = useState<string | null>(queryToken);
   const [eventName, setEventName] = useState<string>('HACKX 2026');
   const [team, setTeam] = useState<any>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sessionNeedsSignIn, setSessionNeedsSignIn] = useState(false);
   const [paymentView, setPaymentView] = useState<{
     status: 'pending' | 'rejected';
     amount?: string | null;
     reason?: string | null;
+    teamName?: string | null;
   } | null>(null);
   const [resubmitUtr, setResubmitUtr] = useState('');
   const [resubmitScreenshotId, setResubmitScreenshotId] = useState('');
@@ -55,6 +184,7 @@ function RegisterSuccessContent() {
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
 
   const clearPrintTimers = () => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -62,74 +192,75 @@ function RegisterSuccessContent() {
   };
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'serviceWorker' in navigator && token) {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      clearPrintTimers();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (queryToken) {
+      setResolvedToken(queryToken);
+    }
+  }, [queryToken]);
+
+  const activeToken = queryToken || resolvedToken;
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'serviceWorker' in navigator && activeToken) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
-  }, [token]);
+  }, [activeToken]);
 
-  const triggerPrintSequence = () => {
+  const triggerPrintSequence = useCallback(() => {
     clearPrintTimers();
     setStage('processing');
     timerRef.current = setTimeout(() => {
+      if (!isMountedRef.current) return;
       setStage('printing');
       completeTimerRef.current = setTimeout(() => {
-        setStage('complete');
+        if (isMountedRef.current) setStage('complete');
       }, 1800);
     }, 220);
-  };
+  }, []);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    async function loadTeam() {
-      if (statusParam === 'pending' || statusParam === 'rejected') {
-        if (isMounted) {
-          setPaymentView({
-            status: statusParam,
-            amount: amountParam,
-            reason: reasonParam,
-          });
-          setLoading(false);
-        }
-        return;
-      }
-
-      if (!teamId || !token) {
-        if (isMounted) {
-          setError('Missing team identifier or security verification token.');
-          setLoading(false);
-        }
-        return;
-      }
-
+  const loadByToken = useCallback(
+    async (tokenToUse: string, silent = false) => {
+      if (!teamId) return;
+      if (!silent) setLoading(true);
       try {
-        const res = await fetch(`/api/public/team-lookup?teamId=${teamId}&token=${token}`);
+        const res = await fetch(
+          `/api/public/team-lookup?teamId=${encodeURIComponent(teamId)}&token=${encodeURIComponent(tokenToUse)}`,
+          { credentials: 'include' }
+        );
         const data = await res.json();
+
+        if (!isMountedRef.current) return;
 
         if (!res.ok) {
           if (
             res.status === 403 &&
             (data.paymentStatus === 'pending' || data.paymentStatus === 'rejected')
           ) {
-            if (isMounted) {
-              setPaymentView({
-                status: data.paymentStatus,
-                amount: data.paymentAmount ? String(data.paymentAmount) : null,
-                reason: data.paymentRejectionReason || null,
-              });
-              setLoading(false);
-            }
+            setTeam(null);
+            setQrDataUrl('');
+            setPaymentView({
+              status: data.paymentStatus,
+              amount: data.paymentAmount !== undefined ? String(data.paymentAmount) : null,
+              reason: data.paymentRejectionReason || null,
+            });
+            setError(null);
+            setLoading(false);
             return;
           }
-          if (isMounted) {
-            setError(data.error || 'Failed to verify team registration');
-            setLoading(false);
-          }
+          setError(data.error || 'Failed to verify team registration');
+          setLoading(false);
           return;
         }
 
         const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
-        const checkinUrl = `${siteUrl}/checkin?team=${teamId}&token=${token}`;
+        const checkinUrl = `${siteUrl}/checkin?team=${encodeURIComponent(teamId)}&token=${encodeURIComponent(tokenToUse)}`;
         const qrUrl = await QRCode.toDataURL(checkinUrl, {
           width: 360,
           margin: 2,
@@ -139,39 +270,200 @@ function RegisterSuccessContent() {
           },
         });
 
-        if (!isMounted) return;
+        if (!isMountedRef.current) return;
 
         if (data.eventName) {
           setEventName(data.eventName);
         }
+        setPaymentView(null);
+        setError(null);
+        setSessionNeedsSignIn(false);
         setTeam(data.team);
         setQrDataUrl(qrUrl);
         setLoading(false);
 
-        // Kick off hardware printing stage transition
-        timerRef.current = setTimeout(() => {
-          if (!isMounted) return;
-          setStage('printing');
-          completeTimerRef.current = setTimeout(() => {
-            if (isMounted) setStage('complete');
-          }, 1800);
-        }, 350);
+        if (!silent || stage === 'processing') {
+          timerRef.current = setTimeout(() => {
+            if (!isMountedRef.current) return;
+            setStage('printing');
+            completeTimerRef.current = setTimeout(() => {
+              if (isMountedRef.current) setStage('complete');
+            }, 1800);
+          }, 350);
+        }
       } catch (err) {
         console.error(err);
-        if (isMounted) {
+        if (!silent && isMountedRef.current) {
           setError('Network error retrieving registration details');
           setLoading(false);
         }
       }
+    },
+    [teamId, stage]
+  );
+
+  const fetchLiveStatus = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = options?.silent ?? false;
+      if (!teamId) {
+        if (isMountedRef.current) {
+          setError('Missing team identifier.');
+          setLoading(false);
+        }
+        return;
+      }
+
+      if (activeToken) {
+        await loadByToken(activeToken, silent);
+        return;
+      }
+
+      if (!silent) setLoading(true);
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (user?.token) {
+          headers.Authorization = `Bearer ${user.token}`;
+        }
+
+        const res = await fetch('/api/public/find-registration', {
+          method: 'POST',
+          headers,
+          credentials: 'include',
+          body: JSON.stringify(user?.token ? { googleToken: user.token } : {}),
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (!isMountedRef.current) return;
+
+        if (res.ok && data.teamId) {
+          clearAuthExpired();
+          setSessionNeedsSignIn(false);
+
+          if (data.teamId.toUpperCase() !== teamId.toUpperCase()) {
+            setError(
+              `Signed-in account belongs to team ${data.teamId}, not ${teamId}.`
+            );
+            setLoading(false);
+            return;
+          }
+
+          if (data.token) {
+            setResolvedToken(data.token);
+            refreshTicket().catch(() => {});
+            await loadByToken(data.token, silent);
+            return;
+          }
+
+          const liveStatus: 'pending' | 'rejected' =
+            data.paymentStatus === 'rejected' ? 'rejected' : 'pending';
+          setPaymentView({
+            status: liveStatus,
+            amount:
+              data.paymentAmount !== undefined && data.paymentAmount !== null
+                ? String(data.paymentAmount)
+                : amountParam,
+            reason: data.paymentRejectionReason || null,
+            teamName: data.teamName || null,
+          });
+          setError(null);
+          setLoading(false);
+          return;
+        }
+
+        if (res.status === 401) {
+          if (user) {
+            markAuthExpired();
+          }
+          setSessionNeedsSignIn(true);
+          if (statusParam === 'pending' || statusParam === 'rejected') {
+            setPaymentView((prev) =>
+              prev ?? {
+                status: statusParam,
+                amount: amountParam,
+                reason: reasonParam,
+              }
+            );
+            setError(null);
+          } else if (!silent) {
+            setError(
+              'Sign in with your Google account or open your QR pass link to view live status.'
+            );
+          }
+          setLoading(false);
+          return;
+        }
+
+        if (statusParam === 'pending' || statusParam === 'rejected') {
+          setPaymentView((prev) =>
+            prev ?? {
+              status: statusParam,
+              amount: amountParam,
+              reason: reasonParam,
+            }
+          );
+        } else if (!silent) {
+          setError(data.error || 'Missing team identifier or security verification token.');
+        }
+        setLoading(false);
+      } catch (err) {
+        console.error(err);
+        if (!silent && isMountedRef.current) {
+          if (statusParam === 'pending' || statusParam === 'rejected') {
+            setPaymentView((prev) =>
+              prev ?? {
+                status: statusParam,
+                amount: amountParam,
+                reason: reasonParam,
+              }
+            );
+          } else {
+            setError('Network error retrieving registration details');
+          }
+          setLoading(false);
+        }
+      }
+    },
+    [
+      teamId,
+      activeToken,
+      user,
+      statusParam,
+      amountParam,
+      reasonParam,
+      loadByToken,
+      refreshTicket,
+      markAuthExpired,
+      clearAuthExpired,
+    ]
+  );
+
+  useEffect(() => {
+    if (!authLoading) {
+      fetchLiveStatus();
     }
+  }, [authLoading, fetchLiveStatus]);
 
-    loadTeam();
+  const shouldPollPending = Boolean(
+    !loading &&
+      !team &&
+      paymentView?.status === 'pending' &&
+      !sessionNeedsSignIn
+  );
 
-    return () => {
-      isMounted = false;
-      clearPrintTimers();
-    };
-  }, [teamId, token, statusParam, amountParam, reasonParam]);
+  const {
+    setLiveEnabled,
+    isSyncing,
+    updatedLabel,
+    triggerRefresh,
+  } = useLiveRefresh({
+    onRefresh: () => fetchLiveStatus({ silent: true }),
+    intervalMs: 10_000,
+    initialEnabled: shouldPollPending,
+  });
+
+  useEffect(() => {
+    setLiveEnabled(shouldPollPending);
+  }, [shouldPollPending, setLiveEnabled]);
 
   const copyTeamId = () => {
     navigator.clipboard.writeText(teamId);
@@ -184,7 +476,7 @@ function RegisterSuccessContent() {
     if (!qrDataUrl) return;
     const a = document.createElement('a');
     a.href = qrDataUrl;
-    a.download = `QR-${teamId}.png`;
+    a.download = `QR-${encodeURIComponent(teamId)}.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -194,7 +486,7 @@ function RegisterSuccessContent() {
   const handleResubmitScreenshotUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!user?.token) {
+    if (!user) {
       toast.error('Please sign in with Google first.');
       return;
     }
@@ -206,10 +498,25 @@ function RegisterSuccessContent() {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      formData.append('googleToken', user.token);
-      const res = await fetch('/api/public/upload-payment', { method: 'POST', body: formData });
+      if (user.token) {
+        formData.append('googleToken', user.token);
+      }
+      const headers: Record<string, string> = {};
+      if (user.token) {
+        headers.Authorization = `Bearer ${user.token}`;
+      }
+      const res = await fetch('/api/public/upload-payment', {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: formData,
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 401) {
+          markAuthExpired();
+          setSessionNeedsSignIn(true);
+        }
         toast.error(data.error || 'Failed to upload screenshot');
         return;
       }
@@ -225,13 +532,13 @@ function RegisterSuccessContent() {
 
   const handleResubmitSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user?.token) {
+    if (!user) {
       toast.error('Please sign in with the team leader Google account.');
       return;
     }
     const cleanUtr = resubmitUtr.trim().toUpperCase();
     if (!/^[A-Z0-9]{8,24}$/.test(cleanUtr)) {
-      toast.error('Enter a valid 8-24 character alphanumeric UTR.');
+      toast.error('Enter a valid 8 to 24 character alphanumeric UTR.');
       return;
     }
     if (!resubmitScreenshotId) {
@@ -240,26 +547,39 @@ function RegisterSuccessContent() {
     }
     setSubmittingResubmit(true);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user.token) {
+        headers.Authorization = `Bearer ${user.token}`;
+      }
       const res = await fetch('/api/public/resubmit-payment', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
+        credentials: 'include',
         body: JSON.stringify({
           teamId,
-          googleToken: user.token,
+          ...(user.token ? { googleToken: user.token } : {}),
           paymentRef: cleanUtr,
           paymentScreenshotId: resubmitScreenshotId,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 401) {
+          markAuthExpired();
+          setSessionNeedsSignIn(true);
+        }
         toast.error(data.error || 'Failed to resubmit payment');
         return;
       }
-      toast.success('Payment resubmitted! Verification is now pending.');
+      toast.success('Payment resubmitted. Verification is now pending.');
       setPaymentView({
         status: 'pending',
-        amount: paymentView?.amount || null,
+        amount:
+          data.paymentAmount !== undefined
+            ? String(data.paymentAmount)
+            : paymentView?.amount || null,
         reason: null,
+        teamName: paymentView?.teamName || null,
       });
     } catch {
       toast.error('Network error resubmitting payment');
@@ -270,17 +590,20 @@ function RegisterSuccessContent() {
 
   if (!loading && paymentView) {
     const isRejected = paymentView.status === 'rejected';
+    const needsGoogleReauth = !user || authExpired || sessionNeedsSignIn;
+
     return (
       <div className="min-h-screen flex items-center justify-center p-4 bg-navy bg-[linear-gradient(to_right,rgba(242,239,230,0.06)_1px,transparent_1px),linear-gradient(to_bottom,rgba(242,239,230,0.06)_1px,transparent_1px)] bg-[size:48px_48px] text-offwhite font-mono text-xs">
-        <div className="max-w-lg w-full p-8 border border-line bg-[#0c223f] shadow-hard space-y-5">
+        <div className="max-w-xl w-full p-6 sm:p-8 border border-line bg-[#0c223f] shadow-hard space-y-5">
           <div className="text-center space-y-2">
             {isRejected ? (
-              <AlertTriangle className="w-10 h-10 mx-auto text-red-400" />
+              <AlertTriangle className="w-10 h-10 mx-auto text-red-400" aria-hidden="true" />
             ) : (
-              <Clock className="w-10 h-10 mx-auto text-yellow" />
+              <Clock className="w-10 h-10 mx-auto text-yellow" aria-hidden="true" />
             )}
             <div className="text-[11px] uppercase tracking-widest text-yellow">
               TEAM ID: {teamId}
+              {paymentView.teamName ? ` (${paymentView.teamName})` : ''}
             </div>
             <h1 className="font-display text-xl font-black uppercase text-offwhite">
               {isRejected ? 'Payment Verification Rejected' : 'Payment Verification Pending'}
@@ -291,6 +614,12 @@ function RegisterSuccessContent() {
               </div>
             )}
           </div>
+
+          <JourneyStepper
+            paymentStatus={paymentView.status}
+            hasToken={false}
+            checkedIn={false}
+          />
 
           {isRejected ? (
             <div className="space-y-4">
@@ -303,11 +632,18 @@ function RegisterSuccessContent() {
                 Sign in with your team leader Google account to submit a corrected UTR and payment screenshot without registering again.
               </p>
 
-              {!user?.token ? (
-                <div className="pt-1">
+              {needsGoogleReauth ? (
+                <div className="pt-1 space-y-2">
+                  {authExpired && (
+                    <p className="text-[11px] text-amber-300">
+                      Your Google session expired. Sign in again to resubmit payment details.
+                    </p>
+                  )}
                   <GoogleSignInButton
                     label="SIGN IN WITH GOOGLE TO RESUBMIT"
                     onSuccess={async (u) => {
+                      clearAuthExpired();
+                      setSessionNeedsSignIn(false);
                       await login(u);
                     }}
                   />
@@ -337,12 +673,12 @@ function RegisterSuccessContent() {
                     <label className="flex items-center justify-center gap-2 px-4 py-2.5 border border-dashed border-line bg-navy/60 hover:border-yellow cursor-pointer text-xs">
                       {uploadingResubmit ? (
                         <>
-                          <RefreshCw className="w-4 h-4 animate-spin text-yellow" />
+                          <RefreshCw className="w-4 h-4 animate-spin text-yellow" aria-hidden="true" />
                           <span>UPLOADING...</span>
                         </>
                       ) : (
                         <>
-                          <Upload className="w-4 h-4 text-yellow" />
+                          <Upload className="w-4 h-4 text-yellow" aria-hidden="true" />
                           <span>
                             {resubmitScreenshotId
                               ? `UPLOADED: ${resubmitScreenshotName}`
@@ -370,17 +706,60 @@ function RegisterSuccessContent() {
               )}
             </div>
           ) : (
-            <p className="text-offwhite/75 text-center leading-relaxed">
-              Your registration is saved. Once our organizing team verifies your UPI payment, your official QR entry pass will be emailed to you and unlocked via Find Registration.
-            </p>
+            <div className="space-y-4">
+              <p className="text-offwhite/75 text-center leading-relaxed">
+                Your registration is saved. Once our organizing team verifies your UPI payment, your official QR entry pass unlocks here automatically and is emailed to you.
+              </p>
+
+              {sessionNeedsSignIn ? (
+                <div className="p-4 border border-line bg-navy/60 space-y-2.5">
+                  <p className="text-[11px] text-amber-300">
+                    Sign in with Google to auto-unlock your QR pass live when approved.
+                  </p>
+                  <GoogleSignInButton
+                    label="SIGN IN TO WATCH LIVE STATUS"
+                    onSuccess={async (u) => {
+                      clearAuthExpired();
+                      setSessionNeedsSignIn(false);
+                      await login(u);
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-3 border border-line bg-navy/60 text-[11px]">
+                  <span className="inline-flex items-center gap-2 text-offwhite/75">
+                    <span className="w-2 h-2 rounded-full bg-yellow animate-pulse" aria-hidden="true" />
+                    <span>Auto-checking every 10s ({updatedLabel})</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => triggerRefresh()}
+                    disabled={isSyncing}
+                    className="px-2.5 py-1 border border-line bg-[#0c223f] text-yellow hover:border-yellow uppercase font-bold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>{isSyncing ? 'Checking...' : 'Check Now'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
           )}
 
           <div className="flex flex-wrap justify-center gap-3 pt-2 border-t border-line">
             <Link
+              href="/me"
+              className="py-2 px-4 border border-line text-offwhite hover:text-yellow transition-colors uppercase"
+            >
+              Participant Hub
+            </Link>
+            <Link
               href="/find-registration"
               className="py-2 px-4 border border-line text-offwhite hover:text-yellow transition-colors uppercase"
             >
-              Check Status
+              Find Pass
             </Link>
             <Link
               href="/"
@@ -397,18 +776,38 @@ function RegisterSuccessContent() {
   if (!loading && (error || !team)) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4 bg-navy bg-[linear-gradient(to_right,rgba(242,239,230,0.06)_1px,transparent_1px),linear-gradient(to_bottom,rgba(242,239,230,0.06)_1px,transparent_1px)] bg-[size:48px_48px] text-offwhite font-mono text-xs">
-        <div className="max-w-md w-full p-8 border border-line bg-[#0c223f] text-center shadow-hard">
-          <AlertTriangle className="w-10 h-10 mx-auto text-yellow mb-4" />
-          <h1 className="font-display text-lg font-black uppercase text-offwhite mb-2">
+        <div className="max-w-md w-full p-8 border border-line bg-[#0c223f] text-center shadow-hard space-y-4">
+          <AlertTriangle className="w-10 h-10 mx-auto text-yellow" aria-hidden="true" />
+          <h1 className="font-display text-lg font-black uppercase text-offwhite">
             Access Unauthorized
           </h1>
-          <p className="text-offwhite/70 mb-6 leading-relaxed">{error}</p>
-          <Link
-            href="/find-registration"
-            className="inline-block py-2.5 px-5 bg-yellow text-navy font-bold uppercase tracking-wider border border-yellow shadow-[3px_3px_0_rgba(242,239,230,0.3)]"
-          >
-            Recover Your Team Pass
-          </Link>
+          <p className="text-offwhite/70 leading-relaxed">{error}</p>
+          {sessionNeedsSignIn && (
+            <div className="pt-1 flex justify-center">
+              <GoogleSignInButton
+                label="SIGN IN WITH GOOGLE"
+                onSuccess={async (u) => {
+                  clearAuthExpired();
+                  setSessionNeedsSignIn(false);
+                  await login(u);
+                }}
+              />
+            </div>
+          )}
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <Link
+              href="/find-registration"
+              className="inline-block py-2.5 px-5 bg-yellow text-navy font-bold uppercase tracking-wider border border-yellow shadow-[3px_3px_0_rgba(242,239,230,0.3)]"
+            >
+              Recover Your Team Pass
+            </Link>
+            <Link
+              href="/me"
+              className="inline-block py-2.5 px-4 border border-line text-offwhite hover:text-yellow uppercase tracking-wider"
+            >
+              Participant Hub
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -416,14 +815,14 @@ function RegisterSuccessContent() {
 
   return (
     <div className="min-h-screen bg-navy bg-[linear-gradient(to_right,rgba(242,239,230,0.06)_1px,transparent_1px),linear-gradient(to_bottom,rgba(242,239,230,0.06)_1px,transparent_1px)] bg-[size:48px_48px] text-offwhite py-8 sm:py-12 px-4 font-mono text-xs">
-      <div className="max-w-2xl mx-auto flex flex-col items-center">
+      <div className="max-w-2xl mx-auto flex flex-col items-center space-y-6">
         {/* Top Bar */}
-        <div className="w-full flex items-center justify-between mb-8 print:hidden">
+        <div className="w-full flex items-center justify-between print:hidden">
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 text-offwhite/60 hover:text-yellow transition-colors uppercase tracking-wider text-[11px]"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Home</span>
           </Link>
 
@@ -435,7 +834,7 @@ function RegisterSuccessContent() {
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-line text-offwhite/60 hover:text-yellow hover:border-yellow/50 transition-colors uppercase text-[10px]"
                 title="Replay receipt feed animation"
               >
-                <RotateCcw className="w-3 h-3" />
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
                 <span>Reprint</span>
               </button>
             )}
@@ -444,6 +843,17 @@ function RegisterSuccessContent() {
             </span>
           </div>
         </div>
+
+        {/* Lifecycle Stepper */}
+        {!loading && team && (
+          <div className="w-full print:hidden">
+            <JourneyStepper
+              paymentStatus={team.paymentStatus === 'verified' ? 'verified' : 'free'}
+              hasToken={true}
+              checkedIn={Boolean(team.checkedIn)}
+            />
+          </div>
+        )}
 
         {/* Interactive Thermal Receipt Printer */}
         <ReceiptPrinter.Root stage={stage} feedMotion="stepped">
@@ -457,7 +867,7 @@ function RegisterSuccessContent() {
                       : 'bg-yellow animate-pulse shadow-[0_0_8px_#FFD23F]'
                   }`}
                 />
-                <span>PASS-PRINTER // MK-II</span>
+                <span>PASS-PRINTER {'//'} MK-II</span>
               </div>
               <span className="text-[10px] text-offwhite/40 uppercase tracking-wider">
                 {team?.checkedIn ? '[CHECKED-IN]' : '[VERIFIED]'}
@@ -467,8 +877,8 @@ function RegisterSuccessContent() {
             <ReceiptPrinter.Screen>
               <ReceiptPrinter.Status>
                 {stage === 'processing' && 'Generating cryptographic pass...'}
-                {stage === 'printing' && `Printing pass — ${team?.teamId || teamId}`}
-                {stage === 'complete' && `Pass ready — ${team?.teamId || teamId}`}
+                {stage === 'printing' && `Printing pass: ${team?.teamId || teamId}`}
+                {stage === 'complete' && `Pass ready: ${team?.teamId || teamId}`}
               </ReceiptPrinter.Status>
             </ReceiptPrinter.Screen>
           </ReceiptPrinter.Machine>
@@ -480,7 +890,7 @@ function RegisterSuccessContent() {
                 {/* Receipt Title Stamp */}
                 <div className="text-center space-y-1">
                   <div className="text-[11px] font-bold tracking-[0.14em] uppercase text-[#141923]">
-                    {eventName.toUpperCase()} // OFFICIAL ENTRY PASS
+                    {eventName.toUpperCase()} {'//'} OFFICIAL ENTRY PASS
                   </div>
                   <div className="text-[10px] text-[#141923]/60 uppercase">
                     DESK CHECK-IN AUTHORIZATION SLIP
@@ -545,7 +955,7 @@ function RegisterSuccessContent() {
                             )}
                           </div>
                           <div className="text-[10px] text-[#141923]/70 truncate">
-                            {m.college} • {m.department}
+                            {m.college} / {m.department}
                           </div>
                         </div>
                         <div className="text-right shrink-0 text-[10px] text-[#141923]/80">
@@ -565,10 +975,10 @@ function RegisterSuccessContent() {
                 {/* Checksum Footer */}
                 <div className="text-center space-y-2">
                   <div className="text-[10px] font-bold tracking-[0.12em] uppercase text-[#141923]/85">
-                    TOKEN VERIFIED // SCAN AT DESK
+                    TOKEN VERIFIED {'//'} SCAN AT DESK
                   </div>
                   <p className="text-[9px] text-[#141923]/60 leading-tight">
-                    Present this QR badge &amp; college ID card during check-in.
+                    Present this QR badge and college ID card during check-in.
                   </p>
                   {/* Simulated thermal barcode footer */}
                   <div
@@ -591,7 +1001,7 @@ function RegisterSuccessContent() {
           </ReceiptPrinter.Output>
         </ReceiptPrinter.Root>
 
-        {/* Action Controls Dock (Appears cleanly below the serrated receipt edge) */}
+        {/* Action Controls Dock */}
         {!loading && team && (
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3 print:hidden">
             <button
@@ -599,7 +1009,7 @@ function RegisterSuccessContent() {
               onClick={downloadQr}
               className="px-5 py-2.5 bg-yellow text-navy font-mono text-xs font-bold uppercase tracking-wider border border-yellow shadow-[3px_3px_0_rgba(242,239,230,0.3)] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_rgba(242,239,230,0.3)] transition-all flex items-center gap-2"
             >
-              <Download className="w-4 h-4" />
+              <Download className="w-4 h-4" aria-hidden="true" />
               <span>DOWNLOAD QR BADGE (PNG)</span>
             </button>
 
@@ -609,9 +1019,9 @@ function RegisterSuccessContent() {
               className="px-5 py-2.5 border border-line bg-[#0c223f] hover:border-yellow text-offwhite font-mono text-xs font-bold uppercase tracking-wider transition-colors flex items-center gap-2"
             >
               {copied ? (
-                <Check className="w-4 h-4 text-emerald-400" />
+                <Check className="w-4 h-4 text-emerald-400" aria-hidden="true" />
               ) : (
-                <Copy className="w-4 h-4 text-yellow" />
+                <Copy className="w-4 h-4 text-yellow" aria-hidden="true" />
               )}
               <span>{copied ? 'COPIED TEAM ID' : 'COPY TEAM ID'}</span>
             </button>
@@ -622,9 +1032,16 @@ function RegisterSuccessContent() {
               className="px-4 py-2.5 border border-line bg-navy hover:border-yellow text-offwhite/80 hover:text-yellow font-mono text-xs font-bold uppercase tracking-wider transition-colors flex items-center gap-2"
               title="Print physical pass copy"
             >
-              <Printer className="w-4 h-4" />
+              <Printer className="w-4 h-4" aria-hidden="true" />
               <span className="hidden sm:inline">PRINT</span>
             </button>
+
+            <Link
+              href="/me"
+              className="px-4 py-2.5 border border-line bg-[#0c223f] hover:border-yellow text-offwhite font-mono text-xs font-bold uppercase tracking-wider transition-colors flex items-center gap-2"
+            >
+              <span>PARTICIPANT HUB</span>
+            </Link>
           </div>
         )}
       </div>

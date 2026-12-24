@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { and, asc, count, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { db, events, teamMembers, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { getTodaySentCount, serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
@@ -18,6 +18,7 @@ const sendBulkSchema = z.object({
   filter: z.string().default('not_sent'),
   teamIds: z.array(z.string()).optional(),
   dryRun: z.boolean().optional().default(false),
+  afterTeamId: z.string().trim().min(1).optional(),
 });
 
 function buildTeamConditions(
@@ -67,11 +68,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { eventId, templateKey, filter, teamIds, dryRun } = parsed.data;
+    const { eventId, templateKey, filter, teamIds, dryRun, afterTeamId } = parsed.data;
 
     const event = eventId
       ? (await db.select().from(events).where(eq(events.id, eventId)).limit(1))[0]
-      : await getActiveEvent();
+      : await getActiveEvent({ bypassCache: true });
 
     if (!event) {
       return NextResponse.json({ error: 'Event not found' }, { status: 404 });
@@ -84,13 +85,22 @@ export async function POST(request: NextRequest) {
     };
 
     const baseConditions = buildTeamConditions(event.id, filter, teamIds, templateKey);
-    const whereClause = and(...baseConditions);
 
     if (dryRun) {
+      const dryRunConditions = [
+        ...baseConditions,
+        templateKey === 'confirmation'
+          ? notInArray(teams.emailStatus, ['sent', 'queued'])
+          : ne(teams.emailStatus, 'queued'),
+      ];
+      if (afterTeamId) {
+        dryRunConditions.push(gt(teams.id, afterTeamId));
+      }
+
       const matchingTeams = await db
         .select({ id: teams.id })
         .from(teams)
-        .where(whereClause);
+        .where(and(...dryRunConditions));
 
       const recipientsMode = emailSettings.recipients || 'leader';
       let estimatedEmails = matchingTeams.length;
@@ -107,6 +117,7 @@ export async function POST(request: NextRequest) {
       const sentToday = await getTodaySentCount(event.id);
       const dailyLimit = emailSettings.dailyLimit ?? 450;
       return NextResponse.json({
+        dryRun: true,
         teamCount: matchingTeams.length,
         estimatedEmails,
         remainingQuota: Math.max(0, dailyLimit - sentToday),
@@ -117,7 +128,7 @@ export async function POST(request: NextRequest) {
 
     if (!emailSettings.enabled) {
       return NextResponse.json(
-        { error: 'Email sending is disabled. Enable it in Settings → Email first.' },
+        { error: 'Email sending is disabled. Enable it in Settings > Email first.' },
         { status: 400 }
       );
     }
@@ -152,15 +163,21 @@ export async function POST(request: NextRequest) {
         ? notInArray(teams.emailStatus, ['sent', 'queued'])
         : ne(teams.emailStatus, 'queued'),
     ];
+    if (afterTeamId) {
+      claimConditions.push(gt(teams.id, afterTeamId));
+    }
 
     const candidates = await db
       .select()
       .from(teams)
       .where(and(...claimConditions))
-      .orderBy(asc(teams.createdAt))
+      .orderBy(asc(teams.id))
       .limit(10);
 
-    const batchTeams: ReturnType<typeof serializeTeamWithMembers>[] = [];
+    const batchTeams: Array<{
+      team: ReturnType<typeof serializeTeamWithMembers>;
+      previousEmailStatus: (typeof teams.$inferSelect)['emailStatus'];
+    }> = [];
     for (const candidate of candidates) {
       const claimed = await db
         .update(teams)
@@ -174,20 +191,29 @@ export async function POST(request: NextRequest) {
           .from(teamMembers)
           .where(eq(teamMembers.teamRecordId, claimed[0].id))
           .orderBy(asc(teamMembers.order));
-        batchTeams.push(serializeTeamWithMembers(claimed[0], members));
+        batchTeams.push({
+          team: serializeTeamWithMembers(claimed[0], members),
+          previousEmailStatus: candidate.emailStatus,
+        });
       }
     }
 
     let sent = 0;
     let failed = 0;
     let dailyLimitReached = false;
+    let lastProcessedTeamUuid: string | null = null;
 
     for (let i = 0; i < batchTeams.length; i++) {
-      const team = batchTeams[i];
+      const { team, previousEmailStatus } = batchTeams[i];
       if (dailyLimitReached) {
-        await db.update(teams).set({ emailStatus: 'not_sent' }).where(eq(teams.id, team.id));
+        await db
+          .update(teams)
+          .set({ emailStatus: previousEmailStatus, updatedAt: new Date() })
+          .where(eq(teams.id, team.id));
         continue;
       }
+
+      lastProcessedTeamUuid = team.id;
 
       const res = await sendTeamTemplateEmail({
         event: { ...event, _id: event.id },
@@ -235,32 +261,37 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const remainingRows =
-      templateKey === 'confirmation'
-        ? await db
-            .select({ value: count() })
-            .from(teams)
-            .where(and(...baseConditions, notInArray(teams.emailStatus, ['sent', 'queued'])))
-        : await db.select({ value: count() }).from(teams).where(whereClause);
+    let remaining = 0;
+    let nextCursor: string | null = null;
 
-    const remaining =
-      templateKey === 'confirmation'
-        ? Number(remainingRows[0]?.value ?? 0)
-        : Math.max(0, Number(remainingRows[0]?.value ?? 0) - sent - failed);
+    if (lastProcessedTeamUuid) {
+      const remainingConditions = [
+        ...baseConditions,
+        templateKey === 'confirmation'
+          ? notInArray(teams.emailStatus, ['sent', 'queued'])
+          : ne(teams.emailStatus, 'queued'),
+        gt(teams.id, lastProcessedTeamUuid),
+      ];
+      const remainingRows = await db
+        .select({ value: count() })
+        .from(teams)
+        .where(and(...remainingConditions));
+      remaining = Number(remainingRows[0]?.value ?? 0);
+      nextCursor = remaining > 0 ? lastProcessedTeamUuid : null;
+    }
 
     return NextResponse.json({
       success: true,
       sent,
       failed,
       remaining,
+      nextCursor,
       dailyLimitReached,
     });
   } catch (error: any) {
-    if (error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
-    }
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'SESSION_REVOKED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('POST send-bulk error:', error);
     return NextResponse.json({ error: 'Bulk send failed' }, { status: 500 });

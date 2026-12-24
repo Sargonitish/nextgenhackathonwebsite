@@ -104,7 +104,7 @@ export default function BrandingPage() {
         return;
       }
 
-      toast.success('Saved ✓');
+      toast.success('Branding saved');
     } catch {
       toast.error('Network error during save');
     } finally {
@@ -263,7 +263,7 @@ export default function BrandingPage() {
           <h2 className="font-mono text-sm font-bold text-white mb-2">Graphic Assets</h2>
 
           <ImageUpload
-            label="Header Navbar Logo (PNG/SVG recommended)"
+            label="Header Navbar Logo (PNG, JPG, WebP, or GIF)"
             value={logoUrl}
             onChange={setLogoUrl}
             eventSlug={eventData?.slug || 'hackx'}

@@ -241,4 +241,4 @@ console.log('Generating og-image.png (1200x630)...');
 const ogPng = createPng(1200, 630, (x, y) => drawOgPixel(x, y));
 fs.writeFileSync(path.join(publicDir, 'og-image.png'), ogPng);
 
-console.log('✅ All SEO visual assets generated successfully!');
+console.log('All SEO visual assets generated successfully!');

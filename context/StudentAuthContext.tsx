@@ -21,9 +21,12 @@ interface StudentAuthContextType {
   user: StudentUser | null;
   ticket: StudentTicket | null;
   loading: boolean;
+  authExpired: boolean;
   login: (userData: StudentUser) => Promise<StudentTicket | null>;
   logout: () => void;
   refreshTicket: () => Promise<StudentTicket | null>;
+  markAuthExpired: () => void;
+  clearAuthExpired: () => void;
 }
 
 const STORAGE_KEY = 'student_auth_session';
@@ -34,15 +37,17 @@ const StudentAuthContext = createContext<StudentAuthContextType | undefined>(und
 export function StudentAuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<StudentUser | null>(null);
   const [ticket, setTicket] = useState<StudentTicket | null>(null);
-  const [loading, setLoading] = useState(true);
-  const { data: betterSession } = authClient.useSession();
+  const [storageLoaded, setStorageLoaded] = useState(false);
+  const [authExpired, setAuthExpired] = useState(false);
+  const { data: betterSession, isPending: betterAuthPending } = authClient.useSession();
 
   const verifyCachedTicket = useCallback(
     async (cached: StudentTicket | null): Promise<StudentTicket | null> => {
       if (!cached?.teamId || !cached?.token) return null;
       try {
         const res = await fetch(
-          `/api/public/team-lookup?teamId=${encodeURIComponent(cached.teamId)}&token=${encodeURIComponent(cached.token)}`
+          `/api/public/team-lookup?teamId=${encodeURIComponent(cached.teamId)}&token=${encodeURIComponent(cached.token)}`,
+          { credentials: 'include' }
         );
         if (res.ok) {
           const data = await res.json();
@@ -71,13 +76,19 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
   const checkTicketForUser = useCallback(
     async (u: StudentUser | null, cachedTicket: StudentTicket | null = null): Promise<StudentTicket | null> => {
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (u?.token) {
+          headers.Authorization = `Bearer ${u.token}`;
+        }
         const res = await fetch('/api/public/find-registration', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
+          credentials: 'include',
           body: JSON.stringify(u?.token ? { googleToken: u.token } : {}),
         });
 
         if (res.ok) {
+          setAuthExpired(false);
           const data = await res.json();
           if (data.teamId && data.token) {
             const t: StudentTicket = {
@@ -90,11 +101,15 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
             return t;
           }
         } else if (res.status === 404) {
+          setAuthExpired(false);
           setTicket(null);
           localStorage.removeItem(TICKET_STORAGE_KEY);
           return null;
         } else if (res.status === 401) {
-          // Google ID token expired (>1h): verify cached ticket via permanent teamId + checkinToken instead of wiping it
+          // Session cookie or Google ID token (>1h) expired: expose hint and verify cached ticket via permanent teamId + checkinToken
+          if (u) {
+            setAuthExpired(true);
+          }
           return await verifyCachedTicket(cachedTicket);
         }
       } catch (err) {
@@ -120,7 +135,7 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
       }
 
       if (stored) {
-        const parsed = JSON.parse(stored);
+        const parsed = JSON.parse(stored) as StudentUser;
         setUser(parsed);
         // Refresh ticket in background without wiping on expired Google token
         checkTicketForUser(parsed, parsedTicket);
@@ -130,7 +145,7 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
     } catch (err) {
       console.error('Failed to load student auth session:', err);
     } finally {
-      setLoading(false);
+      setStorageLoaded(true);
     }
   }, [checkTicketForUser, verifyCachedTicket]);
 
@@ -143,13 +158,20 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
         name: betterSession.user.name || 'Student',
         avatar: betterSession.user.image || undefined,
       };
+      setAuthExpired(false);
       setUser(baUser);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(baUser));
-      checkTicketForUser(baUser);
+      let cached: StudentTicket | null = null;
+      try {
+        const rawTicket = localStorage.getItem(TICKET_STORAGE_KEY);
+        if (rawTicket) cached = JSON.parse(rawTicket);
+      } catch {}
+      checkTicketForUser(baUser, cached);
     }
   }, [betterSession, checkTicketForUser]);
 
   const login = async (userData: StudentUser): Promise<StudentTicket | null> => {
+    setAuthExpired(false);
     setUser(userData);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(userData));
     const t = await checkTicketForUser(userData);
@@ -157,6 +179,7 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
   };
 
   const logout = () => {
+    setAuthExpired(false);
     setUser(null);
     setTicket(null);
     localStorage.removeItem(STORAGE_KEY);
@@ -165,9 +188,19 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
   };
 
   const refreshTicket = async (): Promise<StudentTicket | null> => {
-    if (!user) return null;
-    return await checkTicketForUser(user);
+    if (!user && !betterSession?.user) return null;
+    return await checkTicketForUser(user, ticket);
   };
+
+  const markAuthExpired = useCallback(() => {
+    setAuthExpired(true);
+  }, []);
+
+  const clearAuthExpired = useCallback(() => {
+    setAuthExpired(false);
+  }, []);
+
+  const loading = !storageLoaded || (betterAuthPending && !user);
 
   return (
     <StudentAuthContext.Provider
@@ -175,9 +208,12 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
         user,
         ticket,
         loading,
+        authExpired,
         login,
         logout,
         refreshTicket,
+        markAuthExpired,
+        clearAuthExpired,
       }}
     >
       {children}

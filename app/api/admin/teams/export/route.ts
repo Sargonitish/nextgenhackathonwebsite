@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db, events, teamMembers, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { exportTeamsToCsv } from '@/lib/csv';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 
@@ -16,7 +16,11 @@ export async function GET(request: NextRequest) {
 
     const eventRows = eventId
       ? await db.select().from(events).where(eq(events.id, eventId)).limit(1)
-      : await db.select().from(events).where(eq(events.isActive, true)).limit(1);
+      : await db
+          .select()
+          .from(events)
+          .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+          .limit(1);
     const event = eventRows[0];
 
     if (!event) {
@@ -61,8 +65,9 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('CSV Export Error:', error);
     return NextResponse.json({ error: 'Failed to export CSV' }, { status: 500 });

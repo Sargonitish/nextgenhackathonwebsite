@@ -7,6 +7,8 @@ import HeroBadge3D from '@/components/public/home/HeroBadge3D';
 
 interface SwissHeroProps {
   title: string;
+  heroTitle?: string;
+  typingWords?: string[];
   tagline?: string;
   venueName?: string;
   scheduledStart?: string | null;
@@ -21,6 +23,8 @@ interface SwissHeroProps {
 
 export default function SwissHero({
   title,
+  heroTitle,
+  typingWords,
   tagline,
   venueName,
   scheduledStart,
@@ -41,6 +45,10 @@ export default function SwissHero({
     durationLabel
   );
   const formattedDate = eventStatus.formattedStartIst;
+  const resolvedHeroTitle = heroTitle?.trim() || 'Build Autonomous Agents.';
+  const cleanTypingWords = Array.isArray(typingWords)
+    ? typingWords.map((word) => word.trim()).filter(Boolean)
+    : [];
 
   return (
     <section className="border-b border-rule">
@@ -48,8 +56,24 @@ export default function SwissHero({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           <div className="lg:col-span-8">
             <h1 className="font-grotesk text-[2.75rem] sm:text-7xl lg:text-[5.25rem] font-bold tracking-tight leading-[0.95] text-ink mb-6">
-              Build Autonomous Agents.
+              {resolvedHeroTitle}
             </h1>
+            {cleanTypingWords.length > 0 && (
+              <div
+                aria-label="Event highlights"
+                className="flex flex-wrap items-center gap-2 mb-6 font-mono text-xs uppercase tracking-wider text-muted"
+              >
+                {cleanTypingWords.map((word, idx) => (
+                  <span
+                    key={`${word}-${idx}`}
+                    className="inline-flex items-center gap-2 px-2.5 py-1 border border-rule bg-paper-2 text-ink/90"
+                  >
+                    <span className="w-1.5 h-1.5 bg-signal shrink-0" aria-hidden="true" />
+                    <span>{word}</span>
+                  </span>
+                ))}
+              </div>
+            )}
             <p className="text-base sm:text-xl text-muted max-w-2xl leading-relaxed mb-8">
               {tagline ||
                 `${title}: ${durationLabel} campus hackathon in Chennai. ${

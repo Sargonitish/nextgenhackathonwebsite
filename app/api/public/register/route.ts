@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { and, count, eq, sql } from 'drizzle-orm';
+import { and, count, eq, or, sql } from 'drizzle-orm';
 import { db, getPoolDb, counters, teams, teamMembers } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
@@ -43,19 +43,37 @@ function mapDuplicateKeyError(error: any, teamName: string): string {
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const body = await request.json().catch(() => null);
+    const authHeader = request.headers.get('authorization');
+    const bearerToken = authHeader?.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+    const bodyGoogleToken =
+      body && typeof body === 'object' && typeof (body as any).googleToken === 'string'
+        ? (body as any).googleToken.trim()
+        : '';
 
-    const ipRateCheck = await checkRateLimit(`register:ip:${ip}`, 120, 10 * 60 * 1000);
-    if (!ipRateCheck.allowed) {
+    let verifiedUser;
+    try {
+      verifiedUser = await resolveVerifiedStudent(bodyGoogleToken || bearerToken || null);
+    } catch (err: any) {
+      if (err instanceof GoogleTokenError) {
+        return NextResponse.json(
+          { error: err.message, code: err.code },
+          { status: err.status }
+        );
+      }
       return NextResponse.json(
-        { error: 'Too many registration requests from this network. Please wait a few minutes.' },
-        { status: 429 }
+        { error: 'Failed to verify Google authentication.', code: 'INVALID_TOKEN' },
+        { status: 401 }
       );
     }
 
-    const body = await request.json();
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+    }
 
-    if (body.honeypot) {
+    if ((body as any).honeypot) {
       return NextResponse.json({ error: 'Spam detected' }, { status: 400 });
     }
 
@@ -71,27 +89,10 @@ export async function POST(request: NextRequest) {
       teamName,
       track,
       members,
-      googleToken,
       googleAvatar,
       paymentRef,
       paymentScreenshotId,
     } = validation.data;
-
-    let verifiedUser;
-    try {
-      verifiedUser = await resolveVerifiedStudent(googleToken);
-    } catch (err: any) {
-      if (err instanceof GoogleTokenError) {
-        return NextResponse.json(
-          { error: err.message, code: err.code },
-          { status: err.status }
-        );
-      }
-      return NextResponse.json(
-        { error: 'Failed to verify Google authentication.', code: 'INVALID_TOKEN' },
-        { status: 401 }
-      );
-    }
 
     const leaderEmail = members[0].email.toLowerCase().trim();
     if (verifiedUser.email !== leaderEmail) {
@@ -100,6 +101,15 @@ export async function POST(request: NextRequest) {
           error: `Team Leader email (${leaderEmail}) must match your signed-in Google account (${verifiedUser.email}).`,
         },
         { status: 400 }
+      );
+    }
+
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ipRateCheck = await checkRateLimit(`register:ip:${ip}`, 120, 10 * 60 * 1000);
+    if (!ipRateCheck.allowed) {
+      return NextResponse.json(
+        { error: 'Too many registration requests from this network. Please wait a few minutes.' },
+        { status: 429 }
       );
     }
 
@@ -148,6 +158,19 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    const configuredTracks = Array.isArray(event.tracks) ? event.tracks : [];
+    const trimmedTrack = track.trim();
+    const matchedTrack = configuredTracks.find(
+      (t) => t.title.trim().toLowerCase() === trimmedTrack.toLowerCase()
+    );
+    if (configuredTracks.length > 0 && !matchedTrack) {
+      return NextResponse.json(
+        { error: 'Selected track is not valid for this edition.' },
+        { status: 400 }
+      );
+    }
+    const canonicalTrack = matchedTrack ? matchedTrack.title : trimmedTrack;
 
     const formattedMembers = members.map((m, index) => ({
       name: m.name.trim(),
@@ -200,6 +223,42 @@ export async function POST(request: NextRequest) {
     try {
       const poolDb = getPoolDb();
       createdTeam = await poolDb.transaction(async (tx) => {
+        // Lock the active event row to serialize capacity, UTR, leader uniqueness, and sequence checks
+        await tx.execute(sql`SELECT id FROM events WHERE id = ${event.id} FOR UPDATE`);
+
+        const existingLeaderRows = await tx
+          .select({ id: teams.id })
+          .from(teams)
+          .where(
+            and(
+              eq(teams.eventId, event.id),
+              or(
+                eq(teams.leaderGoogleId, verifiedUser.googleId),
+                eq(teams.leaderEmail, leaderEmail)
+              )
+            )
+          )
+          .limit(1);
+        if (existingLeaderRows.length > 0) {
+          throw new Error('LEADER_EXISTS');
+        }
+
+        if (cleanPaymentRef) {
+          const existingUtrRows = await tx
+            .select({ id: teams.id })
+            .from(teams)
+            .where(
+              and(
+                eq(teams.eventId, event.id),
+                eq(teams.paymentRef, cleanPaymentRef)
+              )
+            )
+            .limit(1);
+          if (existingUtrRows.length > 0) {
+            throw new Error('DUPLICATE_UTR');
+          }
+        }
+
         if (typeof maxTeams === 'number' && maxTeams > 0) {
           const countRows = await tx
             .select({ value: count() })
@@ -210,9 +269,6 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        const matchedTrack = (event.tracks || []).find(
-          (t) => t.title.trim().toLowerCase() === track.trim().toLowerCase()
-        );
         if (
           matchedTrack &&
           typeof matchedTrack.maxTeams === 'number' &&
@@ -224,7 +280,7 @@ export async function POST(request: NextRequest) {
             .where(
               and(
                 eq(teams.eventId, event.id),
-                eq(teams.track, track.trim())
+                sql`lower(trim(${teams.track})) = ${canonicalTrack.trim().toLowerCase()}`
               )
             );
           if (Number(trackCountRows[0]?.value ?? 0) >= matchedTrack.maxTeams) {
@@ -251,7 +307,7 @@ export async function POST(request: NextRequest) {
             teamId,
             teamName: teamName.trim(),
             teamNameLower: teamName.toLowerCase().trim(),
-            track: track.trim(),
+            track: canonicalTrack,
             leaderEmail,
             leaderGoogleId: verifiedUser.googleId,
             isGoogleVerified: true,
@@ -291,6 +347,18 @@ export async function POST(request: NextRequest) {
         return serializeTeamWithMembers(insertedTeam, insertedMembers);
       });
     } catch (insertError: any) {
+      if (insertError?.message === 'LEADER_EXISTS') {
+        return NextResponse.json(
+          { error: 'This Google account or leader email has already registered a team for this event.' },
+          { status: 409 }
+        );
+      }
+      if (insertError?.message === 'DUPLICATE_UTR') {
+        return NextResponse.json(
+          { error: 'This transaction ID (UTR) has already been used by another team.' },
+          { status: 409 }
+        );
+      }
       if (insertError?.message === 'CAP_REACHED') {
         return NextResponse.json(
           { error: 'Maximum team capacity has been reached for this hackathon.' },
@@ -299,7 +367,7 @@ export async function POST(request: NextRequest) {
       }
       if (insertError?.message === 'TRACK_CAP_REACHED') {
         return NextResponse.json(
-          { error: `The "${track.trim()}" track has reached its team capacity. Please select another track.` },
+          { error: `The "${canonicalTrack}" track has reached its team capacity. Please select another track.` },
           { status: 403 }
         );
       }

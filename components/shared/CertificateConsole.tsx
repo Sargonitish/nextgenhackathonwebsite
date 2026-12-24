@@ -25,6 +25,7 @@ import type {
   EventCertificateConfig,
 } from '@/db/schema';
 import CertificateCanvas from './CertificateCanvas';
+import SelectDropdown from './SelectDropdown';
 
 const SAMPLE_FIELD_VALUES: Record<CertificateFieldKey, string> = {
   college: 'Tagore Engineering College',
@@ -570,21 +571,24 @@ export default function CertificateConsole({
                 <label className="block font-mono text-[11px] uppercase text-muted mb-1">
                   Font Family
                 </label>
-                <select
+                <SelectDropdown
+                  variant="admin"
+                  ariaLabel="Font Family"
+                  className="font-mono"
                   value={config.fontFamily}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setConfig({
                       ...config,
-                      fontFamily: e.target.value as EventCertificateConfig['fontFamily'],
+                      fontFamily: val as EventCertificateConfig['fontFamily'],
                     })
                   }
-                  className="w-full px-3 py-2 bg-[#0A0B0F] border border-rule text-xs font-mono text-offwhite"
-                >
-                  <option value="Space Grotesk">Space Grotesk</option>
-                  <option value="Inter">Inter</option>
-                  <option value="Lora">Lora (Serif)</option>
-                  <option value="JetBrains Mono">JetBrains Mono</option>
-                </select>
+                  options={[
+                    { value: 'Space Grotesk', label: 'Space Grotesk' },
+                    { value: 'Inter', label: 'Inter' },
+                    { value: 'Lora', label: 'Lora (Serif)' },
+                    { value: 'JetBrains Mono', label: 'JetBrains Mono' },
+                  ]}
+                />
               </div>
               <div>
                 <label className="block font-mono text-[11px] uppercase text-muted mb-1">
@@ -690,20 +694,23 @@ export default function CertificateConsole({
               <label className="block font-mono text-[11px] uppercase text-muted mb-1">
                 Eligibility Rule
               </label>
-              <select
+              <SelectDropdown
+                variant="admin"
+                ariaLabel="Eligibility Rule"
+                className="font-mono"
                 value={config.eligibility}
-                onChange={(e) =>
+                onChange={(val) =>
                   setConfig({
                     ...config,
-                    eligibility: e.target.value as EventCertificateConfig['eligibility'],
+                    eligibility: val as EventCertificateConfig['eligibility'],
                   })
                 }
-                className="w-full px-3 py-2 bg-[#0A0B0F] border border-rule text-xs font-mono text-offwhite"
-              >
-                <option value="checked_in_members">Checked-in members only</option>
-                <option value="checked_in_teams">All members of checked-in teams</option>
-                <option value="verified_teams">All verified/free registered teams</option>
-              </select>
+                options={[
+                  { value: 'checked_in_members', label: 'Checked-in members only' },
+                  { value: 'checked_in_teams', label: 'All members of checked-in teams' },
+                  { value: 'verified_teams', label: 'All verified/free registered teams' },
+                ]}
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -943,18 +950,21 @@ export default function CertificateConsole({
                 placeholder="Search name, email, team, cert ID..."
                 className="px-3 py-2 bg-[#0A0B0F] border border-rule font-mono text-xs text-offwhite w-64"
               />
-              <select
+              <SelectDropdown
+                variant="admin"
+                ariaLabel="Filter certificate records"
+                className="min-w-[200px] font-mono"
                 value={filter}
-                onChange={(e) => setFilter(e.target.value as typeof filter)}
-                className="px-3 py-2 bg-[#0A0B0F] border border-rule font-mono text-xs text-offwhite"
-              >
-                <option value="all">All ({data.certificates.length})</option>
-                <option value="pending">Pending Email ({data.stats.emailsPending})</option>
-                <option value="sent">Email Sent ({data.stats.emailsSent})</option>
-                <option value="failed">Email Failed ({data.stats.emailsFailed})</option>
-                <option value="revoked">Revoked ({data.stats.revokedCount})</option>
-                <option value="ineligible">Ineligible Flagged ({data.stats.ineligibleFlagged})</option>
-              </select>
+                onChange={(val) => setFilter(val as typeof filter)}
+                options={[
+                  { value: 'all', label: `All (${data.certificates.length})` },
+                  { value: 'pending', label: `Pending Email (${data.stats.emailsPending})` },
+                  { value: 'sent', label: `Email Sent (${data.stats.emailsSent})` },
+                  { value: 'failed', label: `Email Failed (${data.stats.emailsFailed})` },
+                  { value: 'revoked', label: `Revoked (${data.stats.revokedCount})` },
+                  { value: 'ineligible', label: `Ineligible Flagged (${data.stats.ineligibleFlagged})` },
+                ]}
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">

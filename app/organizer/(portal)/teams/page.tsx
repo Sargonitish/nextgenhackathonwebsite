@@ -26,6 +26,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import SelectDropdown from '@/components/shared/SelectDropdown';
 
 interface Member {
   _id?: string;
@@ -511,7 +512,7 @@ function OrganizerTeamsContent() {
                   <GraduationCap className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                   <span>
                     Year {m.year}
-                    {m.registerNumber ? ` — Reg: ${m.registerNumber}` : ''}
+                    {m.registerNumber ? ` (Reg: ${m.registerNumber})` : ''}
                   </span>
                 </div>
                 <div className="text-slate-300 flex items-center gap-2 font-mono">
@@ -677,20 +678,23 @@ function OrganizerTeamsContent() {
           ))}
 
           {canManagePayments && (
-            <select
+            <SelectDropdown
+              variant="organizer"
+              ariaLabel="Filter by payment status"
+              className="min-w-[175px]"
               value={paymentFilter}
-              onChange={(e) => {
-                setPaymentFilter(e.target.value as any);
+              onChange={(val) => {
+                setPaymentFilter(val as typeof paymentFilter);
                 setPage(1);
               }}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-medium bg-black/30 border border-white/10 text-white focus:outline-none focus:border-cyan-400"
-            >
-              <option value="all">All Payments</option>
-              <option value="pending">Payment Pending</option>
-              <option value="verified">Payment Verified</option>
-              <option value="rejected">Payment Rejected</option>
-              <option value="free">Free</option>
-            </select>
+              options={[
+                { value: 'all', label: 'All Payments' },
+                { value: 'pending', label: 'Payment Pending' },
+                { value: 'verified', label: 'Payment Verified' },
+                { value: 'rejected', label: 'Payment Rejected' },
+                { value: 'free', label: 'Free' },
+              ]}
+            />
           )}
         </div>
       </div>

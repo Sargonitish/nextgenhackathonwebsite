@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { db, events, teamMembers, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
 
@@ -31,8 +31,9 @@ export async function GET(
 
     return NextResponse.json({ team: await loadTeamWithMembers(team) });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to retrieve team' }, { status: 500 });
   }
@@ -182,8 +183,9 @@ export async function PATCH(
 
     return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to update team payment' }, { status: 500 });
   }
@@ -211,8 +213,9 @@ export async function DELETE(
       message: `Team "${team.teamName}" (${team.teamId}) deleted successfully`,
     });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to delete team' }, { status: 500 });
   }

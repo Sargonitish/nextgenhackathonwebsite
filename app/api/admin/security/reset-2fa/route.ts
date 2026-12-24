@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
-import { db, admins } from '@/db';
-import { requireRole, signSetupTotp, verifySetupTotp } from '@/lib/auth';
+import { eq, sql } from 'drizzle-orm';
+import { db, admins, loginLogs } from '@/db';
+import {
+  requireRole,
+  signSetupTotp,
+  verifySetupTotp,
+  signSession,
+  getAuthErrorStatus,
+} from '@/lib/auth';
 import { generateTotpSecret, getTotpKeyUri, generateQrDataUrl, verifyTotpCode } from '@/lib/totp';
 
 export const dynamic = 'force-dynamic';
@@ -20,9 +26,10 @@ export async function GET() {
       qrDataUrl,
       setupToken,
     });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to initiate 2FA reset' }, { status: 500 });
   }
@@ -63,22 +70,60 @@ export async function POST(request: NextRequest) {
       .set({
         totpSecret: payload.secret,
         totpEnabled: true,
+        sessionVersion: sql`${admins.sessionVersion} + 1`,
         updatedAt: new Date(),
       })
       .where(eq(admins.id, user.id))
-      .returning({ id: admins.id });
+      .returning();
 
-    if (!updated[0]) {
+    const updatedAdmin = updated[0];
+    if (!updatedAdmin) {
       return NextResponse.json({ error: 'Admin account not found' }, { status: 404 });
     }
 
-    return NextResponse.json({
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const userAgent = request.headers.get('user-agent') || 'Unknown';
+    await db
+      .insert(loginLogs)
+      .values({
+        username: updatedAdmin.username,
+        role: 'admin',
+        ip,
+        userAgent,
+        success: true,
+        reason: 'ADMIN_2FA_RESET',
+      })
+      .catch((err) => console.error('Failed to log admin 2FA reset:', err));
+
+    const sessionToken = await signSession(
+      {
+        sub: updatedAdmin.id,
+        role: 'admin',
+        name: updatedAdmin.username,
+        ver: updatedAdmin.sessionVersion,
+      },
+      '8h'
+    );
+
+    const response = NextResponse.json({
       success: true,
       message: '2FA Authenticator reset successfully! Use your new app profile for future logins.',
     });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const isHttps = request.url.startsWith('https://');
+    response.cookies.set('session', sessionToken, {
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 8 * 60 * 60,
+    });
+
+    return response;
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to verify 2FA reset' }, { status: 500 });
   }

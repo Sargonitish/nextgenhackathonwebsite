@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { eq } from 'drizzle-orm';
 import { db, events, type EventTimer } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { invalidateActiveEventCache } from '@/lib/activeEvent';
 import { timerActionSchema } from '@/lib/validators';
 
@@ -127,8 +127,9 @@ export async function POST(request: NextRequest) {
       timer,
     });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Timer action error:', error);
     return NextResponse.json({ error: 'Failed to update timer state' }, { status: 500 });

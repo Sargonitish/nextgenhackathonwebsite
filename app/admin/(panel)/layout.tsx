@@ -29,8 +29,11 @@ import {
   ChevronRight,
   Flame,
   Mail,
+  Award,
+  Medal,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import SelectDropdown from '@/components/shared/SelectDropdown';
 
 interface EventSummary {
   _id: string;
@@ -122,6 +125,8 @@ function AdminPanelContent({
     { label: 'FAQs', href: '/admin/faqs', icon: HelpCircle },
     { label: 'Announcements', href: '/admin/announcements', icon: Megaphone },
     { label: 'Registrations', href: '/admin/registrations', icon: UserCheck },
+    { label: 'Results', href: '/admin/results', icon: Medal },
+    { label: 'Certificates', href: '/certificates-admin', icon: Award },
     { label: 'Emails', href: '/admin/emails', icon: Mail },
     {
       label: 'Organizers',
@@ -181,7 +186,7 @@ function AdminPanelContent({
               item.href === '/admin' ? pathname === '/admin' : pathname.startsWith(item.href);
 
             const href =
-              selectedEventId && item.href.startsWith('/admin')
+              selectedEventId && (item.href.startsWith('/admin') || item.href === '/certificates-admin')
                 ? `${item.href}?event=${selectedEventId}`
                 : item.href;
 
@@ -237,18 +242,18 @@ function AdminPanelContent({
           {/* Edition Switcher */}
           <div className="flex items-center gap-3">
             <span className="text-xs font-mono text-neutral-400 hidden sm:inline">Active Edition:</span>
-            <select
+            <SelectDropdown
+              variant="admin"
+              ariaLabel="Select active hackathon edition"
+              className="min-w-[220px] font-mono"
               value={selectedEventId}
-              onChange={(e) => handleEventChange(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-black/60 border border-white/15 text-xs font-mono text-white focus:outline-none focus:border-primary"
-            >
-              {events.map((ev) => (
-                <option key={ev._id} value={ev._id}>
-                  {ev.name} {ev.isActive ? '★ LIVE' : ev.isArchived ? '⚰ ARCHIVED' : '(DRAFT)'}
-                </option>
-              ))}
-              {events.length === 0 && <option value="">No Events Found</option>}
-            </select>
+              onChange={handleEventChange}
+              placeholder="No Events Found"
+              options={events.map((ev) => ({
+                value: ev._id,
+                label: `${ev.name} ${ev.isActive ? '(LIVE)' : ev.isArchived ? '(ARCHIVED)' : '(DRAFT)'}`,
+              }))}
+            />
 
             {/* Edition status pill */}
             {selectedEvent && (

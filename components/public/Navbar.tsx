@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, type MouseEvent as ReactMouseEvent } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Menu, X, ChevronDown, QrCode, LogOut, Ticket, Sparkles } from 'lucide-react';
+import { Menu, X, ChevronDown, QrCode, LogOut, Ticket, Sparkles, Check } from 'lucide-react';
 import { useStudentAuth } from '@/context/StudentAuthContext';
 import { toast } from 'sonner';
 import { gsap, useGSAP, prefersReducedMotion } from '@/lib/gsap';
@@ -284,8 +284,9 @@ export default function Navbar({
                           <div className="text-[11px] text-offwhite/60 truncate">{user.email}</div>
                         </div>
                       </div>
-                      <div className="mt-2 text-[10px] text-yellow font-bold uppercase tracking-wider flex items-center gap-1">
-                        <span>[ ✓ GOOGLE VERIFIED IDENTITY ]</span>
+                      <div className="mt-2 text-[10px] text-yellow font-bold uppercase tracking-wider flex items-center gap-1.5">
+                        <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>GOOGLE VERIFIED IDENTITY</span>
                       </div>
                     </div>
 
@@ -293,7 +294,9 @@ export default function Navbar({
                     <div className="p-2 space-y-1">
                       {ticket ? (
                         <Link
-                          href={`/register/success/${ticket.teamId}?token=${ticket.token}`}
+                          href={`/register/success/${encodeURIComponent(ticket.teamId)}${
+                            ticket.token ? `?token=${encodeURIComponent(ticket.token)}` : ''
+                          }`}
                           onClick={() => setDropdownOpen(false)}
                           className="w-full p-2.5 bg-yellow text-navy font-bold uppercase tracking-wider flex items-center gap-2 hover:opacity-95 transition-opacity text-[11px]"
                         >
@@ -417,7 +420,9 @@ export default function Navbar({
 
                 {ticket ? (
                   <Link
-                    href={`/register/success/${ticket.teamId}?token=${ticket.token}`}
+                    href={`/register/success/${encodeURIComponent(ticket.teamId)}${
+                      ticket.token ? `?token=${encodeURIComponent(ticket.token)}` : ''
+                    }`}
                     onClick={() => setMobileMenuOpen(false)}
                     className="w-full py-3 text-center bg-yellow text-navy font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2"
                   >

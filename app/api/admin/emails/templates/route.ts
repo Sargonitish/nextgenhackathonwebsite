@@ -11,7 +11,7 @@ import {
   withId,
   withIds,
 } from '@/lib/dbHelpers';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { renderEmailFromTemplate } from '@/lib/emailRender';
 import { isMailConfigured, sendMail } from '@/lib/mailer';
@@ -104,12 +104,10 @@ const actionSchema = z.discriminatedUnion('action', [
   }),
 ]);
 
-function authErrorResponse(error: any) {
-  if (error?.message === 'FORBIDDEN') {
-    return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
-  }
-  if (error?.message === 'UNAUTHORIZED' || error?.message === 'SESSION_REVOKED') {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+function authErrorResponse(error: unknown) {
+  const authErr = getAuthErrorStatus(error);
+  if (authErr) {
+    return NextResponse.json({ error: authErr.message }, { status: authErr.status });
   }
   return null;
 }
@@ -119,7 +117,7 @@ async function resolveEvent(eventId?: string | null) {
     const rows = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
     return rows[0] ? withId(rows[0]) : null;
   }
-  return getActiveEvent();
+  return getActiveEvent({ bypassCache: true });
 }
 
 function getSampleTeam(event: any) {

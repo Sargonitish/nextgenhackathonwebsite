@@ -96,7 +96,7 @@ export async function POST(request: NextRequest) {
         sub: admin.id,
         role: 'admin',
         name: admin.username,
-        ver: 0,
+        ver: admin.sessionVersion ?? 1,
       },
       '8h'
     );

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireRole } from '@/lib/auth';
+import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { resolveEventForCertificateActor } from '@/lib/certificates-service';
 
 export async function authorizeCertificateOrganizer(
@@ -27,21 +27,18 @@ export async function authorizeCertificateOrganizer(
   };
 }
 
-export function handleOrganizerCertError(error: any, fallbackMessage: string) {
-  const msg = error?.message || '';
-  if (
-    msg === 'UNAUTHORIZED' ||
-    msg === 'SESSION_REVOKED' ||
-    msg === 'ACCOUNT_LOCKED' ||
-    msg === 'ORGANIZER_NOT_APPROVED'
-  ) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+export function handleOrganizerCertError(error: unknown, fallbackMessage: string) {
+  const authErr = getAuthErrorStatus(error);
+  if (authErr) {
+    return NextResponse.json({ error: authErr.message }, { status: authErr.status });
   }
-  if (
-    msg === 'FORBIDDEN' ||
-    msg === 'NO_CERT_PERMISSION' ||
-    msg === 'FORBIDDEN_EVENT'
-  ) {
+  const msg =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message?: unknown }).message ?? '')
+        : '';
+  if (msg === 'NO_CERT_PERMISSION' || msg === 'FORBIDDEN_EVENT') {
     return NextResponse.json(
       { error: 'Forbidden: certificate management permission required for this event' },
       { status: 403 }

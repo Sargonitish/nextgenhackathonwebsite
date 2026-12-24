@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, asc, count, eq, gte, ne, sql } from 'drizzle-orm';
 import { db, emailLogs, loginLogs, teamMembers, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { getMidnightIstDate, serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
@@ -178,12 +178,10 @@ export async function POST(
         .catch(() => {});
       throw innerErr;
     }
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'SESSION_REVOKED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    if (error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Organizer send email error:', error);
     return NextResponse.json({ error: 'Failed to send confirmation email' }, { status: 500 });

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, count, desc, eq } from 'drizzle-orm';
 import { db, emailLogs, events } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { getTodaySentCount, withIds } from '@/lib/dbHelpers';
 import { isMailConfigured } from '@/lib/mailer';
@@ -11,7 +11,7 @@ export const maxDuration = 10;
 
 function escapeCsvCell(val: unknown): string {
   const s = String(val ?? '');
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  const safe = /^(?:\s*[=+\-@]|[\t\r\n])/.test(s) ? `'${s}` : s;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
@@ -93,11 +93,9 @@ export async function GET(request: NextRequest) {
       smtpConfigured: isMailConfigured(),
     });
   } catch (error: any) {
-    if (error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
-    }
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'SESSION_REVOKED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('GET email logs error:', error);
     return NextResponse.json({ error: 'Failed to load email logs' }, { status: 500 });

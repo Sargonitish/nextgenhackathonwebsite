@@ -22,6 +22,7 @@ function CheckinDeskContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const teamParam = searchParams.get('team');
+  const manualParam = searchParams.get('manual');
   const tokenParam = searchParams.get('token');
   const fromParam = searchParams.get('from');
 
@@ -44,6 +45,7 @@ function CheckinDeskContent() {
   const [checkedInAt, setCheckedInAt] = useState<string | null>(null);
   const [checkedInBy, setCheckedInBy] = useState<any>(null);
   const [presentMemberIds, setPresentMemberIds] = useState<string[]>([]);
+  const [scannedToken, setScannedToken] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [adminOverride, setAdminOverride] = useState(false);
 
@@ -100,21 +102,31 @@ function CheckinDeskContent() {
     fetchDeskContext();
   }, [fromParam]);
 
-  // Handle URL query parameters (auto-lookup from camera QR scan)
+  // Handle URL query parameters (auto-lookup from camera QR scan or ?manual= link)
   useEffect(() => {
     if (teamParam) {
       handleLookup(teamParam, tokenParam || undefined);
+    } else if (manualParam) {
+      setActiveTab('manual');
+      setManualQuery(manualParam);
+      handleLookup(manualParam);
     }
-  }, [teamParam, tokenParam]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teamParam, manualParam, tokenParam]);
 
-  const applySelectedTeam = (selected: any) => {
+  const applySelectedTeam = (selected: any, tokenUsed?: string | null) => {
     setTeam(selected);
     setSearchResults([]);
+    setScannedToken(tokenUsed ? tokenUsed : null);
+    setAdminOverride(false);
     setIsAlreadyCheckedIn(Boolean(selected.checkedIn));
     setCheckedInAt(selected.checkedInAt || null);
     setCheckedInBy(selected.checkedInBy || null);
-    const allIds = (selected.members || []).map((m: any) => m._id);
-    setPresentMemberIds(allIds);
+    const membersList = selected.members || [];
+    const initialPresentIds = selected.checkedIn
+      ? membersList.filter((m: any) => Boolean(m.present)).map((m: any) => m._id)
+      : membersList.map((m: any) => m._id);
+    setPresentMemberIds(initialPresentIds);
   };
 
   const handleLookup = async (teamId: string, token?: string) => {
@@ -124,6 +136,8 @@ function CheckinDeskContent() {
     setLookupError(null);
     setTeam(null);
     setSearchResults([]);
+    setScannedToken(null);
+    setAdminOverride(false);
 
     try {
       const res = await fetch('/api/staff/checkin', {
@@ -143,12 +157,15 @@ function CheckinDeskContent() {
         return;
       }
 
-      applySelectedTeam({
-        ...data.team,
-        checkedIn: data.isAlreadyCheckedIn,
-        checkedInAt: data.checkedInAt,
-        checkedInBy: data.checkedInBy,
-      });
+      applySelectedTeam(
+        {
+          ...data.team,
+          checkedIn: data.isAlreadyCheckedIn,
+          checkedInAt: data.checkedInAt,
+          checkedInBy: data.checkedInBy,
+        },
+        token || null
+      );
     } catch (err) {
       setLookupError('Network error during team lookup');
     } finally {
@@ -164,6 +181,8 @@ function CheckinDeskContent() {
     setLookupError(null);
     setTeam(null);
     setSearchResults([]);
+    setScannedToken(null);
+    setAdminOverride(false);
 
     try {
       const res = await fetch('/api/staff/checkin', {
@@ -185,7 +204,7 @@ function CheckinDeskContent() {
       if (list.length === 0) {
         setLookupError(`No matching team or participant found for "${clean}".`);
       } else if (list.length === 1) {
-        applySelectedTeam(list[0]);
+        applySelectedTeam(list[0], null);
       } else {
         setSearchResults(list);
       }
@@ -225,6 +244,11 @@ function CheckinDeskContent() {
   const handleConfirmCheckin = async () => {
     if (!team) return;
 
+    if (presentMemberIds.length === 0) {
+      toast.error('Select at least one team member to check in.');
+      return;
+    }
+
     setConfirming(true);
     try {
       const res = await fetch('/api/staff/checkin', {
@@ -235,6 +259,7 @@ function CheckinDeskContent() {
           teamId: team.teamId,
           presentMemberIds,
           adminOverride,
+          ...(scannedToken ? { token: scannedToken } : {}),
         }),
       });
 
@@ -250,14 +275,16 @@ function CheckinDeskContent() {
         navigator.vibrate([100, 50, 100]);
       }
 
-      toast.success(`✓ ${team.teamId} Checked-in successfully!`);
+      toast.success(`Team ${team.teamId} checked in successfully!`);
       fetchDeskContext();
 
       // Return to scanner automatically after 2 seconds
       setTimeout(() => {
         setTeam(null);
+        setScannedToken(null);
         setLookupError(null);
         setManualQuery('');
+        setAdminOverride(false);
         setConfirming(false);
       }, 2000);
     } catch {
@@ -380,7 +407,7 @@ function CheckinDeskContent() {
                     <button
                       key={item._id || item.teamId}
                       type="button"
-                      onClick={() => applySelectedTeam(item)}
+                      onClick={() => applySelectedTeam(item, null)}
                       className="w-full text-left p-3.5 rounded-xl border border-white/10 bg-black/40 hover:border-primary transition-colors flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">
@@ -427,6 +454,7 @@ function CheckinDeskContent() {
               onClick={() => {
                 setLookupError(null);
                 setTeam(null);
+                setScannedToken(null);
               }}
               className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold"
             >
@@ -545,7 +573,7 @@ function CheckinDeskContent() {
                 <div className="font-bold uppercase text-xs flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 text-red-400" />
                   <span>
-                    Payment {team.paymentStatus.toUpperCase()} (INR {team.paymentAmount || 0}) — Check-In Blocked
+                    Payment {team.paymentStatus.toUpperCase()} (INR {team.paymentAmount || 0}): Check-In Blocked
                   </span>
                 </div>
                 <p className="text-[11px] text-red-200/80">
@@ -565,12 +593,23 @@ function CheckinDeskContent() {
               </div>
             )}
 
+            {presentMemberIds.length === 0 && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl border border-amber-400/40 bg-amber-400/10 text-amber-300 text-xs flex items-center gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>Select at least one team member to confirm check-in.</span>
+              </div>
+            )}
+
             {/* Action Buttons */}
             <div className="flex gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => {
                   setTeam(null);
+                  setScannedToken(null);
                   setLookupError(null);
                   setAdminOverride(false);
                 }}

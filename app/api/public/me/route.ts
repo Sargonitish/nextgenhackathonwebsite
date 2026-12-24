@@ -81,12 +81,17 @@ export async function GET(request: NextRequest) {
 
         const canShowToken =
           matchedTeam.paymentStatus === 'free' || matchedTeam.paymentStatus === 'verified';
+        const isLeader =
+          matchedTeam.leaderGoogleId === student.googleId ||
+          (student.emailVerified &&
+            matchedTeam.leaderEmail.toLowerCase().trim() === student.email.toLowerCase().trim());
 
         registration = {
           teamId: matchedTeam.teamId,
           teamName: matchedTeam.teamName,
           track: matchedTeam.track,
           status: 'registered',
+          isLeader,
           paymentStatus: matchedTeam.paymentStatus,
           paymentAmount: matchedTeam.paymentAmount,
           paymentRejectionReason: matchedTeam.paymentRejectionReason,

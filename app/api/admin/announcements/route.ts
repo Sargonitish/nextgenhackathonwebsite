@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { db, announcements, events } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { withId, withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,11 @@ export async function GET(request: NextRequest) {
 
     const eventRows = eventId
       ? await db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).limit(1)
-      : await db.select({ id: events.id }).from(events).where(eq(events.isActive, true)).limit(1);
+      : await db
+          .select({ id: events.id })
+          .from(events)
+          .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+          .limit(1);
     const event = eventRows[0];
 
     if (!event) {
@@ -32,8 +36,9 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ announcements: withIds(rows) });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to fetch announcements' }, { status: 500 });
   }
@@ -52,7 +57,11 @@ export async function POST(request: NextRequest) {
 
     const eventRows = eventId
       ? await db.select({ id: events.id }).from(events).where(eq(events.id, eventId)).limit(1)
-      : await db.select({ id: events.id }).from(events).where(eq(events.isActive, true)).limit(1);
+      : await db
+          .select({ id: events.id })
+          .from(events)
+          .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+          .limit(1);
     const event = eventRows[0];
 
     if (!event) {
@@ -76,8 +85,9 @@ export async function POST(request: NextRequest) {
       announcement: withId(inserted[0]),
     });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to post announcement' }, { status: 500 });
   }
@@ -98,8 +108,9 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({ success: true, message: 'Announcement deleted' });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json({ error: 'Failed to delete announcement' }, { status: 500 });
   }

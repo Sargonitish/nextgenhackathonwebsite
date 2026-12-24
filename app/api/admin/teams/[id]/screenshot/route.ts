@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { db, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { getSignedPaymentDownloadUrl } from '@/lib/cloudinary';
 
 export const dynamic = 'force-dynamic';
@@ -34,8 +34,9 @@ export async function GET(
     const signedUrl = getSignedPaymentDownloadUrl(team.paymentScreenshotId);
     return NextResponse.json({ url: signedUrl });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Signed payment screenshot error:', error);
     return NextResponse.json(

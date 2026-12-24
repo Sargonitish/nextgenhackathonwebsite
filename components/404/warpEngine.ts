@@ -374,7 +374,7 @@ export class WarpEngine {
           remaining: 2.2,
           duration: 2.2,
         });
-        this.announce('STACK OVERFLOW', 'Debris wall incoming — find the gap!');
+        this.announce('STACK OVERFLOW', 'Debris wall incoming: find the gap!');
         break;
       case 'GRAVITY_EXE':
         this.activeEvents.push({

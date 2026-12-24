@@ -41,30 +41,22 @@ function detectImageTypeByMagicBytes(buf: Buffer): 'jpg' | 'png' | 'webp' | null
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
-    const ipRateCheck = await checkRateLimit(`upload-payment:ip:${ip}`, 30, 10 * 60 * 1000);
-    if (!ipRateCheck.allowed) {
-      return NextResponse.json(
-        { error: 'Too many upload attempts. Please wait a few minutes.' },
-        { status: 429 }
-      );
-    }
-
-    let formData: FormData;
+    let formData: FormData | null = null;
     try {
       formData = await request.formData();
     } catch {
-      return NextResponse.json(
-        { error: 'Invalid upload request. Expected multipart/form-data.' },
-        { status: 400 }
-      );
+      formData = null;
     }
-    const googleToken = String(formData.get('googleToken') || '').trim();
-    const file = formData.get('file') as File | null;
+
+    const authHeader = request.headers.get('authorization');
+    const bearerToken = authHeader?.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+    const googleToken = String(formData?.get('googleToken') || '').trim();
 
     let verifiedUser;
     try {
-      verifiedUser = await resolveVerifiedStudent(googleToken || null);
+      verifiedUser = await resolveVerifiedStudent(googleToken || bearerToken || null);
     } catch (err: any) {
       if (err instanceof GoogleTokenError) {
         return NextResponse.json(
@@ -75,6 +67,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'Invalid Google authentication token.' },
         { status: 401 }
+      );
+    }
+
+    if (!formData) {
+      return NextResponse.json(
+        { error: 'Invalid upload request. Expected multipart/form-data.' },
+        { status: 400 }
+      );
+    }
+
+    const file = formData.get('file') as File | null;
+
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ipRateCheck = await checkRateLimit(`upload-payment:ip:${ip}`, 30, 10 * 60 * 1000);
+    if (!ipRateCheck.allowed) {
+      return NextResponse.json(
+        { error: 'Too many upload attempts. Please wait a few minutes.' },
+        { status: 429 }
       );
     }
 
@@ -125,10 +135,10 @@ export async function POST(request: NextRequest) {
       success: true,
       publicId: uploaded.publicId,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Upload payment screenshot error:', error);
     return NextResponse.json(
-      { error: error?.message || 'Failed to upload payment screenshot' },
+      { error: 'Failed to upload payment screenshot.' },
       { status: 500 }
     );
   }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { count, desc, eq } from 'drizzle-orm';
 import { db, events, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { withId, withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +25,7 @@ const EVENT_COLUMN_MAP = {
   sponsors: events.sponsors,
   gallery: events.gallery,
   faqs: events.faqs,
+  certificate: events.certificate,
   createdAt: events.createdAt,
   updatedAt: events.updatedAt,
 } as const;
@@ -68,9 +69,10 @@ export async function GET(request: NextRequest) {
     }));
 
     return NextResponse.json({ events: eventsWithStats });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Fetch Events Error:', error);
     return NextResponse.json({ error: 'Failed to fetch events' }, { status: 500 });
@@ -244,9 +246,10 @@ export async function POST(request: NextRequest) {
       message: 'New blank edition created successfully',
       event: withId(inserted[0]),
     });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Create Event Error:', error);
     return NextResponse.json({ error: 'Failed to create event' }, { status: 500 });

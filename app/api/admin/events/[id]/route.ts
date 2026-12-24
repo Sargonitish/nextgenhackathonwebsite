@@ -2,9 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { count, eq } from 'drizzle-orm';
 import { db, events, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { invalidateActiveEventCache } from '@/lib/activeEvent';
 import { withId } from '@/lib/dbHelpers';
+import {
+  EVENT_LIST_SECTION_SCHEMAS,
+  resultsSectionSchema,
+  settingsSectionSchema,
+} from '@/lib/validators';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +32,7 @@ const EVENT_COLUMN_MAP = {
   sponsors: events.sponsors,
   gallery: events.gallery,
   faqs: events.faqs,
+  certificate: events.certificate,
   createdAt: events.createdAt,
   updatedAt: events.updatedAt,
 } as const;
@@ -88,9 +94,10 @@ export async function GET(
         teamsCount: Number(countRows[0]?.value ?? 0),
       },
     });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Fetch Event ID Error:', error);
     return NextResponse.json({ error: 'Failed to retrieve event' }, { status: 500 });
@@ -133,22 +140,41 @@ export async function PATCH(
       if (data.teamIdPrefix) updates.teamIdPrefix = data.teamIdPrefix.toUpperCase();
     } else if (section === 'content') {
       updates.content = { ...event.content, ...data };
-    } else if (section === 'settings') {
-      if (data?.payment?.isPaid) {
-        const amt = Number(data.payment.amount);
-        const upiId = String(data.payment.upiId || '').trim();
-        const upiQrUrl = String(data.payment.upiQrUrl || '').trim();
-        if (!Number.isFinite(amt) || amt <= 0 || !upiId || !upiQrUrl) {
-          return NextResponse.json(
-            {
-              error:
-                'Paid mode requires Fee Amount > 0, a valid UPI ID, and a UPI QR image.',
-            },
-            { status: 400 }
-          );
-        }
+    } else if (section === 'results') {
+      const parsed = resultsSectionSchema.safeParse(data);
+      if (!parsed.success) {
+        return NextResponse.json(
+          { error: parsed.error.issues[0]?.message || 'Invalid results payload' },
+          { status: 400 }
+        );
       }
-      updates.settings = { ...event.settings, ...data };
+      updates.content = {
+        ...event.content,
+        results: parsed.data,
+      };
+    } else if (section === 'settings') {
+      const candidateSettings = {
+        ...event.settings,
+        ...(data && typeof data === 'object' ? data : {}),
+        payment:
+          data && typeof data === 'object' && 'payment' in data && data.payment
+            ? { ...(event.settings?.payment || {}), ...data.payment }
+            : event.settings?.payment,
+      };
+      const parsed = settingsSectionSchema.safeParse(candidateSettings);
+      if (!parsed.success) {
+        return NextResponse.json(
+          { error: parsed.error.issues[0]?.message || 'Invalid settings payload' },
+          { status: 400 }
+        );
+      }
+      updates.settings = {
+        ...event.settings,
+        ...parsed.data,
+        registrationDeadline: parsed.data.registrationDeadline ?? null,
+        maxTeams: parsed.data.maxTeams ?? null,
+        organizerSignupCode: parsed.data.organizerSignupCode ?? null,
+      };
     } else if (section === 'emailSettings') {
       updates.emailSettings = {
         enabled: Boolean(data.enabled),
@@ -159,18 +185,24 @@ export async function PATCH(
         dailyLimit: Math.min(500, Math.max(1, Number(data.dailyLimit) || 450)),
         eventDateText: String(data.eventDateText || '').trim().slice(0, 100),
       };
-    } else if (
-      [
-        'coordinators',
-        'tracks',
-        'schedule',
-        'prizes',
-        'sponsors',
-        'gallery',
-        'faqs',
-      ].includes(section)
-    ) {
-      (updates as any)[section] = data;
+    } else if (section in EVENT_LIST_SECTION_SCHEMAS) {
+      const listSchema =
+        EVENT_LIST_SECTION_SCHEMAS[section as keyof typeof EVENT_LIST_SECTION_SCHEMAS];
+      const parsed = listSchema.safeParse(data);
+      if (!parsed.success) {
+        return NextResponse.json(
+          { error: parsed.error.issues[0]?.message || `Invalid ${section} payload` },
+          { status: 400 }
+        );
+      }
+      if (section === 'tracks') {
+        updates.tracks = (parsed.data as Array<Record<string, unknown>>).map((item) => ({
+          ...item,
+          maxTeams: item.maxTeams === null ? undefined : item.maxTeams,
+        })) as typeof event.tracks;
+      } else {
+        (updates as Record<string, unknown>)[section] = parsed.data;
+      }
     } else if (section === 'archive') {
       const nextArchived = data.isArchived ?? true;
       updates.isArchived = nextArchived;
@@ -193,6 +225,9 @@ export async function PATCH(
       revalidatePath('/');
       revalidatePath('/register');
       revalidatePath('/live');
+      revalidatePath('/results');
+      revalidatePath('/certificate');
+      revalidatePath('/tracks/[slug]', 'page');
     } catch (e) {
       console.warn('Cache revalidation warning:', e);
     }
@@ -202,9 +237,10 @@ export async function PATCH(
       message: 'Event updated successfully',
       event: withId(updatedRows[0]),
     });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Patch Event Error:', error);
     return NextResponse.json({ error: 'Failed to update event' }, { status: 500 });
@@ -249,9 +285,10 @@ export async function DELETE(
       success: true,
       message: 'Archived edition permanently deleted',
     });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Delete Event Error:', error);
     return NextResponse.json({ error: 'Failed to delete event' }, { status: 500 });

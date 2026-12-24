@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Award, ExternalLink, LayoutDashboard, Loader2, LogOut } from 'lucide-react';
 import { toast } from 'sonner';
 import CertificateConsole from '@/components/shared/CertificateConsole';
+import SelectDropdown from '@/components/shared/SelectDropdown';
 
 interface EventSummary {
   _id: string;
@@ -38,7 +39,7 @@ function StandaloneCertificateAdminContent() {
         if (!active || !data) return;
         const list: EventSummary[] = data.events || [];
         setEvents(list);
-        if (data.admin?.username) setAdminName(data.admin.username);
+        if (data.admin?.name) setAdminName(data.admin.name);
 
         const paramId = searchParams.get('event');
         const matched = paramId ? list.find((e) => e._id === paramId) : null;
@@ -97,18 +98,18 @@ function StandaloneCertificateAdminContent() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <select
+            <SelectDropdown
+              variant="admin"
+              ariaLabel="Select hackathon edition"
+              className="min-w-[220px] font-mono"
               value={selectedEventId}
-              onChange={(e) => handleEventChange(e.target.value)}
-              aria-label="Select hackathon edition"
-              className="px-3 py-1.5 bg-[#0A0B0F] border border-rule text-xs font-mono text-offwhite focus:outline-none focus:border-signal"
-            >
-              {events.map((ev) => (
-                <option key={ev._id} value={ev._id}>
-                  {ev.name} {ev.isActive ? '(LIVE)' : ev.isArchived ? '(ARCHIVED)' : '(DRAFT)'}
-                </option>
-              ))}
-            </select>
+              onChange={handleEventChange}
+              placeholder="No Events Found"
+              options={events.map((ev) => ({
+                value: ev._id,
+                label: `${ev.name} ${ev.isActive ? '(LIVE)' : ev.isArchived ? '(ARCHIVED)' : '(DRAFT)'}`,
+              }))}
+            />
 
             <Link
               href="/certificate"

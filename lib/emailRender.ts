@@ -342,7 +342,7 @@ export function renderEmailFromTemplate(params: RenderEmailParams): RenderedEmai
   }
   if (sections.venue) {
     const venueDisplay = placeholderValues.venueAddress
-      ? `${placeholderValues.venueName} — ${placeholderValues.venueAddress}`
+      ? `${placeholderValues.venueName}, ${placeholderValues.venueAddress}`
       : placeholderValues.venueName;
     metaRows.push(
       `<tr><td style="padding:6px 0;color:#475569;font-size:12px;font-family:monospace;vertical-align:top;">VENUE</td><td style="padding:6px 0;color:#0B1F3A;font-size:13px;">${escapeHtml(venueDisplay)}</td></tr>`
@@ -363,7 +363,7 @@ export function renderEmailFromTemplate(params: RenderEmailParams): RenderedEmai
                   <strong style="font-family:monospace;color:#0B1F3A;">${String(i + 1).padStart(2, '0')}.</strong>
                   ${escapeHtml(m.name)}
                   ${m.isLeader ? '<span style="margin-left:6px;padding:1px 6px;background:#FFD23F;color:#0B1F3A;font-family:monospace;font-size:10px;font-weight:700;">LEADER</span>' : ''}
-                  ${m.college ? `<span style="color:#64748b;font-size:12px;"> — ${escapeHtml(m.college)}</span>` : ''}
+                  ${m.college ? `<span style="color:#64748b;font-size:12px;"> (${escapeHtml(m.college)})</span>` : ''}
                 </td>
               </tr>`
             )
@@ -459,7 +459,7 @@ export function renderEmailFromTemplate(params: RenderEmailParams): RenderedEmai
 </html>`;
 
   const textParts: string[] = [
-    `${eventName} — ${headingRaw}`,
+    `${eventName}: ${headingRaw}`,
     '',
     stripMarkdownToText(bodyRaw),
     '',

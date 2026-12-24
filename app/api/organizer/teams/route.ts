@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, asc, count, desc, eq, ilike, inArray, or } from 'drizzle-orm';
 import { db, teamMembers, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { toOrganizerTeamView } from '@/lib/permissions';
@@ -169,6 +169,7 @@ export async function GET(request: NextRequest) {
         viewTeams: Boolean(organizer.permissions?.viewTeams),
         viewContacts: Boolean(organizer.permissions?.viewContacts),
         managePayments: Boolean(organizer.permissions?.managePayments),
+        manageCertificates: Boolean(organizer.permissions?.manageCertificates),
       },
       pagination: {
         total,
@@ -177,18 +178,14 @@ export async function GET(request: NextRequest) {
         pages: Math.ceil(total / limit) || 1,
       },
     });
-  } catch (error: any) {
-    if (error.message === 'UNAUTHORIZED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
-    if (error.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-    if (error.message === 'SESSION_REVOKED') {
-      return NextResponse.json({ error: 'Session revoked' }, { status: 401 });
-    }
+    const message = error instanceof Error ? error.message : 'Internal Server Error';
     return NextResponse.json(
-      { error: error.message || 'Internal Server Error' },
+      { error: message || 'Internal Server Error' },
       { status: 500 }
     );
   }

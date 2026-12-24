@@ -192,6 +192,6 @@ export function isMemberEligibleForCertificate(
 
 export function sanitizeCsvCell(value: unknown): string {
   const raw = String(value ?? '');
-  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const neutralized = /^[\s\r\n]*[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return `"${neutralized.replace(/"/g, '""')}"`;
 }

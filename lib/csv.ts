@@ -62,6 +62,8 @@ export function exportTeamsToCsv(teams: any[]): string {
 
 function escapeCsv(val: string | undefined | null): string {
   if (val === undefined || val === null) return '""';
-  const str = String(val).replace(/"/g, '""');
+  const raw = String(val);
+  const neutralized = /^[\s\r\n]*[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const str = neutralized.replace(/"/g, '""');
   return `"${str}"`;
 }

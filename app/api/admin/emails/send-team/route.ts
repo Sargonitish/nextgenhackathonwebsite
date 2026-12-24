@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { and, asc, count, eq, gte, sql } from 'drizzle-orm';
 import { db, emailLogs, events, teamMembers, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { getMidnightIstDate, serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
 
     const event = eventId
       ? (await db.select().from(events).where(eq(events.id, eventId)).limit(1))[0]
-      : await getActiveEvent();
+      : await getActiveEvent({ bypassCache: true });
 
     if (!event) {
       return NextResponse.json({ error: 'Event not found' }, { status: 404 });
@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
 
     if (!event.emailSettings?.enabled) {
       return NextResponse.json(
-        { error: 'Email sending is disabled. Enable it in Settings → Email first.' },
+        { error: 'Email sending is disabled. Enable it in Settings > Email first.' },
         { status: 400 }
       );
     }
@@ -132,11 +132,9 @@ export async function POST(request: NextRequest) {
       messageId: res.messageId,
     });
   } catch (error: any) {
-    if (error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
-    }
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'SESSION_REVOKED') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('POST send-team error:', error);
     return NextResponse.json({ error: 'Failed to send team email' }, { status: 500 });

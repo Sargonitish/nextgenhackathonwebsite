@@ -41,9 +41,14 @@ export default function ImageUpload({
       return;
     }
 
-    // Check format
-    if (!file.type.startsWith('image/')) {
-      toast.error('Only image files are allowed');
+    // Check format (raster images only; reject SVG for XSS safety)
+    const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) {
+      toast.error('SVG files are not allowed. Upload PNG, JPG, WebP, or GIF.');
+      return;
+    }
+    if (!allowedMimeTypes.includes(file.type)) {
+      toast.error('Only PNG, JPG, WebP, or GIF images are allowed');
       return;
     }
 
@@ -196,7 +201,7 @@ export default function ImageUpload({
               <span className={isDragging ? 'text-yellow font-bold' : undefined}>
                 {isDragging ? 'Drop image to upload' : 'Click or drag image'}
               </span>
-              <span className="text-[10px] text-neutral-500">Max 5MB (JPG, PNG, WebP)</span>
+              <span className="text-[10px] text-neutral-500">Max 5MB (PNG, JPG, WebP, or GIF)</span>
             </motion.div>
           )}
         </div>
@@ -205,7 +210,7 @@ export default function ImageUpload({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/svg+xml,image/gif"
+        accept="image/jpeg,image/png,image/webp,image/gif"
         onChange={handleFileChange}
         className="hidden"
       />

@@ -1,0 +1,398 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  getIstDateKey,
+  getIstDayBounds,
+  parseIstDatetimeLocal,
+  toIstDatetimeLocalValue,
+} from '../lib/istTime';
+import { getAuthErrorStatus } from '../lib/auth';
+import {
+  changePasswordSchema,
+  organizerChangePasswordSchema,
+  organizerDecisionSchema,
+  resultsSectionSchema,
+  settingsSectionSchema,
+  teamRegistrationSchema,
+} from '../lib/validators';
+import { exportTeamsToCsv } from '../lib/csv';
+import { sanitizeCsvCell } from '../lib/certificate';
+import { isAllowedRasterImageBuffer } from '../lib/imageValidation';
+import { buildPaymentPublicId, isScreenshotOwnedByUser } from '../lib/payment';
+import { findTrackBySlug, slugifyTrackTitle } from '../lib/tracks';
+
+function makeValidMember(index: number) {
+  return {
+    name: `Participant ${index}`,
+    email: `participant${index}@example.com`,
+    phone: `987654321${index % 10}`,
+    college: 'Tagore Engineering College',
+    department: 'CSE',
+    year: '3',
+    registerNumber: `REG202600${index}`,
+  };
+}
+
+function walkSourceFiles(dirPath: string, out: string[]) {
+  if (!fs.existsSync(dirPath)) return;
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const fullPath = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      walkSourceFiles(fullPath, out);
+    } else if (/\.(ts|tsx|js|jsx|mjs|cjs)$/.test(entry.name)) {
+      out.push(fullPath);
+    }
+  }
+}
+
+async function runAuditChecks() {
+  console.log('1. Testing lib/istTime.ts IST conversions and midnight bounds...');
+  assert.equal(toIstDatetimeLocalValue(null), '');
+  assert.equal(toIstDatetimeLocalValue(undefined), '');
+  assert.equal(toIstDatetimeLocalValue('not-a-date'), '');
+
+  // 2026-03-15T18:30:00.000Z === 2026-03-16T00:00:00.000+05:30 (IST midnight)
+  assert.equal(toIstDatetimeLocalValue('2026-03-15T18:30:00.000Z'), '2026-03-16T00:00');
+  assert.equal(toIstDatetimeLocalValue('2026-03-15T18:29:00.000Z'), '2026-03-15T23:59');
+
+  assert.equal(parseIstDatetimeLocal('2026-03-16T00:00'), '2026-03-15T18:30:00.000Z');
+  assert.equal(parseIstDatetimeLocal('2026-03-15T23:59'), '2026-03-15T18:29:00.000Z');
+  assert.equal(parseIstDatetimeLocal('2026-02-30T10:00'), null);
+  assert.equal(parseIstDatetimeLocal('invalid'), null);
+  assert.equal(parseIstDatetimeLocal(''), null);
+
+  for (const istSample of ['2026-03-15T23:59', '2026-03-16T00:00', '2026-03-16T05:30', '2026-12-31T23:59']) {
+    const utcIso = parseIstDatetimeLocal(istSample);
+    assert.ok(utcIso, `Expected valid ISO string for ${istSample}`);
+    assert.equal(toIstDatetimeLocalValue(utcIso), istSample);
+  }
+
+  // Day bounds across IST midnight boundary
+  const beforeIstMidnight = new Date('2026-03-15T18:29:59.999Z'); // 23:59:59.999 IST on Mar 15
+  const atIstMidnight = new Date('2026-03-15T18:30:00.000Z'); // 00:00:00.000 IST on Mar 16
+  assert.equal(getIstDateKey(beforeIstMidnight), '2026-03-15');
+  assert.equal(getIstDateKey(atIstMidnight), '2026-03-16');
+  assert.equal(getIstDateKey(new Date('invalid')), '');
+
+  const boundsMar15 = getIstDayBounds(beforeIstMidnight);
+  assert.equal(boundsMar15.dateKey, '2026-03-15');
+  assert.equal(boundsMar15.startUtc.toISOString(), '2026-03-14T18:30:00.000Z');
+  assert.equal(boundsMar15.endUtc.toISOString(), '2026-03-15T18:29:59.999Z');
+
+  const boundsMar16 = getIstDayBounds(atIstMidnight);
+  assert.equal(boundsMar16.dateKey, '2026-03-16');
+  assert.equal(boundsMar16.startUtc.toISOString(), '2026-03-15T18:30:00.000Z');
+  assert.equal(boundsMar16.endUtc.toISOString(), '2026-03-16T18:29:59.999Z');
+
+  // Regression: null passed to getIstDayBounds must not throw TypeError
+  const boundsNull = getIstDayBounds(null as unknown as Date);
+  assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(boundsNull.dateKey));
+
+  console.log('2. Testing lib/auth.ts getAuthErrorStatus mapping...');
+  assert.equal(getAuthErrorStatus(new Error('UNAUTHORIZED'))?.status, 401);
+  assert.equal(getAuthErrorStatus(new Error('SESSION_REVOKED'))?.status, 401);
+  assert.equal(getAuthErrorStatus(new Error('FORBIDDEN'))?.status, 403);
+  assert.equal(getAuthErrorStatus(new Error('ACCOUNT_LOCKED'))?.status, 403);
+  assert.equal(getAuthErrorStatus(new Error('ORGANIZER_NOT_APPROVED'))?.status, 403);
+  assert.equal(getAuthErrorStatus(new Error('SOMETHING_ELSE')), null);
+  assert.equal(getAuthErrorStatus('UNKNOWN'), null);
+  assert.equal(getAuthErrorStatus(null), null);
+
+  console.log('3. Testing lib/validators.ts schemas...');
+  assert.equal(
+    changePasswordSchema.safeParse({
+      currentPassword: 'OldPassword!1',
+      newPassword: 'NewStrongPassword!1',
+      code: '123456',
+    }).success,
+    true
+  );
+  assert.equal(
+    changePasswordSchema.safeParse({
+      currentPassword: 'OldPassword!1',
+      newPassword: 'weak',
+      code: '123456',
+    }).success,
+    false
+  );
+  assert.equal(
+    changePasswordSchema.safeParse({
+      currentPassword: 'OldPassword!1',
+      newPassword: 'NewStrongPassword!1',
+      code: '12ab56',
+    }).success,
+    false
+  );
+
+  assert.equal(
+    organizerChangePasswordSchema.safeParse({
+      currentPassword: 'OldPassword!1',
+      newPassword: 'OrganizerPass!2026',
+    }).success,
+    true
+  );
+  for (const badPass of ['short!1A', 'alllowercase123!', 'ALLUPPERCASE123!', 'NoDigitsHere!Aa', 'NoSpecialChar123A']) {
+    assert.equal(
+      organizerChangePasswordSchema.safeParse({
+        currentPassword: 'OldPassword!1',
+        newPassword: badPass,
+      }).success,
+      false,
+      `Expected weak password "${badPass}" to fail organizerChangePasswordSchema`
+    );
+  }
+
+  const parsedDecision = organizerDecisionSchema.parse({
+    action: 'approve',
+    duty: 'registration_desk',
+    permissions: {
+      checkin: true,
+      viewTeams: true,
+      viewContacts: false,
+      managePayments: true,
+      manageCertificates: true,
+    },
+    showOnWebsite: true,
+  });
+  assert.equal(parsedDecision.permissions?.manageCertificates, true);
+
+  assert.equal(
+    teamRegistrationSchema.safeParse({
+      teamName: 'Solo Squad',
+      track: 'Autonomous AI',
+      members: [makeValidMember(1)],
+      agreeRules: true,
+    }).success,
+    true
+  );
+  assert.equal(
+    teamRegistrationSchema.safeParse({
+      teamName: 'Five Squad',
+      track: 'Autonomous AI',
+      members: [makeValidMember(1), makeValidMember(2), makeValidMember(3), makeValidMember(4), makeValidMember(5)],
+      agreeRules: true,
+    }).success,
+    true
+  );
+  assert.equal(
+    teamRegistrationSchema.safeParse({
+      teamName: 'Empty Squad',
+      track: 'Autonomous AI',
+      members: [],
+      agreeRules: true,
+    }).success,
+    false
+  );
+
+  assert.equal(
+    resultsSectionSchema.safeParse({
+      published: true,
+      heading: 'HackX 2026 Official Results',
+      note: 'Final standings verified by jury.',
+      entries: [
+        {
+          rank: '1st Place',
+          award: 'Grand Winner',
+          teamName: 'VectorForge',
+          projectTitle: 'Grid Predictor',
+          track: 'Autonomous AI',
+          college: 'TEC',
+          prize: 'INR 50,000',
+        },
+      ],
+    }).success,
+    true
+  );
+  assert.equal(
+    resultsSectionSchema.safeParse({
+      published: true,
+      heading: '',
+      entries: [],
+    }).success,
+    false
+  );
+
+  assert.equal(
+    settingsSectionSchema.safeParse({
+      registrationOpen: true,
+      registrationDeadline: null,
+      maxTeams: 100,
+      minTeamSize: 2,
+      maxTeamSize: 4,
+      organizerSignupOpen: true,
+      organizerSignupCode: null,
+      payment: {
+        isPaid: false,
+        amount: 0,
+        feeMode: 'per_team',
+      },
+    }).success,
+    true
+  );
+  assert.equal(
+    settingsSectionSchema.safeParse({
+      registrationOpen: true,
+      minTeamSize: 5,
+      maxTeamSize: 3,
+    }).success,
+    false
+  );
+
+  console.log('4. Testing lib/csv.ts exportTeamsToCsv formula injection and quoting...');
+  const csvOutput = exportTeamsToCsv([
+    {
+      teamId: 'HACKX-001',
+      teamName: '=CMD("calc"), Alpha',
+      track: '+Track\nLine2',
+      leaderEmail: 'leader@example.com',
+      checkedIn: true,
+      checkedInAt: '2026-03-16T04:00:00.000Z',
+      checkedInBy: { name: 'Desk', role: 'organizer' },
+      createdAt: '2026-03-15T12:00:00.000Z',
+      members: [
+        {
+          name: '@Evil "User"',
+          registerNumber: '-1001',
+          email: '\tleader@example.com',
+          phone: '\r9876543210',
+          college: 'TEC, Chennai',
+          department: 'CSE',
+          year: 3,
+          isLeader: true,
+          present: true,
+        },
+      ],
+    },
+  ]);
+  const csvLines = csvOutput.split('\r\n');
+  assert.ok(csvLines.length >= 2);
+  assert.ok(csvOutput.includes('"\'=CMD(""calc""), Alpha"'));
+  assert.ok(csvOutput.includes('"\'+Track\nLine2"'));
+  assert.ok(csvOutput.includes('"\'@Evil ""User"""'));
+  assert.ok(csvOutput.includes('"\'-1001"'));
+  assert.ok(csvOutput.includes('"\'\tleader@example.com"'));
+  assert.ok(csvOutput.includes('"\'\r9876543210"'));
+  assert.ok(csvOutput.includes('"TEC, Chennai"'));
+
+  // Regression: leading whitespace/newline before formula triggers must also be neutralized
+  const csvLeadingWs = exportTeamsToCsv([
+    {
+      teamId: 'HACKX-002',
+      teamName: ' =CMD("calc")',
+      track: '\n=1+1',
+      leaderEmail: 'lead@example.com',
+      checkedIn: false,
+      members: [
+        {
+          name: ' +2+2',
+          registerNumber: ' -3+3',
+          email: ' @SUM(1,2)',
+          phone: '9876543210',
+          college: 'TEC',
+          department: 'CSE',
+          year: 2,
+          isLeader: true,
+          present: false,
+        },
+      ],
+    },
+  ]);
+  assert.ok(csvLeadingWs.includes('"\' =CMD(""calc"")"'), 'Leading space + "=" must be neutralized in CSV');
+  assert.ok(csvLeadingWs.includes('"\'\n=1+1"'), 'Leading newline + "=" must be neutralized in CSV');
+  assert.ok(csvLeadingWs.includes('"\' +2+2"'), 'Leading space + "+" must be neutralized in CSV');
+  assert.ok(csvLeadingWs.includes('"\' -3+3"'), 'Leading space + "-" must be neutralized in CSV');
+  assert.ok(csvLeadingWs.includes('"\' @SUM(1,2)"'), 'Leading space + "@" must be neutralized in CSV');
+  assert.equal(sanitizeCsvCell(' =cmd'), '"\' =cmd"');
+  assert.equal(sanitizeCsvCell('\n=cmd'), '"\'\n=cmd"');
+
+  console.log('5. Testing lib/imageValidation.ts raster magic bytes and SVG rejection...');
+  const pngBuf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const fakePng4ByteBuf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x41, 0x42, 0x43, 0x44, 0x00, 0x00, 0x00, 0x00]);
+  const jpegBuf = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+  const webpBuf = Buffer.from('RIFF\x24\x00\x00\x00WEBPVP8 ', 'latin1');
+  const svgBuf = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  const xmlSvgBuf = Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"></svg>');
+
+  assert.equal(isAllowedRasterImageBuffer(pngBuf, 'image/png'), true);
+  assert.equal(isAllowedRasterImageBuffer(fakePng4ByteBuf, 'image/png'), false, 'PNG validation must check all 8 signature bytes');
+  assert.equal(isAllowedRasterImageBuffer(jpegBuf, 'image/jpeg'), true);
+  assert.equal(isAllowedRasterImageBuffer(webpBuf, 'image/webp'), true);
+  assert.equal(isAllowedRasterImageBuffer(pngBuf, 'image/jpeg'), false);
+  assert.equal(isAllowedRasterImageBuffer(svgBuf, 'image/svg+xml'), false);
+  assert.equal(isAllowedRasterImageBuffer(svgBuf, 'image/png'), false);
+  assert.equal(isAllowedRasterImageBuffer(xmlSvgBuf, 'image/webp'), false);
+
+  // Regression: screenshot ownership must reject path traversal and nested subpaths
+  const validPid = buildPaymentPublicId('google-user-123');
+  assert.equal(
+    isScreenshotOwnedByUser(`hackathon/hackx-2026/payments/${validPid}`, 'google-user-123', 'hackx-2026'),
+    true
+  );
+  assert.equal(
+    isScreenshotOwnedByUser(`hackathon/hackx-2026/payments/../other/${validPid}`, 'google-user-123', 'hackx-2026'),
+    false,
+    'Path traversal segments must be rejected in isScreenshotOwnedByUser'
+  );
+  assert.equal(
+    isScreenshotOwnedByUser(`hackathon/hackx-2026/payments/nested/${validPid}`, 'google-user-123', 'hackx-2026'),
+    false,
+    'Unexpected nested folders must be rejected in isScreenshotOwnedByUser'
+  );
+
+  console.log('6. Testing lib/tracks.ts slugification & lookup...');
+  const trackSlug = slugifyTrackTitle('Autonomous AI & Intelligent Agents');
+  assert.equal(trackSlug, 'autonomous-ai-and-intelligent-agents');
+  const foundTrack = findTrackBySlug(
+    [{ title: 'Autonomous AI & Intelligent Agents', description: 'Agents' }],
+    trackSlug
+  );
+  assert.equal(foundTrack?.index, 0);
+
+  console.log('7. Running static hygiene scan (0 native select, 0 emojis, 0 em/en-dashes)...');
+  const rootDir = process.cwd();
+  const scanDirs = ['app', 'components', 'lib', 'scripts'];
+  const allFiles: string[] = [];
+  for (const dir of scanDirs) {
+    walkSourceFiles(path.join(rootDir, dir), allFiles);
+  }
+
+  const nativeSelectRegex = new RegExp('<' + 'select\\b', 'i');
+  const dashRegex = /[\u2013\u2014]/;
+  const emojiRegex = new RegExp(
+    '[\\u2713\\u2605\\u26b0\\u2705\\u274c\\u23f3\\u{2600}-\\u{27BF}\\u{1F000}-\\u{1FAFF}]|[\\u00a9\\u00ae\\u2122]\\ufe0f',
+    'u'
+  );
+
+  const violations: string[] = [];
+  for (const filePath of allFiles) {
+    const rel = path.relative(rootDir, filePath).replace(/\\/g, '/');
+    const content = fs.readFileSync(filePath, 'utf8');
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (nativeSelectRegex.test(line)) {
+        violations.push(`Native select tag in ${rel}:${i + 1}`);
+      }
+      if (dashRegex.test(line)) {
+        violations.push(`Em/en-dash in ${rel}:${i + 1}`);
+      }
+      if (emojiRegex.test(line)) {
+        violations.push(`Emoji/pictograph in ${rel}:${i + 1}`);
+      }
+    }
+  }
+
+  assert.equal(
+    violations.length,
+    0,
+    `Static hygiene violations found:\n${violations.join('\n')}`
+  );
+
+  console.log(`ALL AUDIT & STATIC HYGIENE CHECKS PASSED (${allFiles.length} files scanned).`);
+}
+
+runAuditChecks().catch((err) => {
+  console.error('Audit test failed:', err);
+  process.exit(1);
+});

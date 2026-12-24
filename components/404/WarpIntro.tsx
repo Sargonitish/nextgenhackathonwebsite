@@ -268,7 +268,7 @@ export default function WarpIntro() {
                 404
               </div>
               <h1 className="font-display font-bold text-xl sm:text-2xl text-offwhite">
-                Page not found — Warp Drive Failure
+                Page not found: Warp Drive Failure
               </h1>
               <p className="text-xs sm:text-sm text-offwhite/80 max-w-md mx-auto leading-relaxed">
                 Fly {targetLy} lightyears to escape. Good luck. You&apos;ll need it.

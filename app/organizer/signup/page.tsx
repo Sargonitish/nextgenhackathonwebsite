@@ -19,6 +19,7 @@ import {
   Loader2,
   ArrowLeft,
 } from 'lucide-react';
+import SelectDropdown from '@/components/shared/SelectDropdown';
 
 export default function OrganizerSignupPage() {
   const router = useRouter();
@@ -50,7 +51,7 @@ export default function OrganizerSignupPage() {
 
   const handleChange = (
     e: React.ChangeEvent<
-      HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+      HTMLInputElement | HTMLTextAreaElement
     >
   ) => {
     const { name, value } = e.target;
@@ -192,26 +193,28 @@ export default function OrganizerSignupPage() {
                   onClick={() =>
                     setFormData((prev) => ({ ...prev, type: 'student' }))
                   }
-                  className={`py-2.5 px-4 rounded-xl text-xs font-mono font-medium border transition-all ${
+                  className={`py-2.5 px-4 rounded-xl text-xs font-mono font-medium border transition-all inline-flex items-center justify-center gap-2 ${
                     formData.type === 'student'
                       ? 'bg-cyan-500/10 border-cyan-500 text-cyan-400'
                       : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:border-slate-700'
                   }`}
                 >
-                  🎓 Student Organizer
+                  <GraduationCap className="w-4 h-4 shrink-0" />
+                  <span>Student Organizer</span>
                 </button>
                 <button
                   type="button"
                   onClick={() =>
                     setFormData((prev) => ({ ...prev, type: 'faculty' }))
                   }
-                  className={`py-2.5 px-4 rounded-xl text-xs font-mono font-medium border transition-all ${
+                  className={`py-2.5 px-4 rounded-xl text-xs font-mono font-medium border transition-all inline-flex items-center justify-center gap-2 ${
                     formData.type === 'faculty'
                       ? 'bg-cyan-500/10 border-cyan-500 text-cyan-400'
                       : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:border-slate-700'
                   }`}
                 >
-                  🏛️ Faculty / Staff
+                  <Building className="w-4 h-4 shrink-0" />
+                  <span>Faculty / Staff</span>
                 </button>
               </div>
             </div>
@@ -336,26 +339,50 @@ export default function OrganizerSignupPage() {
 
             {/* Duty Preference */}
             <div>
-              <label className="block text-xs font-mono text-slate-300 mb-1">
+              <label
+                htmlFor="organizer-duty-select"
+                className="block text-xs font-mono text-slate-300 mb-1"
+              >
                 Preferred Area of Duty *
               </label>
-              <select
-                name="duty"
+              <SelectDropdown
+                id="organizer-duty-select"
+                variant="organizer"
+                ariaLabel="Preferred Area of Duty"
                 value={formData.duty}
-                onChange={handleChange}
-                className="w-full px-3 py-2 bg-slate-900/80 border border-slate-800 rounded-xl text-sm text-slate-100 focus:outline-none focus:border-cyan-500 transition"
-              >
-                <option value="registration_desk">
-                  Registration &amp; Check-In Desk
-                </option>
-                <option value="finance_verification">
-                  Finance &amp; Payment Verification (Admin Approval Required)
-                </option>
-                <option value="tech_support">Technical Support & Mentorship</option>
-                <option value="hospitality">Hospitality & Refreshments</option>
-                <option value="logistics">Logistics & Stage Management</option>
-                <option value="other">General Volunteering / Other</option>
-              </select>
+                onChange={(val) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    duty: val as typeof prev.duty,
+                  }))
+                }
+                options={[
+                  {
+                    value: 'registration_desk',
+                    label: 'Registration & Check-In Desk',
+                  },
+                  {
+                    value: 'finance_verification',
+                    label: 'Finance & Payment Verification (Admin Approval Required)',
+                  },
+                  {
+                    value: 'tech_support',
+                    label: 'Technical Support & Mentorship',
+                  },
+                  {
+                    value: 'hospitality',
+                    label: 'Hospitality & Refreshments',
+                  },
+                  {
+                    value: 'logistics',
+                    label: 'Logistics & Stage Management',
+                  },
+                  {
+                    value: 'other',
+                    label: 'General Volunteering / Other',
+                  },
+                ]}
+              />
             </div>
 
             {/* Account Credentials */}

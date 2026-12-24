@@ -29,6 +29,7 @@ import {
   Check,
 } from 'lucide-react';
 import ImageUpload from './ImageUpload';
+import SelectDropdown from '../shared/SelectDropdown';
 import { toast } from 'sonner';
 
 export interface FieldConfig {
@@ -198,6 +199,12 @@ export default function ListEditor({
 
   const handleModalSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    for (const field of fields) {
+      if (field.type === 'select' && field.required && !formData[field.name]) {
+        toast.error(`${field.label} is required`);
+        return;
+      }
+    }
     if (editingIndex !== null) {
       const updated = [...items];
       updated[editingIndex] = { ...formData, order: editingIndex + 1 };
@@ -232,7 +239,7 @@ export default function ListEditor({
         return;
       }
 
-      toast.success('Saved ✓');
+      toast.success('Saved changes successfully');
     } catch {
       toast.error('Network error during save');
     } finally {
@@ -361,21 +368,20 @@ export default function ListEditor({
                   )}
 
                   {field.type === 'select' && (
-                    <select
+                    <SelectDropdown
+                      variant="admin"
+                      ariaLabel={field.label}
+                      className="font-mono"
                       value={formData[field.name] || ''}
-                      onChange={(e) =>
-                        setFormData({ ...formData, [field.name]: e.target.value })
+                      onChange={(val) =>
+                        setFormData({ ...formData, [field.name]: val })
                       }
-                      required={field.required}
-                      className="w-full px-3.5 py-2 rounded-lg bg-black/40 border border-white/15 text-white font-mono text-xs focus:outline-none focus:border-primary"
-                    >
-                      <option value="">Select option</option>
-                      {field.options?.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
+                      placeholder="Select option"
+                      options={[
+                        ...(field.required ? [] : [{ value: '', label: 'Select option' }]),
+                        ...(field.options || []),
+                      ]}
+                    />
                   )}
 
                   {field.type === 'image' && (

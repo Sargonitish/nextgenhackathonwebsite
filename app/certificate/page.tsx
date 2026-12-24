@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -18,6 +18,7 @@ import GoogleSignInButton, {
   type GoogleVerifiedUser,
 } from '@/components/public/GoogleSignInButton';
 import CertificateCanvas from '@/components/shared/CertificateCanvas';
+import { useStudentAuth } from '@/context/StudentAuthContext';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,6 +65,14 @@ function eligibilityLabel(el: PublicCertEvent['eligibility']): string {
 function CertificatePortalContent() {
   const searchParams = useSearchParams();
   const initialSlug = searchParams.get('event') || '';
+  const {
+    user,
+    loading: authLoading,
+    authExpired,
+    login,
+    markAuthExpired,
+    clearAuthExpired,
+  } = useStudentAuth();
 
   const [events, setEvents] = useState<PublicCertEvent[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string>('');
@@ -75,6 +84,7 @@ function CertificatePortalContent() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<LookupResult | null>(null);
   const [isSampleMode, setIsSampleMode] = useState(false);
+  const autoLookedUpRef = useRef(false);
 
   const loadSampleCertificate = () => {
     const svgTemplate = encodeURIComponent(
@@ -172,7 +182,7 @@ function CertificatePortalContent() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/public/certificate')
+    fetch('/api/public/certificate', { credentials: 'include' })
       .then((r) => r.json())
       .then((data) => {
         if (!active) return;
@@ -198,50 +208,90 @@ function CertificatePortalContent() {
 
   const selectedEvent = events.find((e) => e.id === selectedEventId) || null;
 
-  const performLookup = async (payload: {
-    googleCredential?: string;
-    email?: string;
-    teamCode?: string;
-  }) => {
-    if (!selectedEventId) return;
-    setSubmitting(true);
-    setError(null);
-    setResult(null);
-    setIsSampleMode(false);
+  const performLookup = useCallback(
+    async (
+      payload: {
+        googleCredential?: string;
+        email?: string;
+        teamCode?: string;
+      },
+      options?: { isGoogleAuth?: boolean }
+    ) => {
+      if (!selectedEventId) return;
+      setSubmitting(true);
+      setError(null);
+      setResult(null);
+      setIsSampleMode(false);
 
-    try {
-      const res = await fetch('/api/public/certificate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          eventId: selectedEventId,
-          ...payload,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Could not retrieve certificate.');
-        return;
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (payload.googleCredential) {
+          headers.Authorization = `Bearer ${payload.googleCredential}`;
+        }
+        const res = await fetch('/api/public/certificate', {
+          method: 'POST',
+          headers,
+          credentials: 'include',
+          body: JSON.stringify({
+            eventId: selectedEventId,
+            ...payload,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          if (res.status === 401 && options?.isGoogleAuth) {
+            markAuthExpired();
+            setError('Your Google sign-in session expired. Sign in again or use Email and Team ID.');
+            return;
+          }
+          setError(data.error || 'Could not retrieve certificate.');
+          return;
+        }
+        if (options?.isGoogleAuth) {
+          clearAuthExpired();
+        }
+        setResult(data);
+      } catch {
+        setError('Network error while looking up certificate.');
+      } finally {
+        setSubmitting(false);
       }
-      setResult(data);
-    } catch {
-      setError('Network error while looking up certificate.');
-    } finally {
-      setSubmitting(false);
+    },
+    [selectedEventId, markAuthExpired, clearAuthExpired]
+  );
+
+  // Automatically fetch certificate when returning from Better Auth OAuth or signed-in session
+  useEffect(() => {
+    if (
+      autoLookedUpRef.current ||
+      authLoading ||
+      loadingEvents ||
+      !selectedEventId ||
+      !user ||
+      authExpired ||
+      searchParams.get('demo') === '1'
+    ) {
+      return;
     }
-  };
+    autoLookedUpRef.current = true;
+    performLookup(
+      user.token ? { googleCredential: user.token } : {},
+      { isGoogleAuth: true }
+    );
+  }, [authLoading, loadingEvents, selectedEventId, user, authExpired, searchParams, performLookup]);
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     performLookup({ email: email.trim(), teamCode: teamCode.trim() });
   };
 
-  const handleGoogleSuccess = (user: GoogleVerifiedUser) => {
-    if (!user.token) {
-      setError('Google sign-in did not return an ID token.');
-      return;
-    }
-    performLookup({ googleCredential: user.token });
+  const handleGoogleSuccess = async (gUser: GoogleVerifiedUser) => {
+    clearAuthExpired();
+    await login(gUser);
+    performLookup(
+      gUser.token ? { googleCredential: gUser.token } : {},
+      { isGoogleAuth: true }
+    );
   };
 
   const handleRecordDownload = async () => {
@@ -250,6 +300,7 @@ function CertificatePortalContent() {
       await fetch('/api/public/certificate/download', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           certId: result.certificate.certId,
           email: result.certificate.memberEmail,
@@ -378,15 +429,54 @@ function CertificatePortalContent() {
               </div>
 
               <div className="border border-rule bg-[#12141C] p-6 space-y-5">
-                <div>
-                  <div className="font-mono text-[11px] uppercase tracking-wider text-signal mb-2">
+                <div className="space-y-3">
+                  <div className="font-mono text-[11px] uppercase tracking-wider text-signal">
                     2. Verify Identity
                   </div>
-                  <GoogleSignInButton
-                    onSuccess={handleGoogleSuccess}
-                    onError={(msg) => setError(msg)}
-                    label="CONTINUE WITH GOOGLE"
-                  />
+                  {user && !authExpired ? (
+                    <div className="p-3.5 border border-rule bg-[#0A0B0F] space-y-2.5">
+                      <div className="flex items-center gap-2 font-mono text-xs text-emerald-400">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span className="truncate">Signed in as {user.email}</span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() =>
+                          performLookup(
+                            user.token ? { googleCredential: user.token } : {},
+                            { isGoogleAuth: true }
+                          )
+                        }
+                        className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 px-4 bg-signal text-signal-ink font-mono text-xs font-bold uppercase tracking-wider hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                      >
+                        {submitting ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                            <span>Fetching Certificate...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Award className="w-4 h-4" aria-hidden="true" />
+                            <span>Claim Certificate for This Account</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {authExpired && (
+                        <p className="font-mono text-[11px] text-amber-300">
+                          Your Google session expired. Sign in again to claim your certificate.
+                        </p>
+                      )}
+                      <GoogleSignInButton
+                        onSuccess={handleGoogleSuccess}
+                        onError={(msg) => setError(msg)}
+                        label="CONTINUE WITH GOOGLE"
+                      />
+                    </>
+                  )}
                 </div>
 
                 <div className="relative flex items-center py-1">

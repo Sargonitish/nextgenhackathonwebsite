@@ -4,6 +4,7 @@ import './globals.css';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { Toaster } from 'sonner';
 import { StudentAuthProvider } from '@/context/StudentAuthContext';
+import ClarityScript from '@/components/shared/ClarityScript';
 import {
   DEFAULT_SEO,
   GSC_VERIFICATION_TOKEN,
@@ -54,7 +55,7 @@ export async function generateMetadata(): Promise<Metadata> {
     // Database connection fallback during static generation or cold boot
   }
 
-  const title = `${eventName} — 24-Hour Autonomous Agents Hackathon`;
+  const title = `${eventName}: 24-Hour Autonomous Agents Hackathon`;
 
   return {
     metadataBase: new URL(siteUrl),
@@ -98,7 +99,7 @@ export async function generateMetadata(): Promise<Metadata> {
           url: '/og-image.png',
           width: 1200,
           height: 630,
-          alt: `${eventName} — 24-Hour Autonomous Agents Hackathon Chennai`,
+          alt: `${eventName}: 24-Hour Autonomous Agents Hackathon Chennai`,
           type: 'image/png',
         },
       ],
@@ -171,6 +172,7 @@ export default async function RootLayout({
       <body className="min-h-screen bg-navy text-offwhite antialiased selection:bg-yellow selection:text-navy">
         <StudentAuthProvider>{children}</StudentAuthProvider>
         <Toaster position="top-right" richColors theme="dark" />
+        <ClarityScript />
       </body>
     </html>
   );

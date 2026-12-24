@@ -35,6 +35,8 @@ import TrackPicker, { type TrackOption } from '@/components/register/TrackPicker
 interface EventConfig {
   name: string;
   tracks: TrackOption[];
+  remainingSlots?: number | null;
+  trackCounts?: Record<string, number>;
   settings: {
     registrationOpen: boolean;
     registrationDeadline?: string;
@@ -55,11 +57,12 @@ interface EventConfig {
 export default function RegisterPage() {
   const router = useRouter();
   const [config, setConfig] = useState<EventConfig | null>(null);
+  const [trackCounts, setTrackCounts] = useState<Record<string, number>>({});
+  const [remainingSlots, setRemainingSlots] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [submitState, setSubmitState] = useState<DynamicButtonState>('idle');
   const [closedReason, setClosedReason] = useState<string | null>(null);
-  const [manualMode, setManualMode] = useState(false);
   const [reauthNeeded, setReauthNeeded] = useState(false);
   const [paymentRef, setPaymentRef] = useState('');
   const [paymentScreenshotId, setPaymentScreenshotId] = useState('');
@@ -69,13 +72,24 @@ export default function RegisterPage() {
   const [upiCopied, setUpiCopied] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
-  const { user, ticket, login, logout, refreshTicket } = useStudentAuth();
+  const {
+    user,
+    ticket,
+    loading: authLoading,
+    authExpired,
+    login,
+    logout,
+    refreshTicket,
+    markAuthExpired,
+    clearAuthExpired,
+  } = useStudentAuth();
 
   const {
     register,
     control,
     handleSubmit,
     setValue,
+    getValues,
     watch,
     trigger,
     setError,
@@ -116,7 +130,7 @@ export default function RegisterPage() {
     },
   });
 
-  const { fields, append, remove } = useFieldArray({
+  const { fields, append, remove, replace } = useFieldArray({
     control,
     name: 'members',
   });
@@ -125,7 +139,7 @@ export default function RegisterPage() {
   const watchedTrack = watch('track') || '';
   const watchedMembers = watch('members') || [];
 
-  // Sync logged-in Google user into Leader form fields
+  // Sync logged-in Google user into Leader form fields (supports both Better Auth cookie and GSI ID token)
   useEffect(() => {
     if (user) {
       if (user.name) {
@@ -138,16 +152,20 @@ export default function RegisterPage() {
       setValue('leaderGoogleId', user.googleId);
       setValue('isGoogleVerified', true);
       setValue('googleAvatar', user.avatar || '');
-      if (user.token) {
-        setReauthNeeded(false);
-      }
+      setReauthNeeded(false);
     }
   }, [user, setValue]);
 
   useEffect(() => {
+    if (authExpired) {
+      setReauthNeeded(true);
+    }
+  }, [authExpired]);
+
+  useEffect(() => {
     async function loadConfig() {
       try {
-        const res = await fetch('/api/public/site');
+        const res = await fetch('/api/public/site', { credentials: 'include' });
         if (res.ok) {
           const data = await res.json();
           if (!data.event) {
@@ -157,6 +175,16 @@ export default function RegisterPage() {
           }
 
           const s = data.event.settings;
+          const loadedTrackCounts: Record<string, number> =
+            data.trackCounts ?? data.event.trackCounts ?? {};
+          const loadedRemainingSlots: number | null =
+            data.remainingSlots !== undefined
+              ? data.remainingSlots
+              : (data.event.remainingSlots ?? null);
+
+          setTrackCounts(loadedTrackCounts);
+          setRemainingSlots(loadedRemainingSlots);
+
           if (!s?.registrationOpen) {
             setClosedReason('Registrations have been closed by the organizing committee.');
           } else if (
@@ -164,21 +192,69 @@ export default function RegisterPage() {
             new Date() > new Date(s.registrationDeadline)
           ) {
             setClosedReason('The registration deadline has passed.');
+          } else if (loadedRemainingSlots !== null && loadedRemainingSlots <= 0) {
+            setClosedReason('Maximum team capacity for this hackathon edition has been reached.');
           }
 
           setConfig(data.event);
 
-          // Pre-select track when navigated from /tracks/[slug]
+          // Sync initial member rows with event minTeamSize / maxTeamSize
+          const minTeamSize = Math.max(1, Number(s?.minTeamSize ?? 2));
+          const maxTeamSize = Math.max(minTeamSize, Number(s?.maxTeamSize ?? 4));
+          const currentMembers = getValues('members') || [];
+          let nextMembers = [...currentMembers];
+          if (nextMembers.length < minTeamSize) {
+            while (nextMembers.length < minTeamSize) {
+              nextMembers.push({
+                name: '',
+                email: '',
+                phone: '',
+                college: '',
+                department: '',
+                year: '3',
+                registerNumber: '',
+              });
+            }
+          } else if (nextMembers.length > minTeamSize) {
+            while (
+              nextMembers.length > minTeamSize &&
+              !nextMembers[nextMembers.length - 1]?.name &&
+              !nextMembers[nextMembers.length - 1]?.email &&
+              !nextMembers[nextMembers.length - 1]?.phone
+            ) {
+              nextMembers.pop();
+            }
+            if (nextMembers.length > maxTeamSize) {
+              nextMembers = nextMembers.slice(0, maxTeamSize);
+            }
+          }
+          if (nextMembers.length !== currentMembers.length) {
+            replace(nextMembers);
+          }
+
+          // Pre-select track when navigated from /tracks/[slug], unless full
           const requestedTrack = new URLSearchParams(window.location.search).get(
             'track'
           );
           if (requestedTrack && Array.isArray(data.event.tracks)) {
             const matchedTrack = data.event.tracks.find(
-              (t: { title: string }) =>
+              (t: { title: string; maxTeams?: number; isFull?: boolean }) =>
                 t.title.toLowerCase() === requestedTrack.toLowerCase()
             );
             if (matchedTrack) {
-              setValue('track', matchedTrack.title, { shouldValidate: true });
+              const countEntry = Object.entries(loadedTrackCounts).find(
+                ([k]) => k.toLowerCase() === matchedTrack.title.toLowerCase()
+              );
+              const registeredInTrack = countEntry ? countEntry[1] : 0;
+              const isMatchedFull =
+                typeof matchedTrack.maxTeams === 'number' && matchedTrack.maxTeams > 0
+                  ? registeredInTrack >= matchedTrack.maxTeams
+                  : Boolean(matchedTrack.isFull);
+              if (isMatchedFull) {
+                toast.error(`${matchedTrack.title} is currently full. Choose another track.`);
+              } else {
+                setValue('track', matchedTrack.title, { shouldValidate: true });
+              }
             }
           }
         }
@@ -189,9 +265,11 @@ export default function RegisterPage() {
       }
     }
     loadConfig();
-  }, [setValue]);
+  }, [setValue, getValues, replace]);
 
   const handleGatewayGoogleSuccess = async (googleUser: GoogleVerifiedUser) => {
+    clearAuthExpired();
+    setReauthNeeded(false);
     const existingTicket = await login(googleUser);
     toast.success(`Welcome, ${googleUser.name}`);
     if (existingTicket) {
@@ -208,7 +286,7 @@ export default function RegisterPage() {
     setValue('leaderGoogleId', '');
     setValue('isGoogleVerified', false);
     setValue('googleAvatar', '');
-    setManualMode(false);
+    setReauthNeeded(false);
     toast.success('Signed out');
   };
 
@@ -245,12 +323,43 @@ export default function RegisterPage() {
     }
   };
 
+  const getTrackRegisteredCount = (title: string): number => {
+    if (typeof trackCounts[title] === 'number') return trackCounts[title];
+    const match = Object.entries(trackCounts).find(
+      ([k]) => k.toLowerCase() === title.toLowerCase()
+    );
+    return match ? match[1] : 0;
+  };
+
+  const enrichedTracks: TrackOption[] = (config?.tracks || []).map((t) => {
+    const registered = getTrackRegisteredCount(t.title);
+    const isFull =
+      typeof t.maxTeams === 'number' && t.maxTeams > 0
+        ? registered >= t.maxTeams
+        : Boolean(t.isFull);
+    return {
+      ...t,
+      isFull,
+    };
+  });
+
   const handleNextStep = async () => {
     setServerError(null);
+    const currentMin = Math.max(1, config?.settings?.minTeamSize ?? 2);
+    const currentMax = Math.max(currentMin, config?.settings?.maxTeamSize ?? 4);
     if (step === 1) {
       const ok = await trigger(['teamName', 'track']);
       if (!ok) {
         toast.error('Enter your team name and choose a challenge track.');
+        return;
+      }
+      const chosen = enrichedTracks.find((t) => t.title === watchedTrack);
+      if (chosen?.isFull) {
+        setError('track', {
+          type: 'manual',
+          message: 'This track is full. Please select an available track.',
+        });
+        toast.error('This track is full. Please select another track.');
         return;
       }
       setStep(2);
@@ -260,6 +369,10 @@ export default function RegisterPage() {
     if (step === 2 && isPaidMode) {
       const ok = await trigger('members');
       const currentMembers = watch('members') || [];
+      if (currentMembers.length < currentMin || currentMembers.length > currentMax) {
+        toast.error(`Team size must be between ${currentMin} and ${currentMax} members.`);
+        return;
+      }
       const seenEmails = new Map<string, number>();
       let hasDupEmail = false;
       currentMembers.forEach((m: any, idx: number) => {
@@ -292,7 +405,7 @@ export default function RegisterPage() {
   const handlePaymentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!user?.token) {
+    if (!user) {
       setReauthNeeded(true);
       toast.error('Sign in with Google before uploading your payment screenshot.');
       return;
@@ -305,15 +418,24 @@ export default function RegisterPage() {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      formData.append('googleToken', user.token);
+      if (user.token) {
+        formData.append('googleToken', user.token);
+      }
+      const headers: Record<string, string> = {};
+      if (user.token) {
+        headers.Authorization = `Bearer ${user.token}`;
+      }
       const res = await fetch('/api/public/upload-payment', {
         method: 'POST',
+        headers,
+        credentials: 'include',
         body: formData,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 401) {
           setReauthNeeded(true);
+          markAuthExpired();
         }
         toast.error(data.error || 'Failed to upload payment screenshot');
         return;
@@ -329,6 +451,27 @@ export default function RegisterPage() {
   };
 
   const onSubmit = async (values: any) => {
+    const currentMin = Math.max(1, config?.settings?.minTeamSize ?? 2);
+    const currentMax = Math.max(currentMin, config?.settings?.maxTeamSize ?? 4);
+    const submittedMembers = Array.isArray(values?.members) ? values.members : [];
+    if (submittedMembers.length < currentMin || submittedMembers.length > currentMax) {
+      toast.error(`Team size must be between ${currentMin} and ${currentMax} members.`);
+      setSubmitState('error');
+      return;
+    }
+
+    const chosenTrack = enrichedTracks.find((t) => t.title === values.track);
+    if (chosenTrack?.isFull) {
+      setError('track', {
+        type: 'manual',
+        message: 'This track is full. Please select an available track.',
+      });
+      setStep(1);
+      toast.error('This track is full. Please select another track.');
+      setSubmitState('error');
+      return;
+    }
+
     if (isPaidMode) {
       const cleanUtr = paymentRef.trim().toUpperCase();
       if (!/^[A-Z0-9]{8,24}$/.test(cleanUtr)) {
@@ -348,7 +491,7 @@ export default function RegisterPage() {
     try {
       const payload = {
         ...values,
-        googleToken: user?.token || values.googleToken || '',
+        googleToken: user?.token || values.googleToken || undefined,
         leaderGoogleId: user?.googleId || undefined,
         isGoogleVerified: Boolean(user),
         googleAvatar: user?.avatar || undefined,
@@ -360,9 +503,15 @@ export default function RegisterPage() {
           : {}),
       };
 
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user?.token) {
+        headers.Authorization = `Bearer ${user.token}`;
+      }
+
       const res = await fetch('/api/public/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
+        credentials: 'include',
         body: JSON.stringify(payload),
       });
 
@@ -370,6 +519,7 @@ export default function RegisterPage() {
       if (!res.ok) {
         if (res.status === 401) {
           setReauthNeeded(true);
+          markAuthExpired();
           toast.error(
             data.error ||
               'Your Google sign-in session expired. Sign in again to submit (your form data is preserved).'
@@ -407,11 +557,15 @@ export default function RegisterPage() {
       if (data.paymentStatus === 'pending' || !data.token) {
         toast.success('Registration submitted. Payment verification is pending.');
         router.push(
-          `/register/success/${data.teamId}?status=pending&amount=${data.paymentAmount ?? payableAmount}`
+          `/register/success/${encodeURIComponent(data.teamId)}?status=pending&amount=${encodeURIComponent(
+            String(data.paymentAmount ?? payableAmount)
+          )}`
         );
       } else {
         toast.success('Registration complete. Opening your Builder Pass.');
-        router.push(`/register/success/${data.teamId}?token=${data.token}`);
+        router.push(
+          `/register/success/${encodeURIComponent(data.teamId)}?token=${encodeURIComponent(data.token)}`
+        );
       }
     } catch {
       toast.error('Network error during registration');
@@ -420,7 +574,7 @@ export default function RegisterPage() {
     }
   };
 
-  if (loading) {
+  if (loading || authLoading) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-navy text-offwhite font-inter text-[15px]">
         <div className="inline-flex items-center gap-2.5 text-label-2">
@@ -459,15 +613,14 @@ export default function RegisterPage() {
     );
   }
 
-  const minSize = config?.settings?.minTeamSize ?? 2;
-  const maxSize = config?.settings?.maxTeamSize ?? 4;
+  const minSize = Math.max(1, config?.settings?.minTeamSize ?? 2);
+  const maxSize = Math.max(minSize, config?.settings?.maxTeamSize ?? 4);
 
-  if (!user && !manualMode) {
+  if (!user) {
     return (
       <AuthGate
         eventName={eventName}
         onGoogleSuccess={handleGatewayGoogleSuccess}
-        onManualMode={() => setManualMode(true)}
       />
     );
   }
@@ -536,7 +689,7 @@ export default function RegisterPage() {
           <div className="flex items-center gap-2.5">
             {ticket && (
               <Link
-                href={`/register/success/${ticket.teamId}?token=${ticket.token}`}
+                href={`/register/success/${encodeURIComponent(ticket.teamId)}?token=${encodeURIComponent(ticket.token)}`}
                 className="min-h-[40px] px-3.5 rounded-field bg-yellow text-navy font-semibold text-[13px] inline-flex items-center gap-1.5 hover:opacity-95 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow/60"
               >
                 <QrCode className="w-4 h-4" aria-hidden="true" />
@@ -544,36 +697,30 @@ export default function RegisterPage() {
               </Link>
             )}
 
-            {user ? (
-              <div className="inline-flex items-center gap-2 pl-2 pr-1 py-1 rounded-full bg-surface border border-line">
-                {user.avatar ? (
-                  <img
-                    src={user.avatar}
-                    alt=""
-                    className="w-7 h-7 rounded-full object-cover"
-                  />
-                ) : (
-                  <span className="w-7 h-7 rounded-full bg-yellow/20 text-yellow text-[12px] font-semibold flex items-center justify-center">
-                    {(user.name || user.email || 'U').slice(0, 1).toUpperCase()}
-                  </span>
-                )}
-                <span className="text-[13px] font-medium text-offwhite truncate max-w-[110px] hidden sm:inline">
-                  {user.name.split(' ')[0] || user.email}
+            <div className="inline-flex items-center gap-2 pl-2 pr-1 py-1 rounded-full bg-surface border border-line">
+              {user.avatar ? (
+                <img
+                  src={user.avatar}
+                  alt=""
+                  className="w-7 h-7 rounded-full object-cover"
+                />
+              ) : (
+                <span className="w-7 h-7 rounded-full bg-yellow/20 text-yellow text-[12px] font-semibold flex items-center justify-center">
+                  {(user.name || user.email || 'U').slice(0, 1).toUpperCase()}
                 </span>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  aria-label="Sign out"
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-label-2 hover:text-offwhite hover:bg-surface-raised transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow/60 cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            ) : (
-              <span className="text-[13px] text-label-2 px-2.5 py-1 rounded-full bg-surface border border-line">
-                Manual mode
+              )}
+              <span className="text-[13px] font-medium text-offwhite truncate max-w-[110px] hidden sm:inline">
+                {user.name.split(' ')[0] || user.email}
               </span>
-            )}
+              <button
+                type="button"
+                onClick={handleLogout}
+                aria-label="Sign out"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-label-2 hover:text-offwhite hover:bg-surface-raised transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow/60 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -596,7 +743,7 @@ export default function RegisterPage() {
               </div>
             </div>
             <Link
-              href={`/register/success/${ticket.teamId}?token=${ticket.token}`}
+              href={`/register/success/${encodeURIComponent(ticket.teamId)}?token=${encodeURIComponent(ticket.token)}`}
               className="min-h-[44px] px-4 rounded-field bg-yellow text-navy font-semibold text-[14px] inline-flex items-center justify-center gap-1.5 shrink-0 hover:opacity-95 transition-opacity"
             >
               <span>View Pass</span>
@@ -699,7 +846,7 @@ export default function RegisterPage() {
                   />
 
                   <TrackPicker
-                    tracks={config?.tracks || []}
+                    tracks={enrichedTracks}
                     value={watchedTrack}
                     onChange={(val) =>
                       setValue('track', val, {
@@ -709,6 +856,56 @@ export default function RegisterPage() {
                     }
                     error={errors.track?.message as string | undefined}
                   />
+
+                  {(remainingSlots !== null ||
+                    enrichedTracks.some(
+                      (t) =>
+                        typeof t.maxTeams === 'number' ||
+                        getTrackRegisteredCount(t.title) > 0
+                    )) && (
+                    <div className="rounded-card bg-surface-raised border border-line p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                        <span className="font-semibold text-offwhite">
+                          Live track capacity
+                        </span>
+                        {remainingSlots !== null && (
+                          <span className="text-yellow font-medium">
+                            {remainingSlots} event {remainingSlots === 1 ? 'spot' : 'spots'} remaining
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {enrichedTracks.map((t) => {
+                          const registered = getTrackRegisteredCount(t.title);
+                          const hasCap = typeof t.maxTeams === 'number' && t.maxTeams > 0;
+                          const spotsLeft = hasCap
+                            ? Math.max(0, (t.maxTeams as number) - registered)
+                            : null;
+                          return (
+                            <div
+                              key={t.title}
+                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-field bg-navy border border-line text-[12px]"
+                            >
+                              <span className="text-label-2 truncate">{t.title}</span>
+                              {t.isFull ? (
+                                <span className="text-red-400 font-semibold shrink-0">
+                                  Full
+                                </span>
+                              ) : hasCap ? (
+                                <span className="text-offwhite font-mono shrink-0">
+                                  {registered}/{t.maxTeams} ({spotsLeft} left)
+                                </span>
+                              ) : (
+                                <span className="text-label-3 font-mono shrink-0">
+                                  {registered} registered
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </section>
               )}
 
@@ -802,6 +999,8 @@ export default function RegisterPage() {
                     paymentScreenshotId={paymentScreenshotId}
                     paymentScreenshotName={paymentScreenshotName}
                     onPaymentUpload={handlePaymentUpload}
+                    isAuthenticated={Boolean(user)}
+                    authExpired={reauthNeeded}
                   />
                 </div>
               )}
@@ -850,6 +1049,7 @@ export default function RegisterPage() {
                   <GoogleSignInButton
                     label="Sign in with Google Again"
                     onSuccess={async (u) => {
+                      clearAuthExpired();
                       await login(u);
                       setValue('googleToken', u.token || '', {
                         shouldValidate: true,

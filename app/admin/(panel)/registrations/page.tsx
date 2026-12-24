@@ -19,11 +19,14 @@ import {
   Mail,
   Send,
   AlertTriangle,
+  Building2,
+  Check,
   CheckCircle2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import HoldToConfirmButton from '@/components/shared/HoldToConfirmButton';
 import ScrollFadeList from '@/components/shared/ScrollFadeList';
+import SelectDropdown from '@/components/shared/SelectDropdown';
 
 export default function RegistrationsPage() {
   const searchParams = useSearchParams();
@@ -63,6 +66,7 @@ export default function RegistrationsPage() {
   const [rejectReason, setRejectReason] = useState('');
 
   const prevTotalRef = useRef<number | null>(null);
+  const bulkCancelledRef = useRef(false);
 
   const fetchTeams = async (
     targetPage = page,
@@ -203,15 +207,15 @@ export default function RegistrationsPage() {
         return;
       }
 
-      let cancelled = false;
+      bulkCancelledRef.current = false;
       let totalSent = 0;
       let totalFailed = 0;
+      let afterTeamId: string | undefined = undefined;
       const totalTarget = dryData.teamCount;
       setBulkProgress({ active: true, cancelled: false, sent: 0, failed: 0, total: totalTarget });
 
-      while (!cancelled) {
-        // Check if user clicked Cancel via state ref check
-        const res = await fetch('/api/admin/emails/send-bulk', {
+      while (!bulkCancelledRef.current) {
+        const res: Response = await fetch('/api/admin/emails/send-bulk', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -219,29 +223,46 @@ export default function RegistrationsPage() {
             templateKey: 'confirmation',
             filter,
             teamIds,
+            ...(afterTeamId ? { afterTeamId } : {}),
           }),
         });
-        const data = await res.json();
+        const data: {
+          error?: string;
+          sent?: number;
+          failed?: number;
+          remaining?: number;
+          nextCursor?: string | null;
+          dailyLimitReached?: boolean;
+        } = await res.json();
         if (!res.ok) {
           toast.error(data.error || 'Bulk send stopped');
           break;
         }
         totalSent += data.sent || 0;
         totalFailed += data.failed || 0;
-        setBulkProgress((prev) => {
-          if (prev?.cancelled) cancelled = true;
-          return prev
-            ? { ...prev, sent: totalSent, failed: totalFailed }
-            : null;
-        });
+        setBulkProgress((prev) =>
+          prev
+            ? {
+                ...prev,
+                cancelled: bulkCancelledRef.current,
+                sent: totalSent,
+                failed: totalFailed,
+              }
+            : null
+        );
 
+        if (bulkCancelledRef.current) {
+          toast.info('Bulk dispatch cancelled.');
+          break;
+        }
         if (data.dailyLimitReached) {
-          toast.warning('Daily limit reached — continue tomorrow.');
+          toast.warning('Daily limit reached: continue tomorrow.');
           break;
         }
-        if ((data.remaining || 0) <= 0 || (data.sent === 0 && data.failed === 0)) {
+        if (!data.nextCursor || (data.remaining ?? 0) <= 0 || (data.sent === 0 && data.failed === 0)) {
           break;
         }
+        afterTeamId = data.nextCursor;
       }
 
       toast.success(`Bulk dispatch finished: ${totalSent} sent, ${totalFailed} failed`);
@@ -454,38 +475,47 @@ export default function RegistrationsPage() {
         </form>
 
         <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-          <select
+          <SelectDropdown
+            ariaLabel="Filter by attendance"
+            variant="admin"
             value={checkedIn}
-            onChange={(e) => setCheckedIn(e.target.value)}
-            className="px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary text-xs"
-          >
-            <option value="">All Attendance</option>
-            <option value="true">Checked In Only</option>
-            <option value="false">Pending Check-in</option>
-          </select>
+            onChange={setCheckedIn}
+            className="min-w-[160px]"
+            options={[
+              { value: '', label: 'All Attendance' },
+              { value: 'true', label: 'Checked In Only' },
+              { value: 'false', label: 'Pending Check-in' },
+            ]}
+          />
 
-          <select
+          <SelectDropdown
+            ariaLabel="Filter by email status"
+            variant="admin"
             value={emailStatusFilter}
-            onChange={(e) => setEmailStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary text-xs"
-          >
-            <option value="">All Email Statuses</option>
-            <option value="not_sent">Not Sent</option>
-            <option value="sent">Sent</option>
-            <option value="failed">Failed</option>
-          </select>
+            onChange={setEmailStatusFilter}
+            className="min-w-[165px]"
+            options={[
+              { value: '', label: 'All Email Statuses' },
+              { value: 'not_sent', label: 'Not Sent' },
+              { value: 'sent', label: 'Sent' },
+              { value: 'failed', label: 'Failed' },
+            ]}
+          />
 
-          <select
+          <SelectDropdown
+            ariaLabel="Filter by payment status"
+            variant="admin"
             value={paymentStatusFilter}
-            onChange={(e) => setPaymentStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary text-xs"
-          >
-            <option value="">All Payments</option>
-            <option value="free">Free</option>
-            <option value="pending">Payment Pending</option>
-            <option value="verified">Payment Verified</option>
-            <option value="rejected">Payment Rejected</option>
-          </select>
+            onChange={setPaymentStatusFilter}
+            className="min-w-[165px]"
+            options={[
+              { value: '', label: 'All Payments' },
+              { value: 'free', label: 'Free' },
+              { value: 'pending', label: 'Payment Pending' },
+              { value: 'verified', label: 'Payment Verified' },
+              { value: 'rejected', label: 'Payment Rejected' },
+            ]}
+          />
 
           <button
             onClick={() => fetchTeams(1)}
@@ -544,9 +574,10 @@ export default function RegistrationsPage() {
             </div>
             <button
               type="button"
-              onClick={() =>
-                setBulkProgress((prev) => (prev ? { ...prev, cancelled: true } : null))
-              }
+              onClick={() => {
+                bulkCancelledRef.current = true;
+                setBulkProgress((prev) => (prev ? { ...prev, cancelled: true } : null));
+              }}
               className="px-3 py-1.5 rounded border border-red-500/40 text-red-300 hover:bg-red-500/10"
             >
               Cancel
@@ -620,10 +651,11 @@ export default function RegistrationsPage() {
                         <span>{t.leaderEmail}</span>
                         {t.isGoogleVerified && (
                           <span
-                            className="px-1.5 py-0.5 rounded text-[9px] bg-blue-500/20 text-blue-400 border border-blue-500/30 font-mono flex items-center gap-1"
+                            className="px-1.5 py-0.5 rounded text-[9px] bg-blue-500/20 text-blue-400 border border-blue-500/30 font-mono inline-flex items-center gap-1"
                             title="Verified via Google OAuth"
                           >
-                            <span>✓</span> Google
+                            <Check className="w-2.5 h-2.5" aria-hidden="true" />
+                            <span>Google</span>
                           </span>
                         )}
                       </div>
@@ -784,7 +816,7 @@ export default function RegistrationsPage() {
               <div>
                 <span className="text-neutral-400 block text-[11px]">Desk Attendance:</span>
                 <span className="text-white font-bold">
-                  {selectedTeam.checkedIn ? '✅ Checked-In' : '⏳ Pending Arrival'}
+                  {selectedTeam.checkedIn ? 'Checked-In' : 'Pending Arrival'}
                 </span>
                 {selectedTeam.checkedInAt && (
                   <span className="text-[10px] text-neutral-500 block">
@@ -805,7 +837,7 @@ export default function RegistrationsPage() {
                   <div>
                     <span className="text-neutral-400 block text-[11px]">Payment Status:</span>
                     <span className="text-white font-bold uppercase">
-                      {selectedTeam.paymentStatus} — INR {selectedTeam.paymentAmount || 0}
+                      {selectedTeam.paymentStatus}: INR {selectedTeam.paymentAmount || 0}
                     </span>
                     {selectedTeam.paymentRef && (
                       <div className="text-[11px] text-primary mt-0.5">
@@ -906,9 +938,21 @@ export default function RegistrationsPage() {
                           </span>
                         </div>
                         <div className="text-[11px] text-neutral-400 mt-1 space-y-0.5">
-                          <div>📧 {m.email}</div>
-                          <div>📞 {m.phone}</div>
-                          <div>🏛 {m.college} • {m.department} (Year {m.year}) {m.registerNumber ? `• Reg: ${m.registerNumber}` : ''}</div>
+                          <div className="flex items-center gap-1.5">
+                            <Mail className="w-3 h-3 text-neutral-500 shrink-0" aria-hidden="true" />
+                            <span>{m.email}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-neutral-500">Phone:</span>
+                            <span>{m.phone}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Building2 className="w-3 h-3 text-neutral-500 shrink-0" aria-hidden="true" />
+                            <span>
+                              {m.college} / {m.department} (Year {m.year})
+                              {m.registerNumber ? ` / Reg: ${m.registerNumber}` : ''}
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </div>

@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { eq } from 'drizzle-orm';
+import { db, teams } from '@/db';
 import {
   Bot,
   Shield,
@@ -17,6 +19,7 @@ import {
   CheckSquare,
   Wrench,
   FileText,
+  Users,
 } from 'lucide-react';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { formatIstDateOnly } from '@/lib/eventStatus';
@@ -58,10 +61,23 @@ function TrackIcon({ name, className }: { name?: string; className?: string }) {
 
 async function resolveTrackData(slug: string) {
   let plainEvent: any = null;
+  let trackCounts: Record<string, number> = {};
+  let totalRegistered = 0;
   try {
-    const event = await getActiveEvent();
+    const event = await getActiveEvent({ bypassCache: true });
     if (event) {
       plainEvent = JSON.parse(JSON.stringify(event));
+      const rows = await db
+        .select({ track: teams.track })
+        .from(teams)
+        .where(eq(teams.eventId, event.id));
+      totalRegistered = rows.length;
+      for (const row of rows) {
+        const key = (row.track || '').trim().toLowerCase();
+        if (key) {
+          trackCounts[key] = (trackCounts[key] ?? 0) + 1;
+        }
+      }
     }
   } catch (err) {
     console.error('Error loading active event for track page:', err);
@@ -71,7 +87,7 @@ async function resolveTrackData(slug: string) {
     plainEvent?.tracks && plainEvent.tracks.length > 0 ? plainEvent.tracks : DEFAULT_TRACKS;
 
   const matched = findTrackBySlug(allTracks, slug);
-  return { plainEvent, allTracks, matched };
+  return { plainEvent, allTracks, matched, trackCounts, totalRegistered };
 }
 
 export async function generateMetadata({
@@ -106,7 +122,8 @@ export default async function TrackDetailPage({
 }: {
   params: { slug: string };
 }) {
-  const { plainEvent, allTracks, matched } = await resolveTrackData(params.slug);
+  const { plainEvent, allTracks, matched, trackCounts, totalRegistered } =
+    await resolveTrackData(params.slug);
 
   if (!matched) {
     notFound();
@@ -117,6 +134,28 @@ export default async function TrackDetailPage({
   const displayTitle = plainEvent?.content?.heroTitle || plainEvent?.name || 'HACKX 2026';
   const sections = plainEvent?.branding?.sections || {};
   const registrationOpen = plainEvent?.settings?.registrationOpen ?? true;
+  const deadlinePassed = Boolean(
+    plainEvent?.settings?.registrationDeadline &&
+      new Date() > new Date(plainEvent.settings.registrationDeadline)
+  );
+
+  const trackKey = track.title.trim().toLowerCase();
+  const trackRegistered = trackCounts[trackKey] ?? 0;
+  const rawTrackMax = (track as TrackItem & { maxTeams?: number | null }).maxTeams;
+  const trackMaxTeams =
+    typeof rawTrackMax === 'number' && rawTrackMax > 0 ? rawTrackMax : null;
+  const trackRemaining =
+    trackMaxTeams !== null ? Math.max(0, trackMaxTeams - trackRegistered) : null;
+  const isTrackFull = trackMaxTeams !== null && trackRegistered >= trackMaxTeams;
+
+  const rawEventMax = plainEvent?.settings?.maxTeams;
+  const eventMaxTeams =
+    typeof rawEventMax === 'number' && rawEventMax > 0 ? Number(rawEventMax) : null;
+  const eventRemaining =
+    eventMaxTeams !== null ? Math.max(0, eventMaxTeams - totalRegistered) : null;
+  const isEventFull = eventRemaining === 0;
+  const canRegisterForTrack =
+    registrationOpen && !deadlinePassed && !isTrackFull && !isEventFull;
 
   const problemList = parseTrackLines(track.problemStatements);
   const deliverableList = parseTrackLines(track.deliverables);
@@ -176,15 +215,65 @@ export default async function TrackDetailPage({
                   <span>{track.prizeNote}</span>
                 </div>
               )}
+
+              <div className="mt-4 flex flex-wrap items-center gap-2.5 font-mono text-xs">
+                <span
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 border ${
+                    isTrackFull || isEventFull
+                      ? 'border-red-500/50 bg-red-500/10 text-red-300'
+                      : 'border-line bg-[#0c223f] text-offwhite'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 text-yellow shrink-0" aria-hidden="true" />
+                  {isTrackFull ? (
+                    <span className="font-bold uppercase">
+                      Track Full ({trackRegistered}/{trackMaxTeams} teams)
+                    </span>
+                  ) : trackMaxTeams !== null ? (
+                    <span>
+                      {trackRegistered}/{trackMaxTeams} teams registered ({trackRemaining}{' '}
+                      {trackRemaining === 1 ? 'spot' : 'spots'} left)
+                    </span>
+                  ) : (
+                    <span>
+                      {trackRegistered} {trackRegistered === 1 ? 'team' : 'teams'} registered
+                    </span>
+                  )}
+                </span>
+
+                {eventRemaining !== null && (
+                  <span
+                    className={`inline-flex items-center px-3 py-1.5 border ${
+                      isEventFull
+                        ? 'border-red-500/50 bg-red-500/10 text-red-300'
+                        : 'border-line bg-[#0c223f]/60 text-offwhite/80'
+                    }`}
+                  >
+                    {isEventFull
+                      ? 'Event capacity full'
+                      : `${eventRemaining} event ${eventRemaining === 1 ? 'spot' : 'spots'} remaining`}
+                  </span>
+                )}
+              </div>
             </div>
 
-            {registrationOpen && (
+            {canRegisterForTrack ? (
               <div className="shrink-0">
                 <Link
                   href={`/register?track=${encodeURIComponent(track.title)}`}
                   className="px-6 py-3.5 bg-yellow text-navy font-mono font-bold uppercase tracking-wider text-xs sm:text-sm inline-flex items-center gap-2.5 border border-yellow shadow-hard hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-hard-sm transition-all"
                 >
                   <span>Register for This Track</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              </div>
+            ) : (
+              <div className="shrink-0">
+                <Link
+                  href="/#tracks"
+                  className="px-5 py-3 border border-line bg-[#0c223f] text-offwhite/80 hover:border-yellow hover:text-yellow font-mono font-bold uppercase tracking-wider text-xs inline-flex items-center gap-2"
+                >
+                  <span>{isTrackFull ? 'Track Full: Browse Other Tracks' : 'Registrations Closed'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>
@@ -198,7 +287,7 @@ export default async function TrackDetailPage({
           <section className="border border-line bg-[#0c223f]/65 p-6 sm:p-8 shadow-hard-sm">
             <div className="text-xs text-yellow uppercase tracking-widest font-bold mb-3 flex items-center gap-2">
               <FileText className="w-4 h-4" />
-              <span>01 // Track Overview &amp; Scope</span>
+              <span>01 {'//'} Track Overview &amp; Scope</span>
             </div>
             <p className="text-sm sm:text-base text-offwhite/90 leading-relaxed whitespace-pre-line">
               {track.detailedDescription?.trim() || track.description}
@@ -210,7 +299,7 @@ export default async function TrackDetailPage({
             <section>
               <div className="text-xs text-yellow uppercase tracking-widest font-bold mb-4 flex items-center gap-2">
                 <Layers className="w-4 h-4" />
-                <span>02 // Problem Statements &amp; Focus Areas</span>
+                <span>02 {'//'} Problem Statements &amp; Focus Areas</span>
               </div>
               <div className="border border-line divide-y divide-line bg-[#0c223f]/50">
                 {problemList.map((item, i) => (
@@ -230,7 +319,7 @@ export default async function TrackDetailPage({
             <section className="border border-line bg-[#0c223f]/55 p-6 sm:p-8 space-y-3">
               <div className="text-xs text-yellow uppercase tracking-widest font-bold flex items-center gap-2">
                 <Layers className="w-4 h-4" />
-                <span>02 // Problem Statements &amp; Judging Rubric</span>
+                <span>02 {'//'} Problem Statements &amp; Judging Rubric</span>
               </div>
               <h2 className="font-display text-xl sm:text-2xl font-bold text-offwhite">
                 Problem statements release on {releaseDateLabel}
@@ -248,7 +337,7 @@ export default async function TrackDetailPage({
                 <div className="border border-line bg-[#0c223f]/55 p-6">
                   <div className="text-xs text-yellow uppercase tracking-widest font-bold mb-4 flex items-center gap-2">
                     <CheckSquare className="w-4 h-4" />
-                    <span>03 // Expected Deliverables</span>
+                    <span>03 {'//'} Expected Deliverables</span>
                   </div>
                   <ul className="space-y-3 text-xs sm:text-sm text-offwhite/85">
                     {deliverableList.map((item, i) => (
@@ -266,7 +355,7 @@ export default async function TrackDetailPage({
               {criteriaList.length > 0 && (
                 <div className="border border-line bg-[#0c223f]/55 p-6">
                   <div className="text-xs text-yellow uppercase tracking-widest font-bold mb-4">
-                    04 // Judging &amp; Evaluation Criteria
+                    04 {'//'} Judging &amp; Evaluation Criteria
                   </div>
                   <ul className="space-y-3 text-xs sm:text-sm text-offwhite/85">
                     {criteriaList.map((item, i) => (
@@ -306,7 +395,7 @@ export default async function TrackDetailPage({
               <span>Return to All Tracks</span>
             </Link>
 
-            {registrationOpen && (
+            {canRegisterForTrack ? (
               <Link
                 href={`/register?track=${encodeURIComponent(track.title)}`}
                 className="px-6 py-3 bg-yellow text-navy font-bold uppercase tracking-wider text-xs inline-flex items-center gap-2 border border-yellow shadow-hard-sm hover:opacity-90 transition-opacity"
@@ -314,6 +403,14 @@ export default async function TrackDetailPage({
                 <span>Register Team in {track.title}</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
+            ) : (
+              <span className="px-5 py-2.5 border border-line bg-[#0c223f] text-offwhite/70 font-bold uppercase tracking-wider text-xs">
+                {isTrackFull
+                  ? 'Track Capacity Full'
+                  : isEventFull
+                    ? 'Event Capacity Full'
+                    : 'Registration Closed'}
+              </span>
             )}
           </section>
 
@@ -321,31 +418,42 @@ export default async function TrackDetailPage({
           {otherTracks.length > 0 && (
             <section className="pt-2">
               <div className="text-xs text-offwhite/60 uppercase tracking-widest font-bold mb-4">
-                // Explore Other Innovation Tracks
+                {'//'} Explore Other Innovation Tracks
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {otherTracks.map(({ track: other, num }) => (
-                  <Link
-                    key={other._id || num}
-                    href={`/tracks/${slugifyTrackTitle(other.title)}`}
-                    className="group border border-line bg-[#0c223f]/40 hover:border-yellow p-4 flex items-center justify-between gap-4 transition-colors"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-[10px] text-yellow font-bold uppercase tracking-widest">
-                        Track {num}
-                      </div>
-                      <div className="font-display font-bold text-base text-offwhite group-hover:text-yellow transition-colors truncate mt-0.5">
-                        {other.title}
-                      </div>
-                    </div>
-                    <span
-                      aria-hidden="true"
-                      className="text-offwhite/60 group-hover:text-yellow group-hover:translate-x-1 transition-all shrink-0"
+                {otherTracks.map(({ track: other, num }) => {
+                  const otherCount = trackCounts[other.title.trim().toLowerCase()] ?? 0;
+                  const otherMax = (other as TrackItem & { maxTeams?: number | null }).maxTeams;
+                  const otherHasCap = typeof otherMax === 'number' && otherMax > 0;
+                  const otherFull = otherHasCap && otherCount >= (otherMax as number);
+                  return (
+                    <Link
+                      key={other._id || num}
+                      href={`/tracks/${slugifyTrackTitle(other.title)}`}
+                      className="group border border-line bg-[#0c223f]/40 hover:border-yellow p-4 flex items-center justify-between gap-4 transition-colors"
                     >
-                      →
-                    </span>
-                  </Link>
-                ))}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-[10px] text-yellow font-bold uppercase tracking-widest">
+                          <span>Track {num}</span>
+                          {otherHasCap && (
+                            <span className={otherFull ? 'text-red-400' : 'text-offwhite/65'}>
+                              {otherFull
+                                ? '(Full)'
+                                : `(${Math.max(0, (otherMax as number) - otherCount)} left)`}
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-display font-bold text-base text-offwhite group-hover:text-yellow transition-colors truncate mt-0.5">
+                          {other.title}
+                        </div>
+                      </div>
+                      <ArrowRight
+                        aria-hidden="true"
+                        className="w-4 h-4 text-offwhite/60 group-hover:text-yellow group-hover:translate-x-1 transition-all shrink-0"
+                      />
+                    </Link>
+                  );
+                })}
               </div>
             </section>
           )}

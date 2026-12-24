@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, ne } from 'drizzle-orm';
 import { db, teams, teamMembers } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { checkRateLimit } from '@/lib/rateLimit';
@@ -16,29 +16,19 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
-    const ipRate = await checkRateLimit(`resubmit-payment:ip:${ip}`, 20, 10 * 60 * 1000);
-    if (!ipRate.allowed) {
-      return NextResponse.json(
-        { error: 'Too many requests. Please wait a few minutes.' },
-        { status: 429 }
-      );
-    }
-
-    const body = await request.json();
-    const validation = resubmitPaymentSchema.safeParse(body);
-    if (!validation.success) {
-      return NextResponse.json(
-        { error: validation.error.issues[0]?.message || 'Invalid resubmission data' },
-        { status: 400 }
-      );
-    }
-
-    const { teamId, googleToken, paymentRef, paymentScreenshotId } = validation.data;
+    const body = await request.json().catch(() => null);
+    const authHeader = request.headers.get('authorization');
+    const bearerToken = authHeader?.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+    const bodyGoogleToken =
+      body && typeof body === 'object' && typeof (body as any).googleToken === 'string'
+        ? (body as any).googleToken.trim()
+        : '';
 
     let verifiedUser;
     try {
-      verifiedUser = await resolveVerifiedStudent(googleToken);
+      verifiedUser = await resolveVerifiedStudent(bodyGoogleToken || bearerToken || null);
     } catch (err: any) {
       if (err instanceof GoogleTokenError) {
         return NextResponse.json(
@@ -49,6 +39,29 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'Invalid Google authentication token.' },
         { status: 401 }
+      );
+    }
+
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+    }
+
+    const validation = resubmitPaymentSchema.safeParse(body);
+    if (!validation.success) {
+      return NextResponse.json(
+        { error: validation.error.issues[0]?.message || 'Invalid resubmission data' },
+        { status: 400 }
+      );
+    }
+
+    const { teamId, paymentRef, paymentScreenshotId } = validation.data;
+
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ipRate = await checkRateLimit(`resubmit-payment:ip:${ip}`, 20, 10 * 60 * 1000);
+    if (!ipRate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many requests. Please wait a few minutes.' },
+        { status: 429 }
       );
     }
 
@@ -79,6 +92,7 @@ export async function POST(request: NextRequest) {
         .select({
           id: teams.id,
           leaderGoogleId: teams.leaderGoogleId,
+          leaderEmail: teams.leaderEmail,
           paymentStatus: teams.paymentStatus,
         })
         .from(teams)
@@ -89,7 +103,11 @@ export async function POST(request: NextRequest) {
       if (!existingTeam) {
         return NextResponse.json({ error: 'Team not found.' }, { status: 404 });
       }
-      if (existingTeam.leaderGoogleId !== verifiedUser.googleId) {
+      const isAuthorizedLeader =
+        existingTeam.leaderGoogleId === verifiedUser.googleId ||
+        (verifiedUser.emailVerified &&
+          existingTeam.leaderEmail.toLowerCase().trim() === verifiedUser.email.toLowerCase().trim());
+      if (!isAuthorizedLeader) {
         return NextResponse.json(
           { error: 'Only the Google account that registered this team can resubmit payment.' },
           { status: 403 }
@@ -98,6 +116,24 @@ export async function POST(request: NextRequest) {
       if (existingTeam.paymentStatus !== 'rejected') {
         return NextResponse.json(
           { error: 'Payment can only be resubmitted when status is rejected.' },
+          { status: 409 }
+        );
+      }
+
+      const duplicateUtrRows = await db
+        .select({ id: teams.id })
+        .from(teams)
+        .where(
+          and(
+            eq(teams.eventId, event.id),
+            eq(teams.paymentRef, cleanUtr),
+            ne(teams.id, existingTeam.id)
+          )
+        )
+        .limit(1);
+      if (duplicateUtrRows.length > 0) {
+        return NextResponse.json(
+          { error: 'This transaction ID (UTR) has already been used by another team.' },
           { status: 409 }
         );
       }
@@ -122,9 +158,7 @@ export async function POST(request: NextRequest) {
         })
         .where(
           and(
-            eq(teams.eventId, event.id),
-            eq(teams.teamId, cleanTeamId),
-            eq(teams.leaderGoogleId, verifiedUser.googleId),
+            eq(teams.id, existingTeam.id),
             eq(teams.paymentStatus, 'rejected')
           )
         )

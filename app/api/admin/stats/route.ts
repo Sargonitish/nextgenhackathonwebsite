@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, count, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte } from 'drizzle-orm';
 import { db, events, organizers, teams } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { getAuthErrorStatus, requireRole } from '@/lib/auth';
+import { getIstDateKey, getIstDayBounds } from '@/lib/istTime';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,11 @@ export async function GET(request: NextRequest) {
 
     const eventRows = eventId
       ? await db.select().from(events).where(eq(events.id, eventId)).limit(1)
-      : await db.select().from(events).where(eq(events.isActive, true)).limit(1);
+      : await db
+          .select()
+          .from(events)
+          .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+          .limit(1);
     const event = eventRows[0];
 
     if (!event) {
@@ -31,12 +36,11 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-    sevenDaysAgo.setHours(0, 0, 0, 0);
+    const now = new Date();
+    const { startUtc: todayStart } = getIstDayBounds(now);
+    const { startUtc: sevenDaysStart } = getIstDayBounds(
+      new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000)
+    );
 
     const [
       totalRows,
@@ -45,7 +49,7 @@ export async function GET(request: NextRequest) {
       pendingOrgRows,
       recentTeams,
       trackAgg,
-      timelineAgg,
+      recentCreatedRows,
     ] = await Promise.all([
       db.select({ value: count() }).from(teams).where(eq(teams.eventId, event.id)),
       db
@@ -77,13 +81,9 @@ export async function GET(request: NextRequest) {
         .where(eq(teams.eventId, event.id))
         .groupBy(teams.track),
       db
-        .select({
-          day: sql<string>`to_char(${teams.createdAt}, 'YYYY-MM-DD')`,
-          count: count(),
-        })
+        .select({ createdAt: teams.createdAt })
         .from(teams)
-        .where(and(eq(teams.eventId, event.id), gte(teams.createdAt, sevenDaysAgo)))
-        .groupBy(sql`to_char(${teams.createdAt}, 'YYYY-MM-DD')`),
+        .where(and(eq(teams.eventId, event.id), gte(teams.createdAt, sevenDaysStart))),
     ]);
 
     const tracksData = (event.tracks || []).map((t) => {
@@ -95,15 +95,25 @@ export async function GET(request: NextRequest) {
       };
     });
 
+    const countsByIstDay = new Map<string, number>();
+    for (const row of recentCreatedRows) {
+      const key = getIstDateKey(row.createdAt);
+      if (key) {
+        countsByIstDay.set(key, (countsByIstDay.get(key) ?? 0) + 1);
+      }
+    }
+
     const timelineData = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const key = d.toISOString().split('T')[0];
-      const found = timelineAgg.find((a) => a.day === key);
+      const bucketDate = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+      const key = getIstDateKey(bucketDate);
       timelineData.push({
-        date: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-        count: found ? Number(found.count) : 0,
+        date: bucketDate.toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          timeZone: 'Asia/Kolkata',
+        }),
+        count: countsByIstDay.get(key) ?? 0,
       });
     }
 
@@ -120,9 +130,10 @@ export async function GET(request: NextRequest) {
       eventName: event.name,
       eventId: event.id,
     });
-  } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  } catch (error: unknown) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Admin Stats Error:', error);
     return NextResponse.json({ error: 'Failed to load dashboard statistics' }, { status: 500 });

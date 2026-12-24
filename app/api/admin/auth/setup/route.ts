@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { count, eq } from 'drizzle-orm';
+import { and, count, eq } from 'drizzle-orm';
 import { db, admins, events } from '@/db';
 import { generateTotpSecret, getTotpKeyUri, generateQrDataUrl, verifyTotpCode } from '@/lib/totp';
 import { hashPassword, signSetupTotp, verifySetupTotp, signSession } from '@/lib/auth';
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     const activeRows = await db
       .select({ name: events.name })
       .from(events)
-      .where(eq(events.isActive, true))
+      .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
       .limit(1);
     const eventName = activeRows[0]?.name || 'Hackathon';
 
@@ -128,7 +128,7 @@ export async function POST(request: NextRequest) {
         sub: newAdmin.id,
         role: 'admin',
         name: newAdmin.username,
-        ver: 0,
+        ver: newAdmin.sessionVersion ?? 1,
       },
       '8h'
     );

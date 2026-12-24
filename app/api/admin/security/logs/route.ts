@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { desc } from 'drizzle-orm';
 import { db, loginLogs } from '@/db';
-import { requireRole } from '@/lib/auth';
+import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
@@ -21,8 +21,9 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ logs: withIds(logs) });
   } catch (error: any) {
-    if (error?.message === 'UNAUTHORIZED' || error?.message === 'FORBIDDEN') {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authErr = getAuthErrorStatus(error);
+    if (authErr) {
+      return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     return NextResponse.json(
       { error: error.message || 'Failed to fetch security logs' },
