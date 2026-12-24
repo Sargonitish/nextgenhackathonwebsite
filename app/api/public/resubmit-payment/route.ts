@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { and, count, eq, ne } from 'drizzle-orm';
 import { db, teams, teamMembers } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
+import { unwrapPgError } from '@/lib/dbHelpers';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
@@ -179,7 +180,7 @@ export async function POST(request: NextRequest) {
         paymentAmount: updated.paymentAmount,
       });
     } catch (err: any) {
-      if (err?.code === '23505') {
+      if (unwrapPgError(err)?.code === '23505') {
         return NextResponse.json(
           { error: 'This transaction ID (UTR) has already been used by another team.' },
           { status: 409 }

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { and, count, eq, or, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, or, sql } from 'drizzle-orm';
 import { db, getPoolDb, counters, teams, teamMembers } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
-import { serializeTeamWithMembers } from '@/lib/dbHelpers';
+import { serializeTeamWithMembers, unwrapPgError } from '@/lib/dbHelpers';
 import { teamRegistrationSchema } from '@/lib/validators';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { GoogleTokenError } from '@/lib/googleAuth';
@@ -243,6 +243,37 @@ export async function POST(request: NextRequest) {
           throw new Error('LEADER_EXISTS');
         }
 
+        const existingTeamNameRows = await tx
+          .select({ id: teams.id })
+          .from(teams)
+          .where(
+            and(
+              eq(teams.eventId, event.id),
+              eq(teams.teamNameLower, teamName.toLowerCase().trim())
+            )
+          )
+          .limit(1);
+        if (existingTeamNameRows.length > 0) {
+          throw new Error('TEAM_NAME_EXISTS');
+        }
+
+        const memberEmails = formattedMembers.map((m) => m.email);
+        if (memberEmails.length > 0) {
+          const existingMemberRows = await tx
+            .select({ email: teamMembers.email })
+            .from(teamMembers)
+            .where(
+              and(
+                eq(teamMembers.eventId, event.id),
+                inArray(teamMembers.email, memberEmails)
+              )
+            )
+            .limit(1);
+          if (existingMemberRows.length > 0) {
+            throw new Error(`MEMBER_EMAIL_EXISTS:${existingMemberRows[0].email}`);
+          }
+        }
+
         if (cleanPaymentRef) {
           const existingUtrRows = await tx
             .select({ id: teams.id })
@@ -353,6 +384,19 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
+      if (insertError?.message === 'TEAM_NAME_EXISTS') {
+        return NextResponse.json(
+          { error: `Team name "${teamName.trim()}" is already registered. Please pick a unique name.` },
+          { status: 409 }
+        );
+      }
+      if (typeof insertError?.message === 'string' && insertError.message.startsWith('MEMBER_EMAIL_EXISTS:')) {
+        const dupEmail = insertError.message.slice('MEMBER_EMAIL_EXISTS:'.length);
+        return NextResponse.json(
+          { error: `Member email ${dupEmail} is already registered in another team for this event.` },
+          { status: 409 }
+        );
+      }
       if (insertError?.message === 'DUPLICATE_UTR') {
         return NextResponse.json(
           { error: 'This transaction ID (UTR) has already been used by another team.' },
@@ -371,9 +415,10 @@ export async function POST(request: NextRequest) {
           { status: 403 }
         );
       }
-      if (insertError?.code === '23505') {
+      const pgErr = unwrapPgError(insertError);
+      if (pgErr?.code === '23505') {
         return NextResponse.json(
-          { error: mapDuplicateKeyError(insertError, teamName) },
+          { error: mapDuplicateKeyError(pgErr, teamName) },
           { status: 409 }
         );
       }
@@ -435,7 +480,19 @@ export async function POST(request: NextRequest) {
       token: checkinToken,
     });
   } catch (error) {
-    console.error('Registration error:', error);
+    const pgErr = unwrapPgError(error);
+    console.error('Registration error:', {
+      code: pgErr?.code,
+      constraint: pgErr?.constraint,
+      detail: pgErr?.detail,
+      message: pgErr?.message || (error instanceof Error ? error.message : String(error)),
+    });
+    if (pgErr?.code === '23505') {
+      return NextResponse.json(
+        { error: 'A team or member with these details is already registered for this event.' },
+        { status: 409 }
+      );
+    }
     return NextResponse.json(
       { error: 'An unexpected error occurred during registration' },
       { status: 500 }

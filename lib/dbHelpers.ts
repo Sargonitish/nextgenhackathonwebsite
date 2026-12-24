@@ -231,3 +231,23 @@ export async function ensureDefaultTemplates(eventId: string) {
       });
   }
 }
+
+/**
+ * Unwraps Drizzle ORM v0.45+ DrizzleQueryError wrappers so callers can read
+ * the underlying PostgreSQL error code (e.g. '23505'), constraint, and detail.
+ */
+export function unwrapPgError(err: any): {
+  code?: string;
+  constraint?: string;
+  detail?: string;
+  message?: string;
+} {
+  let cursor = err;
+  for (let depth = 0; depth < 3 && cursor; depth++) {
+    if (typeof cursor?.code === 'string') {
+      return cursor;
+    }
+    cursor = cursor?.cause;
+  }
+  return err || {};
+}
