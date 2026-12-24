@@ -9,7 +9,7 @@
 [![Edge JWT](https://img.shields.io/badge/Auth-Better_Auth_+_Jose_2FA-red?style=for-the-badge)](https://www.better-auth.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 
-**Live Production Deployment**: [https://marvelzhack.vercel.app](https://marvelzhack.vercel.app)
+**Live Production Deployment**: [https://marvelzhack.vercel.app](https://marvelzhack.vercel.app) | **Interactive Organizer Demo**: [https://marvelzhack.vercel.app/demo](https://marvelzhack.vercel.app/demo) | **Sample Certificate**: [https://marvelzhack.vercel.app/certificate?demo=1](https://marvelzhack.vercel.app/certificate?demo=1)
 
 ---
 
@@ -40,31 +40,40 @@
 
 ## Overview & Design System
 
-HackX (`v2.0.0`) replaces disconnected Google Forms, manual spreadsheets, and ad-hoc ticket/certificate tools with one cohesive serverless platform:
+HackX (`v2.1.0`) replaces disconnected Google Forms, manual spreadsheets, and ad-hoc ticket/certificate tools with one cohesive serverless platform:
 
 - **Dark Architectural Studio UI (`#0A0B0F` + `#12141C` + `#F5F5F7` + `#EA580C`)**:
-  - Unified dark studio palette across public, organizer, and admin routes with `Space Grotesk` / `Bricolage Grotesque` display typography and `JetBrains Mono` technical labels.
+  - Unified dark studio palette across public, organizer, and admin routes with `Bricolage Grotesque` / `Space Grotesk` display typography, `Inter` body text, and `JetBrains Mono` reserved for technical codes (Team ID, UTR, UPI ID).
   - **Public Homepage (`/`)**: Interactive **3D Floating Metallic Builder Pass (`HeroBadge3D`)** with pure CSS 3D transforms, pointer tilt, and reduced-motion / coarse-pointer fallbacks, layered over a white **Particle Cloak** canvas background (`ParticleCloak`, static on touch devices).
-  - Single-page layout with sticky navigation, live announcement ticker, duration-aware hero & schedule, dedicated `/tracks/[slug]` detail pages, **Venue & Map**, **FAQ**, and an editable developer-credit footer.
-- **Multi-Step Team Registration (`/register`)**:
-  - **Better Auth Google OAuth** (`better-auth` + `@better-auth/infra` Dash) with durable PostgreSQL sessions, Drizzle relational joins, Vercel proxy IP rate limiting, and a branded `/auth/error` fallback page (with automatic Google Identity Services fallback when `GOOGLE_CLIENT_SECRET` is omitted).
-  - **2 steps (Free Mode)**: Team Identity & Track -> Team Roster + Rules Agreement.
-  - **3 steps (Paid Mode)**: Adds **Registration Fee & UPI Payment** with a centered scannable QR code, copyable UPI ID, mobile `upi://pay` deep-link button, UTR validation, and authenticated Cloudinary receipt upload (magic-byte checked, max 3 MB).
+  - **Unified IST Event Status (`lib/eventStatus.ts`)**: Single source of truth driving the header ticker, hero logistics (`Asia/Kolkata` IST), 3D badge status, and `/live` stage timer so status labels never contradict each other.
+  - **Tracks & Empty-Track Fallback (`/tracks/[slug]`)**: Every homepage track card routes directly to its track spec page, displaying either published problem statements & judging criteria or a clear `"Problem statements release on [IST date]"` notice.
+- **Apple-HIG Split-Studio Team Registration (`/register`)**:
+  - **Better Auth Google OAuth** (`better-auth` + `@better-auth/infra` Dash) with durable PostgreSQL sessions, Drizzle relational joins, Postgres-backed rate limiting (`rate_limit` table), Vercel proxy IP forwarding, and a branded `/auth/error` recovery page (with automatic Google Identity Services fallback when `GOOGLE_CLIENT_SECRET` is omitted).
+  - **Live Builder Pass Preview (`PassPreview`)**: Assembles your team's pass live as you type (event name, team name, track, dynamic entry fee, roster initial avatars, SVG step progress ring) — sticky with pointer tilt on desktop and a compact expandable chip on mobile.
+  - **Accessible Choice Controls**: Replaces native `<select>` dropdowns with ARIA `radiogroup` **Track Cards** (`TrackPicker`, with optional per-track `maxTeams` capacity caps) and a 5-option **Year Segmented Control** (`YearSegmented`), plus collapsible `MemberCard`s, sticky safe-area mobile action bar, and Zod v4-compatible `zodSafeResolver`.
+  - **2 steps (Free Mode)** or **3 steps (Paid Mode)**: Adds **Registration Fee & UPI Payment** with a centered scannable QR code, copyable UPI ID, mobile `upi://pay` deep-link button, UTR validation, and authenticated Cloudinary receipt upload with local thumbnail preview (magic-byte checked, max 3 MB).
+- **Unified Participant Hub (`/me`), Offline QR Ticket (`/register/success/[teamId]`) & Recovery (`/find-registration`)**:
+  - **`/me`**: Single signed-in dashboard showing active registration, payment verification status, team roster, QR ticket link, and all issued certificates.
+  - **Offline PWA Ticket Pass (`public/sw.js`)**: Service worker caches opened `/register/success/[teamId]` passes so participants can display their QR badge even without mobile signal at the venue.
+  - Primary site CTAs always route to `/register` (Google sign-in gate), where registered students see their active pass immediately and `"Find my existing pass"` is available at the bottom of the gate.
 - **Certificate Generator & QR Verification (`/certificate`, `/verify/[certId]`, `/certificates-admin`)**:
-  - **Public Certificate Portal (`/certificate`)**: Multi-edition selector, identity verification via **Google Sign-In** or **Email + Team ID** (Postgres rate-limited), live high-DPI Canvas preview (`CertificateCanvas`) with webfont loading, centered name auto-fit, and optional extra participant fields (college/institution, team, track), plus **Download PNG** and aspect-matched **Download PDF** (`jsPDF`).
+  - **Public Certificate Portal (`/certificate`)**: Multi-edition selector, identity verification via **Google Sign-In** or **Email + Team ID** (Postgres rate-limited), built-in **Preview Sample Certificate** mode (`/certificate?demo=1`), live high-DPI Canvas preview (`CertificateCanvas`) with webfont loading, centered name auto-fit, and optional extra participant fields (college/institution, team, track, department, year), plus **Download PNG** and aspect-matched **Download PDF** (`jsPDF`).
   - **Public QR Verification (`/verify/[certId]?token=...`)**: `force-dynamic` credential verification using 128-bit constant-time comparison (`CERT_VERIFY_SECRET` HMAC + persisted `verify_token`), supporting explicit revocation without leaking `teamCode` or `downloadCount` publicly.
   - **Standalone Certificate Admin Studio (`/certificates-admin`)**: Dedicated full-width SuperAdmin workspace (separate from the main `/admin` sidebar) for uploading PNG/JPG/WebP templates, interactive click-to-place Name, Extra Fields & QR coordinates, eligibility rules, editable `certificate-ready` email templates, chunked batch email dispatch (atomic `'sending'` claims), revocation/reinstatement, formula-safe CSV export, and audit logs.
-- **QR Ticket & Self-Serve Recovery (`/register/success/[teamId]`, `/find-registration`)**:
-  - Thermal receipt printer QR badge for `free` and `verified` teams, with persistent active-pass detection across sessions.
-  - `pending` and `rejected` teams never receive QR tokens until verified; `rejected` teams can resubmit a corrected UTR and screenshot atomically using their owning Google account.
-- **Organizer Portal (`/organizer`, `/organizer/teams`, `/organizer/certificates`)**:
-  - Spacious sidebar shell (desktop) and drawer (mobile), role-aware Ops Dashboard, Master-Detail Split Inspector on `/organizer/teams`, and permission-gated `/organizer/certificates` workspace (`manageCertificates`).
+- **Server-Rendered Auditorium Stage Display (`/live`) & Public Results (`/results`)**:
+  - **`/live`**: Dynamic Server Component that hydrates `FlipCountdown` directly from server time and active event timer on first paint (zero `"Stay tuned"` / `00:00:00` flash), automatically deriving live progress from `scheduledStart + durationMs` in IST.
+  - **`/results`**: Post-judging official winners & awards leaderboard page.
+- **Read-Only Interactive Organizer & Check-In Demo (`/demo`)**:
+  - Zero-login sandbox letting college organizers test team roster search, UPI payment verification, desk QR check-in (including the unpaid payment gate), and sample certificate rendering using mock data without touching the database.
+- **Organizer Portal (`/organizer`, `/organizer/teams`, `/organizer/certificates`) & Live Auto-Refresh**:
+  - **Approved-Organizer Google Sign-In**: Organizers approved by the Super Admin (`status === 'approved'`) can sign in at `/organizer/login` using **Continue with Google** (`POST /api/organizer/auth/google`) or username/email + password. Pending, rejected, suspended, or unknown accounts are strictly blocked server-side and audit-logged.
+  - **Visibility-Aware Live Auto-Refresh (`hooks/useLiveRefresh.ts`)**: `/admin/registrations`, `/admin`, `/organizer/teams`, and `/organizer` silently refresh every 10-15 seconds while the tab is visible (pausing automatically in hidden tabs to save Neon compute), refresh instantly on tab focus, keep open modals/drawers synced without spinner flicker, and toast when new teams register.
 - **Admin Operations Engine (`/admin/*`)**:
-  - Multi-edition event CMS, Paid Mode configuration, Email template editor with live preview and version history, Bulk email dispatch, Security & 2FA TOTP logs, **Delete All Registrations** bulk reset, and Hold-to-Delete safeguards.
-- **Privacy-Friendly Analytics**:
-  - Built-in Umami script integration in [app/layout.tsx](app/layout.tsx) for zero-cookie visitor insights.
+  - Multi-edition event CMS, Paid Mode configuration, Email template editor with live preview, version history, and **one-click 24h / 1h Event Day Reminder** dispatch, Better Auth **Student OAuth Session Audit & Revocation** + 2FA TOTP logs in `/admin/security`, **Delete All Registrations** bulk reset, and Hold-to-Delete safeguards.
+- **Privacy-Friendly Analytics & CI**:
+  - Built-in Umami script integration in [app/layout.tsx](app/layout.tsx), dynamic SEO (`app/sitemap.ts`, `app/robots.ts`), and GitHub Actions CI (`.github/workflows/ci.yml`) running `typecheck`, `test`, and `build`.
 - **Interactive 404 Mini-Game (`app/not-found.tsx`)**:
-  - "WARP DRIVE FAILURE" canvas hyperspace game with keyboard/mouse/touch controls, `prefers-reduced-motion` Calm Mode, and instant `[ ← HOME ]` escape hatch.
+  - "WARP DRIVE FAILURE" canvas hyperspace game with keyboard/mouse/touch controls, `prefers-reduced-motion` Calm Mode, and instant `[ <- HOME ]` escape hatch.
 
 ---
 
@@ -139,13 +148,14 @@ flowchart LR
 - `free` and `verified` teams check in normally and record individual member attendance.
 - `pending` and `rejected` teams are blocked (`403 PAYMENT_UNVERIFIED`) unless a **Super Admin** explicitly checks **Admin Override**, which is audit-logged.
 
-### 4. Organizer Roles & Granular RBAC
+### 4. Organizer Roles, Google Sign-In & Granular RBAC
 
 - Applicants sign up at `/organizer/signup` (selecting a preferred duty such as `Registration Desk` or `Finance & Payment Verification`).
 - Every new organizer starts as `status: 'pending'` with `managePayments: false` and `manageCertificates: false`.
-- **Only an Admin** in `/admin/organizers` can approve an organizer and grant granular permissions:
+- Once **approved by a Super Admin** in `/admin/organizers`, organizers can sign in at `/organizer/login` using either **Continue with Google** (`POST /api/organizer/auth/google`, verified email matched against `organizers.email`) or their username/email and password. Pending, rejected, suspended, or unknown accounts are strictly rejected.
+- **Only an Admin** in `/admin/organizers` can grant granular permissions:
   - `checkin`: Access `/checkin` scanner.
-  - `viewTeams`: Access `/organizer/teams` roster.
+  - `viewTeams`: Access `/organizer/teams` roster (with live 10s auto-refresh).
   - `viewContacts`: View unmasked student emails and phone numbers.
   - `managePayments`: Inspect signed screenshots, **verify** payments, **reject pending** payments, and send confirmation emails (capped at 3/day per team).
   - `manageCertificates`: Access `/organizer/certificates` to edit certificate layout/settings, revoke/reinstate certificates, export CSV, and trigger chunked certificate emails for the active event (global `EmailTemplate` editing stays SuperAdmin-only).
@@ -154,6 +164,7 @@ flowchart LR
 
 - Configured per event under **Admin -> Settings** (`enabled`, `confirmationMode: auto | manual`, `recipients: leader | all_members`, `dailyLimit`).
 - Templates (`confirmation`, `reminder`, `waitlist`, `update`, `custom`, `certificate-ready`) are edited with Markdown + safe HTML escaping (`lib/emailRender.ts`), live preview, and version history.
+- Includes one-click **Send 24h Reminder** and **Send 1h Reminder** actions in `/admin/emails` with dry-run recipient count confirmation.
 
 ---
 
@@ -161,19 +172,22 @@ flowchart LR
 
 | Route | Audience | Purpose |
 |---|---|---|
-| `/` | Public | Dark Architectural Studio homepage: 3D HeroBadge3D, ParticleCloak, Prizes, Tracks, Schedule, Rules, Coordinators, Sponsors, Gallery, CTA, Venue, FAQ, Footer |
-| `/tracks/[slug]` | Public | Detailed innovation track specification, problem context, judging criteria, and pre-filled Register link |
-| `/register` | Participants | Multi-step registration wizard (2-step Free / 3-step Paid) with Google Sign-In |
-| `/register/success/[teamId]` | Participants | Thermal receipt QR pass (`free`/`verified`), Pending notice, or Google-authenticated Resubmit form (`rejected`) |
-| `/find-registration` | Participants | Recover team pass or check payment status via Google Sign-In or Leader Email + Phone |
-| `/certificate` | Public | Standalone Certificate Portal: select edition, verify via Google or Email + Team ID, preview & download PNG / PDF |
+| `/` | Public | Dark Architectural Studio homepage: unified IST status, 3D HeroBadge3D, ParticleCloak, Prizes, Tracks, Schedule, Rules, Coordinators, Sponsors, Gallery, CTA, Venue, FAQ, Footer |
+| `/tracks/[slug]` | Public | Detailed innovation track specification, problem context (or IST release-date notice), judging criteria, and pre-filled Register link |
+| `/register` | Participants | Apple-HIG split-studio registration wizard (2-step Free / 3-step Paid) with live Builder Pass preview, track cards, year segmented control, and Google Sign-In |
+| `/register/success/[teamId]` | Participants | Thermal receipt QR pass (`free`/`verified`, cached offline via `public/sw.js`), Pending notice, or Google-authenticated Resubmit form (`rejected`) |
+| `/me` | Participants | Unified Participant Hub: active team registration, payment status, roster, QR pass link, and issued certificates |
+| `/find-registration` | Participants | Recover team pass or check payment status via Google Sign-In or Leader Email + Phone (linked from the bottom of the Google sign-in gate) |
+| `/certificate` | Public | Standalone Certificate Portal: select edition, verify via Google or Email + Team ID, or click **Preview Sample Certificate** (`?demo=1`) to download PNG / PDF |
 | `/verify/[certId]` | Public | Constant-time QR credential verification (`VERIFIED` / `REVOKED` / `INVALID`) |
-| `/auth/error` | Public | Branded Better Auth / Google OAuth error recovery page |
-| `/live` | Auditorium / Public | Synchronized full-screen flip-clock countdown with dynamic duration label (`8h`, `24h`, etc.) |
-| `/checkin` | Staff / Organizers | Camera QR scanner + multi-field manual search (Team ID, name, email, mobile) + member attendance checklist |
-| `/organizer/*` | Organizers | Sidebar operations console (`/organizer`, `/organizer/teams`, `/organizer/certificates`, `/organizer/profile`) |
-| `/certificates-admin` | Super Admin | Dedicated full-width Certificate Studio (template upload, click-to-place editor, chunked dispatch, CSV export, audit logs) |
-| `/admin/*` | Super Admin | Main Admin CMS (`/admin/content`, `tracks`, `schedule`, `prizes`, `faqs`, `sponsors`, `gallery`, `coordinators`), `branding`, `settings`, `registrations`, `emails`, `organizers`, `timer`, `editions`, `security` |
+| `/results` | Public | Official post-judging winners, awards, and final standings leaderboard |
+| `/demo` | Public / Evaluators | Read-only interactive Organizer, UPI Payment Review, and Desk QR Check-In sandbox with sample data |
+| `/auth/error` | Public | Branded Better Auth / Google OAuth error recovery page (`noindex`) |
+| `/live` | Auditorium / Public | Server-rendered full-screen flip-clock countdown (zero flash, IST-aware) with live announcements marquee |
+| `/checkin` | Staff / Organizers | Camera QR scanner + multi-field manual search (Team ID, name, email, mobile) + payment gate + member attendance checklist |
+| `/organizer/*` | Organizers | Approved-organizer portal (Google Sign-In + password login, live auto-refreshing `/organizer` & `/organizer/teams`, `/organizer/certificates`, `/organizer/profile`) |
+| `/certificates-admin` | Super Admin | Dedicated full-width Certificate Studio (`noindex`; template upload, click-to-place editor, chunked dispatch, CSV export, audit logs) |
+| `/admin/*` | Super Admin | Main Admin CMS (`/admin/content`, `tracks`, `schedule`, `prizes`, `faqs`, `sponsors`, `gallery`, `coordinators`), `branding`, `settings`, live auto-refreshing `registrations`, `emails` (with 24h/1h reminders), `organizers`, `timer`, `editions`, `security` (2FA + Better Auth session revocation) |
 
 ---
 
@@ -196,34 +210,43 @@ flowchart LR
 ## Project Structure
 
 ```text
+├── .github/workflows/ci.yml             # GitHub Actions CI (typecheck, test, build)
 ├── app/
 │   ├── page.tsx                         # Dark Architectural Studio homepage (HeroBadge3D + white ParticleCloak)
 │   ├── not-found.tsx                    # "WARP DRIVE FAILURE" 404 mini-game + Calm Mode
+│   ├── sitemap.ts & robots.ts           # Dynamic SEO sitemap & robots rules
 │   ├── auth/error/page.tsx              # Production OAuth error page
-│   ├── live/page.tsx                    # Synchronized stage countdown
-│   ├── certificate/page.tsx             # Public certificate lookup & PNG/PDF download portal
+│   ├── demo/page.tsx                    # Read-only interactive Organizer & Check-In sandbox
+│   ├── live/page.tsx                    # Server-rendered auditorium stage countdown
+│   ├── me/page.tsx                      # Unified Participant Hub (pass, status, certificates)
+│   ├── results/page.tsx                 # Public post-judging leaderboard & winners page
+│   ├── certificate/page.tsx             # Public certificate lookup, sample preview & PNG/PDF download
 │   ├── verify/[certId]/page.tsx         # Public constant-time QR credential verification
 │   ├── certificates-admin/page.tsx      # Standalone SuperAdmin Certificate Studio
-│   ├── register/                        # Multi-step wizard & /success/[teamId] pass/resubmit
+│   ├── register/                        # Apple-HIG split-studio wizard & /success/[teamId] pass/resubmit
 │   ├── find-registration/page.tsx       # Self-serve ticket & status lookup
-│   ├── tracks/[slug]/page.tsx           # Dedicated track detail page
+│   ├── tracks/[slug]/page.tsx           # Dedicated track detail page with release-date fallback
 │   ├── checkin/page.tsx                 # Staff QR scanner & payment gate
-│   ├── organizer/                       # Login, signup, dashboard, teams inspector & /certificates
-│   ├── admin/                           # TOTP-protected Admin CMS & operations suite
-│   └── api/                             # Public, staff, organizer, and admin route handlers
+│   ├── organizer/                       # Google + password login, signup, live dashboard, teams & /certificates
+│   ├── admin/                           # TOTP-protected Admin CMS, live registrations & session audit
+│   └── api/                             # Public, staff, organizer (incl. Google auth), and admin route handlers
 ├── components/
 │   ├── public/home/                     # SwissHeader, HeroBadge3D, ParticleCloak, SwissHero, SwissFooter, etc.
-│   ├── public/                          # FlipCountdown, GoogleSignInButton, Navbar, Footer
+│   ├── public/                          # FlipCountdown, LiveStageClient, GoogleSignInButton, Navbar, Footer
+│   ├── register/                        # AuthGate, Field, MemberCard, PassPreview, PaymentStep, StepProgress, TrackPicker, YearSegmented
 │   ├── 404/                             # WarpIntro, WarpGame, warpEngine, GameOver, sound
 │   └── shared/                          # CertificateCanvas, CertificateConsole, ReceiptPrinter, CheckinScanner, ImageUpload
+├── hooks/
+│   └── useLiveRefresh.ts                # Visibility-aware silent live sync for admin & organizer consoles
 ├── db/
 │   ├── index.ts                         # Neon Postgres pool & Drizzle client
-│   └── schema.ts                        # Drizzle schema + Better Auth tables & relations()
-├── lib/                                 # auth, betterAuth, betterAuthClient, certificate, certificates-service, cloudinary, emailRender, googleAuth, mailer, permissions, rateLimit
-├── public/                              # Favicons, robots.txt, sitemap.xml, og-image
+│   └── schema.ts                        # Drizzle schema + Better Auth tables, rate_limit & relations()
+├── lib/                                 # auth, betterAuth, betterAuthClient, certificate, certificates-service, cloudinary, emailRender, eventStatus, googleAuth, mailer, permissions, rateLimit, timer, zodResolver
+├── public/                              # Favicons, sw.js (offline QR ticket cache), og-image
 └── scripts/
     ├── seed.ts                          # Demo HackX 2026 dataset seeder
-    └── test-certificates.ts             # Certificate security, concurrency & eligibility test suite
+    ├── test-certificates.ts             # Certificate security, concurrency & eligibility test suite
+    └── smoke-test.ts                    # Public route & SEO smoke tests
 ```
 
 ---
@@ -313,9 +336,11 @@ pnpm run dev
 ```
 Open [http://localhost:3000](http://localhost:3000).
 
-To run the certificate verification & concurrency tests:
+To run typechecking, certificate unit tests, and route smoke tests:
 ```bash
-npx tsx scripts/test-certificates.ts
+pnpm run typecheck
+pnpm run test
+BASE_URL=http://localhost:3000 pnpm run smoke
 ```
 
 ### 6. First-Time Admin Enrollment (`/admin/setup`)
