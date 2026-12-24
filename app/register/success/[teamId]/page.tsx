@@ -185,6 +185,8 @@ function RegisterSuccessContent() {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMountedRef = useRef(true);
+  const hasPlayedPrintRef = useRef(false);
+  const loadedKeyRef = useRef<string | null>(null);
 
   const clearPrintTimers = () => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -208,6 +210,11 @@ function RegisterSuccessContent() {
   const activeToken = queryToken || resolvedToken;
 
   useEffect(() => {
+    hasPlayedPrintRef.current = false;
+    loadedKeyRef.current = null;
+  }, [teamId, activeToken]);
+
+  useEffect(() => {
     if (typeof window !== 'undefined' && 'serviceWorker' in navigator && activeToken) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
@@ -228,7 +235,9 @@ function RegisterSuccessContent() {
   const loadByToken = useCallback(
     async (tokenToUse: string, silent = false) => {
       if (!teamId) return;
-      if (!silent) setLoading(true);
+      const lookupKey = `${teamId}:${tokenToUse}`;
+      const alreadyLoaded = loadedKeyRef.current === lookupKey;
+      if (!silent && !alreadyLoaded) setLoading(true);
       try {
         const res = await fetch(
           `/api/public/team-lookup?teamId=${encodeURIComponent(teamId)}&token=${encodeURIComponent(tokenToUse)}`,
@@ -275,6 +284,7 @@ function RegisterSuccessContent() {
         if (data.eventName) {
           setEventName(data.eventName);
         }
+        loadedKeyRef.current = lookupKey;
         setPaymentView(null);
         setError(null);
         setSessionNeedsSignIn(false);
@@ -282,7 +292,9 @@ function RegisterSuccessContent() {
         setQrDataUrl(qrUrl);
         setLoading(false);
 
-        if (!silent || stage === 'processing') {
+        if (!hasPlayedPrintRef.current) {
+          hasPlayedPrintRef.current = true;
+          clearPrintTimers();
           timerRef.current = setTimeout(() => {
             if (!isMountedRef.current) return;
             setStage('printing');
@@ -299,7 +311,7 @@ function RegisterSuccessContent() {
         }
       }
     },
-    [teamId, stage]
+    [teamId]
   );
 
   const fetchLiveStatus = useCallback(
