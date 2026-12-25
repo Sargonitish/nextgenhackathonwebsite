@@ -133,6 +133,11 @@ export default async function TrackDetailPage({
   const trackNum = String(index + 1).padStart(2, '0');
   const displayTitle = plainEvent?.content?.heroTitle || plainEvent?.name || 'HACKX 2026';
   const sections = plainEvent?.branding?.sections || {};
+  const navSections = {
+    ...sections,
+    sponsors: sections.sponsors !== false && (plainEvent?.sponsors?.length ?? 0) > 0,
+    gallery: sections.gallery !== false && (plainEvent?.gallery?.length ?? 0) > 0,
+  };
   const registrationOpen = plainEvent?.settings?.registrationOpen ?? true;
   const deadlinePassed = Boolean(
     plainEvent?.settings?.registrationDeadline &&
@@ -173,7 +178,7 @@ export default async function TrackDetailPage({
       <Navbar
         eventName={displayTitle}
         logoUrl={plainEvent?.branding?.logoUrl}
-        sections={sections}
+        sections={navSections}
         registrationOpen={registrationOpen}
       />
 

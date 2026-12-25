@@ -37,7 +37,7 @@ export function SwissPrizesSection({
     <section id="prizes" className="border-b border-rule scroll-mt-28 md:scroll-mt-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-8 py-14 sm:py-20">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-          <div className="lg:col-span-5">
+          <div id="about" className="lg:col-span-5 scroll-mt-28 md:scroll-mt-20">
             <h2 className="font-grotesk text-3xl sm:text-5xl font-bold tracking-tight mb-4">
               {aboutTitle || 'Ignite The Spark of Creation'}
             </h2>

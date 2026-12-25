@@ -74,7 +74,7 @@ export function SwissCoordinatorsSection({
   return (
     <section id="contact" className="border-b border-rule scroll-mt-28 md:scroll-mt-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-8 py-14 sm:py-20">
-        <div className="max-w-2xl mb-10">
+        <div id="coordinators" className="max-w-2xl mb-10 scroll-mt-28 md:scroll-mt-20">
           <h2 className="font-grotesk text-3xl sm:text-5xl font-bold tracking-tight text-ink mb-3">
             Coordinators and Organizers
           </h2>
@@ -158,7 +158,7 @@ export function SwissCoordinatorsSection({
         )}
 
         {showOrganizers && organizers.length > 0 && (
-          <div className="border-t border-rule pt-8">
+          <div id="organizers" className="border-t border-rule pt-8 scroll-mt-28 md:scroll-mt-20">
             <h3 className="font-grotesk text-2xl sm:text-3xl font-bold text-ink mb-6">
               Organizing Committee
             </h3>

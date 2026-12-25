@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, type MouseEvent as ReactMouseEvent } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { usePathname } from 'next/navigation';
 import { Menu, X, ChevronDown, QrCode, LogOut, Ticket, Sparkles, Check } from 'lucide-react';
 import { useStudentAuth } from '@/context/StudentAuthContext';
 import { toast } from 'sonner';
@@ -28,6 +29,9 @@ export default function Navbar({
   const moreRef = useRef<HTMLDivElement>(null);
   const navContainerRef = useRef<HTMLElement>(null);
   const scrollBarRef = useRef<HTMLDivElement>(null);
+
+  const pathname = usePathname();
+  const isHome = pathname === '/';
 
   const { user, ticket, logout } = useStudentAuth();
   const { contextSafe } = useGSAP(
@@ -61,15 +65,15 @@ export default function Navbar({
   );
 
   const handleAnchorClick = contextSafe(
-    (e: ReactMouseEvent<HTMLAnchorElement>, href: string) => {
+    (e: ReactMouseEvent<HTMLAnchorElement>, hash: string) => {
       setMoreOpen(false);
       setMobileMenuOpen(false);
-      if (!href.startsWith('#')) return;
-      const targetEl = document.querySelector(href);
+      if (!isHome || !hash.startsWith('#')) return;
+      const targetEl = document.querySelector(hash);
       if (!targetEl) return;
       e.preventDefault();
       if (typeof window !== 'undefined') {
-        window.history.replaceState(null, '', href);
+        window.history.replaceState(null, '', hash);
       }
       if (prefersReducedMotion()) {
         targetEl.scrollIntoView({ behavior: 'auto' });
@@ -116,24 +120,27 @@ export default function Navbar({
 
   // Dynamically filter links according to sections configured in Admin Portal
   const allLinks = [
-    { label: 'About', href: '#about', show: sections.about !== false },
-    { label: 'Tracks', href: '#tracks', show: sections.tracks !== false },
-    { label: 'Schedule', href: '#schedule', show: sections.schedule !== false },
-    { label: 'Prizes', href: '#prizes', show: sections.prizes !== false },
-    { label: 'Rules', href: '#rules', show: sections.rules !== false },
-    { label: 'Coordinators', href: '#coordinators', show: sections.coordinators !== false },
-    { label: 'Organizers', href: '#organizers', show: sections.organizers !== false },
-    { label: 'Sponsors', href: '#sponsors', show: sections.sponsors !== false },
-    { label: 'Gallery', href: '#gallery', show: sections.gallery !== false },
-    { label: 'FAQs', href: '#faqs', show: sections.faq !== false },
-    { label: 'Venue', href: '#venue', show: sections.venue !== false },
-  ];
+    { label: 'About', hash: '#about', show: sections.about !== false },
+    { label: 'Tracks', hash: '#tracks', show: sections.tracks !== false },
+    { label: 'Schedule', hash: '#schedule', show: sections.schedule !== false },
+    { label: 'Prizes', hash: '#prizes', show: sections.prizes !== false },
+    { label: 'Rules', hash: '#rules', show: sections.rules !== false },
+    { label: 'Coordinators', hash: '#coordinators', show: sections.coordinators !== false },
+    { label: 'Organizers', hash: '#organizers', show: sections.organizers !== false },
+    { label: 'Sponsors', hash: '#sponsors', show: sections.sponsors !== false },
+    { label: 'Gallery', hash: '#gallery', show: sections.gallery !== false },
+    { label: 'FAQs', hash: '#faq', show: sections.faq !== false },
+    { label: 'Venue', hash: '#venue', show: sections.venue !== false },
+  ].map((item) => ({
+    ...item,
+    href: isHome ? item.hash : `/${item.hash}`,
+  }));
 
   const links = allLinks.filter((l) => l.show);
 
-  const primaryAnchors = new Set(['#about', '#tracks', '#schedule', '#prizes', '#coordinators', '#faqs']);
-  const primaryLinks = links.filter((l) => primaryAnchors.has(l.href));
-  const moreLinks = links.filter((l) => !primaryAnchors.has(l.href));
+  const primaryAnchors = new Set(['#about', '#tracks', '#schedule', '#prizes', '#coordinators', '#faq']);
+  const primaryLinks = links.filter((l) => primaryAnchors.has(l.hash));
+  const moreLinks = links.filter((l) => !primaryAnchors.has(l.hash));
 
   return (
     <>
@@ -162,14 +169,14 @@ export default function Navbar({
           {/* Desktop Nav Links */}
           <nav aria-label="Primary" className="hidden md:flex items-center gap-6 font-mono text-xs">
             {primaryLinks.map((link) => (
-              <a
+              <Link
                 key={link.label}
                 href={link.href}
-                onClick={(e) => handleAnchorClick(e, link.href)}
+                onClick={(e) => handleAnchorClick(e, link.hash)}
                 className="text-offwhite/80 hover:text-yellow transition-colors tracking-wide uppercase"
               >
                 {link.label}
-              </a>
+              </Link>
             ))}
 
             {moreLinks.length > 0 && (
@@ -195,15 +202,15 @@ export default function Navbar({
                     className="absolute left-0 mt-3 w-48 bg-navy border border-line shadow-hard-sm py-1.5 z-50"
                   >
                     {moreLinks.map((link) => (
-                      <a
+                      <Link
                         key={link.label}
                         href={link.href}
                         role="menuitem"
-                        onClick={(e) => handleAnchorClick(e, link.href)}
+                        onClick={(e) => handleAnchorClick(e, link.hash)}
                         className="block px-4 py-2 text-offwhite/80 hover:text-yellow hover:bg-white/[0.04] transition-colors uppercase tracking-wide"
                       >
                         {link.label}
-                      </a>
+                      </Link>
                     ))}
                   </div>
                 )}
@@ -386,14 +393,14 @@ export default function Navbar({
         <div className="fixed inset-0 top-16 z-40 bg-navy flex flex-col justify-between p-6 font-mono md:hidden animate-fade-in overflow-y-auto">
           <nav className="flex flex-col gap-5 pt-4">
             {links.map((link) => (
-              <a
+              <Link
                 key={link.label}
                 href={link.href}
-                onClick={(e) => handleAnchorClick(e, link.href)}
+                onClick={(e) => handleAnchorClick(e, link.hash)}
                 className="text-xl font-display font-bold text-offwhite hover:text-yellow transition-colors"
               >
                 {link.label}
-              </a>
+              </Link>
             ))}
           </nav>
 

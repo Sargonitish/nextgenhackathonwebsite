@@ -40,7 +40,7 @@ export function SwissSponsorsGallery({
     <section className="border-b border-rule">
       <div className="mx-auto max-w-7xl px-4 sm:px-8 py-14 sm:py-20 space-y-16">
         {showSponsors && sortedSponsors.length > 0 && (
-          <div>
+          <div id="sponsors" className="scroll-mt-28 md:scroll-mt-20">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
               <h2 className="font-grotesk text-3xl sm:text-5xl font-bold tracking-tight">
                 Sponsors and Partners
@@ -94,7 +94,7 @@ export function SwissSponsorsGallery({
         )}
 
         {showGallery && sortedGallery.length > 0 && (
-          <div>
+          <div id="gallery" className="scroll-mt-28 md:scroll-mt-20">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
               <h2 className="font-grotesk text-3xl sm:text-5xl font-bold tracking-tight">
                 Inside the Arena
