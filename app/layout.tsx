@@ -5,6 +5,7 @@ import { getActiveEvent } from '@/lib/activeEvent';
 import { Toaster } from 'sonner';
 import { StudentAuthProvider } from '@/context/StudentAuthContext';
 import ClarityScript from '@/components/shared/ClarityScript';
+import GlobalSiteFooter from '@/components/public/GlobalSiteFooter';
 import {
   DEFAULT_SEO,
   GSC_VERIFICATION_TOKEN,
@@ -144,6 +145,9 @@ export default async function RootLayout({
   }
 
   const jsonLd = generateEventJsonLd(event);
+  const plainEvent = event ? JSON.parse(JSON.stringify(event)) : null;
+  const showGlobalFooter = Boolean(plainEvent && plainEvent.branding?.sections?.contact !== false);
+  const footerEventName = plainEvent?.name || 'HackX 2026';
 
   return (
     <html lang="en-IN" className={`dark ${spaceGrotesk.variable} ${inter.variable}`}>
@@ -170,7 +174,19 @@ export default async function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-navy text-offwhite antialiased selection:bg-yellow selection:text-navy">
-        <StudentAuthProvider>{children}</StudentAuthProvider>
+        <StudentAuthProvider>
+          {children}
+          {showGlobalFooter && (
+            <GlobalSiteFooter
+              eventName={footerEventName}
+              venueName={plainEvent?.content?.venueName}
+              venueAddress={plainEvent?.content?.venueAddress}
+              contactEmail={plainEvent?.content?.contactEmail}
+              socials={plainEvent?.content?.socials}
+              builtBy={plainEvent?.content?.builtBy}
+            />
+          )}
+        </StudentAuthProvider>
         <Toaster position="top-right" richColors theme="dark" />
         <ClarityScript />
       </body>

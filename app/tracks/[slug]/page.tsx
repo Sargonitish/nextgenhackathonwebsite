@@ -33,7 +33,6 @@ import {
 import BlueprintBackground from '@/components/public/BlueprintBackground';
 import CustomCursor from '@/components/public/CustomCursor';
 import Navbar from '@/components/public/Navbar';
-import Footer from '@/components/public/Footer';
 
 export const dynamic = 'force-dynamic';
 
@@ -464,16 +463,6 @@ export default async function TrackDetailPage({
           )}
         </div>
       </main>
-
-      {sections.contact !== false && (
-        <Footer
-          eventName={displayTitle}
-          contactEmail={plainEvent?.content?.contactEmail}
-          socials={plainEvent?.content?.socials}
-          madeBy={plainEvent?.content?.madeBy || 'Made by students for builders worldwide'}
-          builtBy={plainEvent?.content?.builtBy}
-        />
-      )}
     </div>
   );
 }

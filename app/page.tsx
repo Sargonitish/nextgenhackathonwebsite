@@ -21,7 +21,6 @@ import {
   type OrganizerItem,
 } from '@/components/public/home/SwissContactVenue';
 import { SwissSponsorsGallery } from '@/components/public/home/SwissSponsorsGallery';
-import SwissFooter from '@/components/public/home/SwissFooter';
 import ParticleCloak from '@/components/public/home/ParticleCloak';
 import { formatFeeLabel } from '@/lib/payment';
 
@@ -235,17 +234,6 @@ export default async function HomePage() {
           />
         )}
       </main>
-
-      {sections.contact !== false && (
-        <SwissFooter
-          eventName={displayName}
-          venueName={plainEvent.content?.venueName}
-          venueAddress={plainEvent.content?.venueAddress}
-          contactEmail={plainEvent.content?.contactEmail}
-          socials={plainEvent.content?.socials}
-          builtBy={plainEvent.content?.builtBy}
-        />
-      )}
       </div>
     </div>
   );

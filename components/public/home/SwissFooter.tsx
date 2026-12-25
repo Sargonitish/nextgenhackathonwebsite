@@ -158,7 +158,7 @@ export default function SwissFooter({
   const wordmark = buildWordmark(eventName);
 
   return (
-    <div className="relative z-20 -mt-px border-t border-rule w-full">
+    <div className="relative z-20 -mt-px border-t border-rule w-full print:hidden">
       <DoodleCrewFooter
         wordmark={wordmark}
         brand={eventName}
