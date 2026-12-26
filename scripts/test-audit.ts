@@ -29,6 +29,13 @@ import {
   participantReviewSubmitSchema,
   toPublicReviewCard,
 } from '../lib/reviews';
+import {
+  classifySmtpError,
+  executeSendWithFailover,
+  parseConfiguredMailSenders,
+  selectCandidateSenders,
+  type MailSenderStateRecord,
+} from '../lib/mailSenders';
 
 function makeValidMember(index: number) {
   return {
@@ -554,6 +561,158 @@ async function runAuditChecks() {
     }).success,
     false
   );
+
+  console.log('6d. Testing lib/mailSenders.ts parsing, email selection, and all 5 failover rows...');
+  const parsedSenders = parseConfiguredMailSenders({
+    SMTP_HOST: 'smtp.gmail.com',
+    SMTP_PORT: '465',
+    SMTP_USER: 'primary@gmail.com',
+    SMTP_PASS: 'app-pass-1',
+    SMTP_USER_2: 'backup2@gmail.com',
+    SMTP_PASS_2: 'app-pass-2',
+    SMTP_LABEL_2: 'Backup Two',
+    SMTP_USER_3: 'incomplete@gmail.com',
+    // missing SMTP_PASS_3 -> must be skipped
+    SMTP_HOST_4: 'smtp.zoho.com',
+    SMTP_PORT_4: '587',
+    SMTP_USER_4: 'zoho4@example.com',
+    SMTP_PASS_4: 'app-pass-4',
+  });
+  assert.equal(parsedSenders.length, 3);
+  assert.equal(parsedSenders[0].user, 'primary@gmail.com');
+  assert.equal(parsedSenders[1].host, 'smtp.gmail.com');
+  assert.equal(parsedSenders[1].label, 'Backup Two');
+  assert.equal(parsedSenders[2].host, 'smtp.zoho.com');
+  assert.equal(parsedSenders[2].port, 587);
+
+  // Selection by email (never by index), falling back to slot 1 if removed
+  const orderedFrom2 = selectCandidateSenders({
+    senders: parsedSenders,
+    activeSenderEmail: 'BACKUP2@gmail.com',
+    autoFailover: true,
+  });
+  assert.deepEqual(
+    orderedFrom2.map((s) => s.user),
+    ['backup2@gmail.com', 'zoho4@example.com', 'primary@gmail.com']
+  );
+  const fallbackRemoved = selectCandidateSenders({
+    senders: parsedSenders,
+    activeSenderEmail: 'deleted@gmail.com',
+    autoFailover: false,
+  });
+  assert.deepEqual(
+    fallbackRemoved.map((s) => s.user),
+    ['primary@gmail.com']
+  );
+
+  // Strict SMTP classification (must NOT match loose words like "quota" or "450" alone)
+  assert.equal(
+    classifySmtpError({ responseCode: 550, response: '550 5.1.1 User unknown; quota note' }).category,
+    'invalid_recipient'
+  );
+  assert.equal(
+    classifySmtpError({ responseCode: 550, response: '550 5.4.5 Daily user sending limit exceeded' }).category,
+    'daily_limit'
+  );
+  assert.equal(classifySmtpError({ code: 'EAUTH', responseCode: 535 }).category, 'auth_failed');
+  assert.equal(classifySmtpError({ responseCode: 421, response: '421 4.7.0 Try again later' }).category, 'temp_error');
+  assert.equal(classifySmtpError({ code: 'ETIMEDOUT', command: 'DATA' }).category, 'delivery_unknown');
+
+  // Mocked-transport failover tests for ALL 5 table rows
+  const twoSenders = parsedSenders.slice(0, 2);
+  const runMockFailover = async (
+    behavior: (senderEmail: string) => Promise<{ messageId?: string }>,
+    initialSent: Record<string, number> = {}
+  ) => {
+    const states = new Map<string, MailSenderStateRecord>();
+    const attempted: string[] = [];
+    const res = await executeSendWithFailover({
+      senders: twoSenders,
+      activeSenderEmail: 'primary@gmail.com',
+      autoFailover: true,
+      dailyLimit: 450,
+      recipientCount: 1,
+      nowMs: 1_700_000_000_000,
+      getSentLast24h: async (email) => initialSent[email] || 0,
+      getSenderState: async (email) => states.get(email) || null,
+      setSenderState: async (email, patch) => {
+        states.set(email, { senderEmail: email, ...patch });
+      },
+      sendWithSender: async (sender) => {
+        attempted.push(sender.user);
+        return behavior(sender.user);
+      },
+    });
+    return { res, states, attempted };
+  };
+
+  // Row 1: Auth failure -> mark sender 1 broken, try sender 2 -> succeeds
+  const row1 = await runMockFailover(async (email) => {
+    if (email === 'primary@gmail.com') {
+      throw Object.assign(new Error('Invalid login'), { code: 'EAUTH', responseCode: 535 });
+    }
+    return { messageId: 'msg-auth-failover' };
+  });
+  assert.equal(row1.res.ok, true);
+  assert.equal(row1.res.senderEmail, 'backup2@gmail.com');
+  assert.equal(row1.res.failoverUsed, true);
+  assert.equal(row1.states.get('primary@gmail.com')?.broken, true);
+  assert.deepEqual(row1.attempted, ['primary@gmail.com', 'backup2@gmail.com']);
+
+  // Row 2: 550 5.4.5 daily limit -> long cooldown, try sender 2 -> succeeds
+  const row2 = await runMockFailover(async (email) => {
+    if (email === 'primary@gmail.com') {
+      throw Object.assign(new Error('550 5.4.5 Daily user sending limit exceeded'), {
+        responseCode: 550,
+        response: '550 5.4.5 Daily user sending limit exceeded',
+      });
+    }
+    return { messageId: 'msg-limit-failover' };
+  });
+  assert.equal(row2.res.ok, true);
+  assert.equal(row2.res.senderEmail, 'backup2@gmail.com');
+  assert.equal(row2.states.get('primary@gmail.com')?.broken, false);
+  assert.ok((row2.states.get('primary@gmail.com')?.cooldownUntil?.getTime() || 0) > 1_700_000_000_000 + 60 * 60 * 1000);
+
+  // Row 3: Temp rejection (421) -> short cooldown, try sender 2 -> succeeds
+  const row3 = await runMockFailover(async (email) => {
+    if (email === 'primary@gmail.com') {
+      throw Object.assign(new Error('421 Temporary failure'), { responseCode: 421 });
+    }
+    return { messageId: 'msg-temp-failover' };
+  });
+  assert.equal(row3.res.ok, true);
+  assert.equal(row3.res.senderEmail, 'backup2@gmail.com');
+  assert.ok((row3.states.get('primary@gmail.com')?.cooldownUntil?.getTime() || 0) > 1_700_000_000_000);
+
+  // Row 4: Invalid recipient (550 5.1.1) -> fail immediately, NO cooldown, NO retry
+  const row4 = await runMockFailover(async () => {
+    throw Object.assign(new Error('User unknown'), {
+      responseCode: 550,
+      response: '550 5.1.1 The email account does not exist',
+    });
+  });
+  assert.equal(row4.res.ok, false);
+  assert.equal(row4.res.category, 'invalid_recipient');
+  assert.deepEqual(row4.attempted, ['primary@gmail.com']);
+  assert.equal(row4.states.has('primary@gmail.com'), false);
+
+  // Row 5: Timeout/drop during DATA -> delivery_unknown, DO NOT retry
+  const row5 = await runMockFailover(async () => {
+    throw Object.assign(new Error('Socket timeout'), { code: 'ETIMEDOUT', command: 'DATA' });
+  });
+  assert.equal(row5.res.ok, false);
+  assert.equal(row5.res.reason, 'DELIVERY_UNKNOWN');
+  assert.deepEqual(row5.attempted, ['primary@gmail.com']);
+
+  // All senders exhausted -> returns DAILY_LIMIT
+  const rowAllExhausted = await runMockFailover(
+    async () => ({ messageId: 'should-not-run' }),
+    { 'primary@gmail.com': 450, 'backup2@gmail.com': 450 }
+  );
+  assert.equal(rowAllExhausted.res.ok, false);
+  assert.equal(rowAllExhausted.res.reason, 'DAILY_LIMIT');
+  assert.deepEqual(rowAllExhausted.attempted, []);
 
   console.log('7. Running static hygiene scan (0 native select, 0 emojis, 0 em/en-dashes)...');
   const rootDir = process.cwd();

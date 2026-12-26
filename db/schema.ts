@@ -203,6 +203,8 @@ export interface EventEmailSettings {
   replyTo: string | null;
   dailyLimit: number;
   eventDateText?: string;
+  activeSenderEmail?: string | null;
+  autoFailover?: boolean;
 }
 
 export interface EventBulkEmailJob {
@@ -532,7 +534,7 @@ export const emailLogs = pgTable(
     error: text('error'),
     messageId: text('message_id'),
     triggeredBy: jsonb('triggered_by')
-      .$type<{ type: 'auto' | 'admin' | 'system'; id: string; name: string }>()
+      .$type<{ type: 'auto' | 'admin' | 'system'; id: string; name: string; senderEmail?: string }>()
       .notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -778,3 +780,11 @@ export const eventReviews = pgTable(
     index('event_reviews_event_public_idx').on(t.eventId, t.published, t.featured),
   ]
 );
+
+export const mailSenderState = pgTable('mail_sender_state', {
+  senderEmail: text('sender_email').primaryKey(),
+  broken: boolean('broken').notNull().default(false),
+  cooldownUntil: timestamp('cooldown_until', { withTimezone: true }),
+  lastError: text('last_error'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

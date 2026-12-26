@@ -195,8 +195,18 @@ export async function PATCH(
         recipients: data.recipients === 'all_members' ? 'all_members' : 'leader',
         senderName: String(data.senderName || 'HACKX 2026 Team').trim().slice(0, 80),
         replyTo: data.replyTo ? String(data.replyTo).trim() : null,
-        dailyLimit: Math.min(500, Math.max(1, Number(data.dailyLimit) || 450)),
+        dailyLimit: Math.min(2000, Math.max(1, Number(data.dailyLimit) || 450)),
         eventDateText: String(data.eventDateText || '').trim().slice(0, 100),
+        activeSenderEmail:
+          data.activeSenderEmail !== undefined
+            ? data.activeSenderEmail
+              ? String(data.activeSenderEmail).trim()
+              : null
+            : (event.emailSettings?.activeSenderEmail ?? null),
+        autoFailover:
+          data.autoFailover !== undefined
+            ? Boolean(data.autoFailover)
+            : (event.emailSettings?.autoFailover ?? true),
       };
     } else if (section in EVENT_LIST_SECTION_SCHEMAS) {
       const listSchema =

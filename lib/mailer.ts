@@ -1,17 +1,22 @@
 import nodemailer, { Transporter } from 'nodemailer';
 import QRCode from 'qrcode';
-import { and, eq } from 'drizzle-orm';
-import { db, emailLogs, emailTemplates } from '@/db';
-import { EmailTemplateKey, ensureDefaultTemplates, getTodaySentCount } from './dbHelpers';
+import { and, eq, gte, sql } from 'drizzle-orm';
+import { db, emailLogs, emailTemplates, events, mailSenderState } from '@/db';
+import { EmailTemplateKey, ensureDefaultTemplates } from './dbHelpers';
 import { renderEmailFromTemplate, escapeHtml } from './emailRender';
 import { getSiteUrl } from './siteUrl';
 import { checkRateLimit } from './rateLimit';
+import {
+  type ConfiguredMailSender,
+  type MailSenderStateRecord,
+  type PublicMailSenderStatus,
+  executeSendWithFailover,
+  parseConfiguredMailSenders,
+} from './mailSenders';
 
 declare global {
   // eslint-disable-next-line no-var
-  var _smtpTransporter: Transporter | undefined;
-  // eslint-disable-next-line no-var
-  var _smtpConfigKey: string | undefined;
+  var _smtpTransporters: Map<string, Transporter> | undefined;
   // eslint-disable-next-line no-var
   var _adminDigestQueue:
     | {
@@ -28,37 +33,210 @@ declare global {
     | undefined;
 }
 
-export function isMailConfigured(): boolean {
-  return Boolean(
-    process.env.SMTP_HOST?.trim() &&
-      process.env.SMTP_USER?.trim() &&
-      process.env.SMTP_PASS?.trim()
-  );
+export function getConfiguredMailSenders(): ConfiguredMailSender[] {
+  return parseConfiguredMailSenders(process.env);
 }
 
-function getTransporter(): Transporter | null {
-  if (!isMailConfigured()) return null;
+export function isMailConfigured(): boolean {
+  return getConfiguredMailSenders().length > 0;
+}
 
-  const host = process.env.SMTP_HOST!.trim();
-  const port = Number(process.env.SMTP_PORT) || 465;
-  const user = process.env.SMTP_USER!.trim();
-  const pass = process.env.SMTP_PASS!.trim();
-  const configKey = `${host}:${port}:${user}:${pass.slice(0, 4)}`;
-
-  if (!global._smtpTransporter || global._smtpConfigKey !== configKey) {
-    global._smtpTransporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: port === 465,
-      auth: { user, pass },
+function getTransporterForSender(sender: ConfiguredMailSender): Transporter {
+  if (!global._smtpTransporters) {
+    global._smtpTransporters = new Map<string, Transporter>();
+  }
+  const key = `${sender.host}:${sender.port}:${sender.emailLower}:${sender.pass.slice(0, 4)}`;
+  let transporter = global._smtpTransporters.get(key);
+  if (!transporter) {
+    transporter = nodemailer.createTransport({
+      host: sender.host,
+      port: sender.port,
+      secure: sender.port === 465,
+      auth: { user: sender.user, pass: sender.pass },
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 20_000,
     });
-    global._smtpConfigKey = configKey;
+    global._smtpTransporters.set(key, transporter);
+  }
+  return transporter;
+}
+
+/**
+ * Counts RECIPIENTS sent over a rolling 24-hour window, per sender email, across ALL events.
+ * Legacy email_logs rows without triggered_by->>'senderEmail' are attributed to Slot 1.
+ */
+export async function getRolling24hRecipientCountsBySender(): Promise<Map<string, number>> {
+  const senders = getConfiguredMailSenders();
+  const slot1Email = senders[0]?.emailLower || '';
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+  const rows = await db
+    .select({
+      senderEmail: sql<string | null>`lower(trim(${emailLogs.triggeredBy}->>'senderEmail'))`,
+      recipientCount: sql<number>`coalesce(sum(jsonb_array_length(${emailLogs.to})), 0)::int`,
+    })
+    .from(emailLogs)
+    .where(and(eq(emailLogs.status, 'sent'), gte(emailLogs.createdAt, since)))
+    .groupBy(sql`lower(trim(${emailLogs.triggeredBy}->>'senderEmail'))`);
+
+  const counts = new Map<string, number>();
+  for (const r of rows) {
+    const emailKey = r.senderEmail || slot1Email;
+    if (!emailKey) continue;
+    counts.set(emailKey, (counts.get(emailKey) || 0) + Number(r.recipientCount || 0));
+  }
+  return counts;
+}
+
+async function getDbSenderState(senderEmailLower: string): Promise<MailSenderStateRecord | null> {
+  try {
+    const rows = await db
+      .select()
+      .from(mailSenderState)
+      .where(eq(mailSenderState.senderEmail, senderEmailLower))
+      .limit(1);
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      senderEmail: row.senderEmail,
+      broken: row.broken,
+      cooldownUntil: row.cooldownUntil,
+      lastError: row.lastError,
+      updatedAt: row.updatedAt,
+    };
+  } catch (err) {
+    console.error('Failed to read mail_sender_state:', err);
+    return null;
+  }
+}
+
+async function setDbSenderState(
+  senderEmailLower: string,
+  patch: { broken: boolean; cooldownUntil: Date | null; lastError: string | null }
+): Promise<void> {
+  try {
+    await db
+      .insert(mailSenderState)
+      .values({
+        senderEmail: senderEmailLower,
+        broken: patch.broken,
+        cooldownUntil: patch.cooldownUntil,
+        lastError: patch.lastError,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: mailSenderState.senderEmail,
+        set: {
+          broken: patch.broken,
+          cooldownUntil: patch.cooldownUntil,
+          lastError: patch.lastError,
+          updatedAt: new Date(),
+        },
+      });
+  } catch (err) {
+    console.error('Failed to persist mail_sender_state:', err);
+  }
+}
+
+export async function clearMailSenderState(senderEmail: string): Promise<void> {
+  const emailLower = senderEmail.trim().toLowerCase();
+  if (!emailLower) return;
+  await setDbSenderState(emailLower, {
+    broken: false,
+    cooldownUntil: null,
+    lastError: null,
+  });
+}
+
+export interface SenderStatusSummary {
+  slot: number;
+  label: string;
+  email: string;
+  host: string;
+  port: number;
+  sentLast24h: number;
+  dailyLimit: number;
+  status: PublicMailSenderStatus;
+  broken: boolean;
+  cooldownUntil: string | null;
+  lastError: string | null;
+}
+
+export async function getMailSendersStatus(event?: {
+  emailSettings?: {
+    dailyLimit?: number;
+    activeSenderEmail?: string | null;
+    autoFailover?: boolean;
+  } | null;
+} | null) {
+  const senders = getConfiguredMailSenders();
+  const dailyLimit = event?.emailSettings?.dailyLimit ?? 450;
+  const autoFailover = event?.emailSettings?.autoFailover ?? true;
+  const savedActive = event?.emailSettings?.activeSenderEmail?.trim().toLowerCase() || '';
+  const effectiveActiveEmail =
+    senders.find((s) => s.emailLower === savedActive)?.emailLower ||
+    senders[0]?.emailLower ||
+    null;
+
+  const [countsMap, stateRows] = await Promise.all([
+    getRolling24hRecipientCountsBySender(),
+    db.select().from(mailSenderState).catch(() => []),
+  ]);
+
+  const stateMap = new Map<string, MailSenderStateRecord>();
+  for (const s of stateRows) {
+    stateMap.set(s.senderEmail.toLowerCase(), {
+      senderEmail: s.senderEmail,
+      broken: s.broken,
+      cooldownUntil: s.cooldownUntil,
+      lastError: s.lastError,
+      updatedAt: s.updatedAt,
+    });
   }
 
-  return global._smtpTransporter;
+  const nowMs = Date.now();
+  let totalSentLast24h = 0;
+
+  const list: SenderStatusSummary[] = senders.map((sender) => {
+    const sentLast24h = countsMap.get(sender.emailLower) || 0;
+    totalSentLast24h += sentLast24h;
+    const st = stateMap.get(sender.emailLower);
+    const inCooldown = Boolean(st?.cooldownUntil && st.cooldownUntil.getTime() > nowMs);
+
+    let status: PublicMailSenderStatus =
+      sender.emailLower === effectiveActiveEmail ? 'active' : 'standby';
+    if (st?.broken) {
+      status = 'broken';
+    } else if (inCooldown) {
+      status = 'cooldown';
+    } else if (sentLast24h >= dailyLimit) {
+      status = 'limit_reached';
+    }
+
+    return {
+      slot: sender.slot,
+      label: sender.label,
+      email: sender.user,
+      host: sender.host,
+      port: sender.port,
+      sentLast24h,
+      dailyLimit,
+      status,
+      broken: Boolean(st?.broken),
+      cooldownUntil: inCooldown && st?.cooldownUntil ? st.cooldownUntil.toISOString() : null,
+      lastError: st?.lastError || null,
+    };
+  });
+
+  return {
+    senders: list,
+    activeSenderEmail: effectiveActiveEmail,
+    autoFailover,
+    dailyLimit,
+    totalSentLast24h,
+    totalCapacity24h: senders.length * dailyLimit,
+  };
 }
 
 export interface SendMailOptions {
@@ -72,6 +250,9 @@ export interface SendMailOptions {
   bypassEnabledCheck?: boolean;
   emailEnabled?: boolean;
   dailyLimit?: number;
+  activeSenderEmail?: string | null;
+  autoFailover?: boolean;
+  forceSenderEmail?: string | null;
   meta: {
     eventId?: string | null;
     teamId?: string | null;
@@ -87,8 +268,39 @@ export interface SendMailOptions {
 export interface SendMailResult {
   ok: boolean;
   messageId?: string;
-  reason?: 'NOT_CONFIGURED' | 'DISABLED' | 'DAILY_LIMIT' | 'SMTP_ERROR';
+  senderEmail?: string;
+  failoverUsed?: boolean;
+  reason?: 'NOT_CONFIGURED' | 'DISABLED' | 'DAILY_LIMIT' | 'SMTP_ERROR' | 'DELIVERY_UNKNOWN';
   error?: string;
+}
+
+async function resolveEventMailPrefs(eventId?: string | null): Promise<{
+  activeSenderEmail: string | null;
+  autoFailover: boolean;
+  dailyLimit: number;
+}> {
+  try {
+    const rows = eventId
+      ? await db
+          .select({ emailSettings: events.emailSettings })
+          .from(events)
+          .where(eq(events.id, eventId))
+          .limit(1)
+      : await db
+          .select({ emailSettings: events.emailSettings })
+          .from(events)
+          .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
+          .limit(1);
+
+    const es = rows[0]?.emailSettings;
+    return {
+      activeSenderEmail: es?.activeSenderEmail ?? null,
+      autoFailover: es?.autoFailover ?? true,
+      dailyLimit: es?.dailyLimit ?? 450,
+    };
+  } catch {
+    return { activeSenderEmail: null, autoFailover: true, dailyLimit: 450 };
+  }
 }
 
 export async function sendMail(options: SendMailOptions): Promise<SendMailResult> {
@@ -104,8 +316,8 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
     return { ok: false, reason: 'DISABLED', error: 'Email sending is disabled in Event Settings' };
   }
 
-  const transporter = getTransporter();
-  if (!transporter) {
+  const senders = getConfiguredMailSenders();
+  if (senders.length === 0) {
     const errMsg = 'SMTP is not configured (missing SMTP_HOST, SMTP_USER, or SMTP_PASS)';
     try {
       await db.insert(emailLogs).values({
@@ -123,60 +335,68 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
     return { ok: false, reason: 'NOT_CONFIGURED', error: errMsg };
   }
 
+  let activeSenderEmail = options.activeSenderEmail;
+  let autoFailover = options.autoFailover;
+  let dailyLimit = options.dailyLimit;
+
+  if (
+    activeSenderEmail === undefined ||
+    autoFailover === undefined ||
+    dailyLimit === undefined
+  ) {
+    const prefs = await resolveEventMailPrefs(options.meta.eventId);
+    if (activeSenderEmail === undefined) activeSenderEmail = prefs.activeSenderEmail;
+    if (autoFailover === undefined) autoFailover = prefs.autoFailover;
+    if (dailyLimit === undefined) dailyLimit = prefs.dailyLimit;
+  }
+
+  const countsMap = await getRolling24hRecipientCountsBySender();
+  const senderName = (options.senderName || 'HACKX 2026 Team').replace(/["\r\n]/g, '');
+
+  const result = await executeSendWithFailover({
+    senders,
+    activeSenderEmail,
+    autoFailover,
+    forceSenderEmail: options.forceSenderEmail || null,
+    dailyLimit: dailyLimit ?? 450,
+    recipientCount: recipients.length,
+    getSentLast24h: async (emailLower) => countsMap.get(emailLower) || 0,
+    getSenderState: getDbSenderState,
+    setSenderState: setDbSenderState,
+    sendWithSender: async (sender) => {
+      const transporter = getTransporterForSender(sender);
+      // From address always matches the account actually sending
+      const info = await transporter.sendMail({
+        from: `"${senderName}" <${sender.user}>`,
+        to: recipients.join(', '),
+        replyTo: options.replyTo || undefined,
+        subject: options.subject,
+        html: options.html,
+        text: options.text,
+        attachments: options.attachments,
+      });
+      return { messageId: info.messageId };
+    },
+  });
+
   try {
-    const limit = options.dailyLimit ?? 450;
-    const sentToday = await getTodaySentCount(options.meta.eventId);
-    if (sentToday + recipients.length > limit) {
-      return {
-        ok: false,
-        reason: 'DAILY_LIMIT',
-        error: `Daily email quota reached (${sentToday}/${limit} sent today).`,
-      };
-    }
-
-    const smtpUser = process.env.SMTP_USER!.trim();
-    const senderName = (options.senderName || 'HACKX 2026 Team').replace(/["\r\n]/g, '');
-
-    const info = await transporter.sendMail({
-      from: `"${senderName}" <${smtpUser}>`,
-      to: recipients.join(', '),
-      replyTo: options.replyTo || undefined,
-      subject: options.subject,
-      html: options.html,
-      text: options.text,
-      attachments: options.attachments,
-    });
-
     await db.insert(emailLogs).values({
       eventId: options.meta.eventId || null,
       teamId: options.meta.teamId || null,
       templateKey: options.meta.templateKey,
       to: recipients,
       subject: options.subject,
-      status: 'sent',
-      error: null,
-      messageId: info.messageId || null,
-      triggeredBy: options.meta.triggeredBy,
+      status: result.ok ? 'sent' : 'failed',
+      error: result.ok ? null : result.error || 'Unknown SMTP error',
+      messageId: result.ok ? result.messageId || null : null,
+      triggeredBy: {
+        ...options.meta.triggeredBy,
+        ...(result.senderEmail ? { senderEmail: result.senderEmail } : {}),
+      },
     });
+  } catch {}
 
-    return { ok: true, messageId: info.messageId };
-  } catch (error: any) {
-    const errMsg = error?.message || 'Unknown SMTP error';
-    try {
-      await db.insert(emailLogs).values({
-        eventId: options.meta.eventId || null,
-        teamId: options.meta.teamId || null,
-        templateKey: options.meta.templateKey,
-        to: recipients,
-        subject: options.subject,
-        status: 'failed',
-        error: errMsg,
-        messageId: null,
-        triggeredBy: options.meta.triggeredBy,
-      });
-    } catch {}
-    return { ok: false, reason: 'SMTP_ERROR', error: errMsg };
-  }
+  return result;
 }
 
 export async function generateTicketQrBuffer(
@@ -274,6 +494,8 @@ export async function sendTeamTemplateEmail(params: {
       bypassEnabledCheck,
       emailEnabled: Boolean(emailSettings.enabled),
       dailyLimit: emailSettings.dailyLimit ?? 450,
+      activeSenderEmail: emailSettings.activeSenderEmail ?? null,
+      autoFailover: emailSettings.autoFailover ?? true,
       meta: {
         eventId,
         teamId: team.teamId,

@@ -22,6 +22,7 @@ import {
 import { toast } from 'sonner';
 import ImageUpload from '@/components/admin/ImageUpload';
 import SelectDropdown from '@/components/shared/SelectDropdown';
+import MailSendersPanel from '@/components/admin/MailSendersPanel';
 
 const PLACEHOLDERS = [
   'eventName',
@@ -81,7 +82,7 @@ export default function AdminEmailsPage() {
   const searchParams = useSearchParams();
   const eventId = searchParams.get('event') || '';
 
-  const [activeTab, setActiveTab] = useState<'editor' | 'logs'>('editor');
+  const [activeTab, setActiveTab] = useState<'editor' | 'senders' | 'logs'>('editor');
   const [loading, setLoading] = useState(true);
   const [smtpConfigured, setSmtpConfigured] = useState(true);
   const [sentToday, setSentToday] = useState(0);
@@ -518,6 +519,15 @@ export default function AdminEmailsPage() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('senders')}
+              className={`px-3.5 py-2 font-bold ${
+                activeTab === 'senders' ? 'bg-primary text-black' : 'bg-[#12121c] text-neutral-300'
+              }`}
+            >
+              Senders &amp; Failover
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('logs')}
               className={`px-3.5 py-2 font-bold ${
                 activeTab === 'logs' ? 'bg-primary text-black' : 'bg-[#12121c] text-neutral-300'
@@ -869,6 +879,8 @@ export default function AdminEmailsPage() {
         </div>
       )}
 
+      {activeTab === 'senders' && <MailSendersPanel eventId={eventId || undefined} />}
+
       {activeTab === 'logs' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-white/10 bg-[#12121c]">
@@ -912,6 +924,7 @@ export default function AdminEmailsPage() {
                   <tr className="border-b border-white/10 text-neutral-400 bg-white/5">
                     <th className="p-3">Time</th>
                     <th className="p-3">Team</th>
+                    <th className="p-3">Sender</th>
                     <th className="p-3">Recipients</th>
                     <th className="p-3">Template</th>
                     <th className="p-3">Status</th>
@@ -925,6 +938,9 @@ export default function AdminEmailsPage() {
                         {new Date(l.createdAt).toLocaleString('en-IN')}
                       </td>
                       <td className="p-3 font-bold text-primary">{l.teamId || '-'}</td>
+                      <td className="p-3 text-neutral-300 whitespace-nowrap">
+                        {l.triggeredBy?.senderEmail || 'Primary'}
+                      </td>
                       <td className="p-3 text-neutral-200">{(l.to || []).join(', ')}</td>
                       <td className="p-3 text-neutral-300">{l.templateKey}</td>
                       <td className="p-3">
