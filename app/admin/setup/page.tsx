@@ -282,9 +282,15 @@ export default function AdminSetupPage() {
             <div className="relative max-w-[240px] mx-auto">
               <input
                 type="text"
-                maxLength={6}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="one-time-code"
                 value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  setCode(e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6));
+                }}
                 placeholder="000000"
                 autoFocus
                 required

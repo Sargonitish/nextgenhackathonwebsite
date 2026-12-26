@@ -350,10 +350,16 @@ export default function AdminSecurityPage() {
               <label className="block text-slate-300 mb-1">Current 6-Digit Authenticator Code</label>
               <input
                 type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="one-time-code"
                 required
-                maxLength={6}
                 value={passwordTotp}
-                onChange={(e) => setPasswordTotp(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setPasswordTotp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  setPasswordTotp(e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6));
+                }}
                 placeholder="123456"
                 className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 tracking-widest text-center text-sm font-bold focus:outline-none focus:border-cyan-500"
               />
@@ -455,10 +461,16 @@ export default function AdminSecurityPage() {
                   </label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    autoComplete="one-time-code"
                     required
-                    maxLength={6}
                     value={verifyTotpCode}
-                    onChange={(e) => setVerifyTotpCode(e.target.value.replace(/\D/g, ''))}
+                    onChange={(e) => setVerifyTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      setVerifyTotpCode(e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6));
+                    }}
                     placeholder="123456"
                     className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 tracking-widest text-center text-sm font-bold focus:outline-none focus:border-cyan-500"
                   />

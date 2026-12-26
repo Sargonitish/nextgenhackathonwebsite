@@ -21,6 +21,7 @@ function AdminLoginContent() {
   // Stage 2 (6 OTP digits)
   const [otp, setOtp] = useState<string[]>(['', '', '', '', '', '']);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const submittingRef = useRef(false);
 
   // Focus first OTP input on transition to Stage 2
   useEffect(() => {
@@ -60,68 +61,106 @@ function AdminLoginContent() {
     }
   };
 
-  const handleOtpChange = (index: number, value: string) => {
-    if (value.length > 1) {
-      // Pasting full 6 digits
-      const digits = value.replace(/\D/g, '').slice(0, 6).split('');
-      const newOtp = [...otp];
-      digits.forEach((d, i) => {
-        newOtp[i] = d;
-      });
-      setOtp(newOtp);
-      const nextIndex = Math.min(digits.length, 5);
-      inputRefs.current[nextIndex]?.focus();
-      if (digits.length === 6) {
-        submitTotp(digits.join(''));
+  const applyOtpDigits = (raw: string, startIndex: number) => {
+    const digits = raw.replace(/\D/g, '').slice(0, 6);
+    if (!digits) return;
+
+    const nextOtp = [...otp];
+    if (digits.length >= 6) {
+      for (let i = 0; i < 6; i++) {
+        nextOtp[i] = digits[i] || '';
+      }
+      setOtp(nextOtp);
+      inputRefs.current[5]?.focus();
+      submitTotp(nextOtp.join(''));
+      return;
+    }
+
+    let cursor = startIndex;
+    for (let i = 0; i < digits.length && cursor < 6; i++, cursor++) {
+      nextOtp[cursor] = digits[i];
+    }
+    setOtp(nextOtp);
+
+    const nextFocus = Math.min(cursor, 5);
+    inputRefs.current[nextFocus]?.focus();
+
+    if (nextOtp.every((d) => d !== '')) {
+      submitTotp(nextOtp.join(''));
+    }
+  };
+
+  const handleOtpChange = (index: number, rawValue: string) => {
+    const prevDigit = otp[index];
+    const digitsOnly = rawValue.replace(/\D/g, '');
+
+    if (digitsOnly.length === 0) {
+      const nextOtp = [...otp];
+      nextOtp[index] = '';
+      setOtp(nextOtp);
+      return;
+    }
+
+    // Typing over an already-filled box: keep only the newly typed digit
+    if (prevDigit && digitsOnly.length === 2 && digitsOnly.includes(prevDigit)) {
+      const newDigit = digitsOnly[0] === prevDigit ? digitsOnly[1] : digitsOnly[0];
+      const nextOtp = [...otp];
+      nextOtp[index] = newDigit;
+      setOtp(nextOtp);
+      if (index < 5) {
+        inputRefs.current[index + 1]?.focus();
+      }
+      if (nextOtp.every((d) => d !== '')) {
+        submitTotp(nextOtp.join(''));
       }
       return;
     }
 
-    const digit = value.replace(/\D/g, '');
-    const newOtp = [...otp];
-    newOtp[index] = digit;
-    setOtp(newOtp);
-
-    if (digit && index < 5) {
-      inputRefs.current[index + 1]?.focus();
-    }
-
-    // Auto submit when 6th digit entered
-    if (digit && index === 5 && newOtp.every((d) => d !== '')) {
-      submitTotp(newOtp.join(''));
-    }
+    applyOtpDigits(digitsOnly, index);
   };
 
   const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace' && !otp[index] && index > 0) {
+    if (e.key === 'Backspace') {
+      if (otp[index]) {
+        const nextOtp = [...otp];
+        nextOtp[index] = '';
+        setOtp(nextOtp);
+        e.preventDefault();
+      } else if (index > 0) {
+        const nextOtp = [...otp];
+        nextOtp[index - 1] = '';
+        setOtp(nextOtp);
+        inputRefs.current[index - 1]?.focus();
+        e.preventDefault();
+      }
+      return;
+    }
+    if (e.key === 'ArrowLeft' && index > 0) {
+      e.preventDefault();
       inputRefs.current[index - 1]?.focus();
+      return;
+    }
+    if (e.key === 'ArrowRight' && index < 5) {
+      e.preventDefault();
+      inputRefs.current[index + 1]?.focus();
     }
   };
 
-  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+  const handleOtpPaste = (index: number, e: React.ClipboardEvent<HTMLInputElement>) => {
     e.preventDefault();
-    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-    if (!pasted) return;
-    const digits = pasted.split('');
-    const newOtp = [...otp];
-    digits.forEach((d, i) => {
-      newOtp[i] = d;
-    });
-    setOtp(newOtp);
-    if (digits.length === 6) {
-      submitTotp(pasted);
-    } else {
-      inputRefs.current[digits.length]?.focus();
-    }
+    const pasted = e.clipboardData.getData('text');
+    applyOtpDigits(pasted, index);
   };
 
   const submitTotp = async (codeString?: string) => {
-    const code = codeString || otp.join('');
+    if (submittingRef.current || loading) return;
+    const code = (codeString ?? otp.join('')).replace(/\D/g, '');
     if (code.length !== 6) {
       toast.error('Please enter all 6 digits');
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     try {
       const res = await fetch('/api/admin/auth/verify-totp', {
@@ -133,6 +172,7 @@ function AdminLoginContent() {
 
       if (!res.ok) {
         toast.error(data.error || 'Verification failed');
+        submittingRef.current = false;
         setLoading(false);
         setOtp(['', '', '', '', '', '']);
         inputRefs.current[0]?.focus();
@@ -143,6 +183,7 @@ function AdminLoginContent() {
       window.location.href = nextUrl;
     } catch {
       toast.error('Verification error');
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -240,7 +281,7 @@ function AdminLoginContent() {
         {/* Stage 2: 6 OTP Input Boxes */}
         {stage === 'totp' && (
           <div className="space-y-6">
-            <div className="flex justify-center gap-2" onPaste={handleOtpPaste}>
+            <div className="flex justify-center gap-2">
               {otp.map((digit, index) => (
                 <input
                   key={index}
@@ -249,9 +290,13 @@ function AdminLoginContent() {
                   }}
                   type="text"
                   inputMode="numeric"
-                  maxLength={1}
+                  pattern="[0-9]*"
+                  autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                  aria-label={`Authenticator code digit ${index + 1} of 6`}
                   value={digit}
+                  onFocus={(e) => e.currentTarget.select()}
                   onChange={(e) => handleOtpChange(index, e.target.value)}
+                  onPaste={(e) => handleOtpPaste(index, e)}
                   onKeyDown={(e) => handleKeyDown(index, e)}
                   className="w-12 h-14 text-center font-mono text-2xl font-bold rounded-lg bg-black/60 border border-white/20 text-primary focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                 />
