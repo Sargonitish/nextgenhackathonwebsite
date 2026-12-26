@@ -1,0 +1,73 @@
+import java.util.Properties
+
+plugins {
+    id 'com.android.application'
+}
+
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { stream ->
+        keystoreProps.load(stream)
+    }
+}
+
+android {
+    namespace 'app.vercel.marvelzhack.twa'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "app.vercel.marvelzhack.twa"
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName "2.2.0"
+
+        manifestPlaceholders = [
+            hostName: "marvelzhack.vercel.app",
+            defaultUrl: "https://marvelzhack.vercel.app/",
+            launcherName: "HackX 2026",
+            assetStatements: '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"web","site":"https://marvelzhack.vercel.app"}}]',
+            fallbackType: "customtabs"
+        ]
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropsFile.exists()) {
+                storeFile rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword keystoreProps.getProperty("storePassword")
+                keyAlias keystoreProps.getProperty("keyAlias")
+                keyPassword keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keystorePropsFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            applicationIdSuffix ".debug"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

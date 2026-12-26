@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="my_pass"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_my_pass_short"
+        android:shortcutLongLabel="@string/shortcut_my_pass_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="app.vercel.marvelzhack.twa"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:data="https://marvelzhack.vercel.app/me" />
+        <categories android:name="android.intent.category.LAUNCHER" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="checkin_desk"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_checkin_short"
+        android:shortcutLongLabel="@string/shortcut_checkin_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="app.vercel.marvelzhack.twa"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:data="https://marvelzhack.vercel.app/checkin" />
+        <categories android:name="android.intent.category.LAUNCHER" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="live_timer"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_live_short"
+        android:shortcutLongLabel="@string/shortcut_live_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="app.vercel.marvelzhack.twa"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:data="https://marvelzhack.vercel.app/live" />
+        <categories android:name="android.intent.category.LAUNCHER" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="admin_console"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_admin_short"
+        android:shortcutLongLabel="@string/shortcut_admin_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="app.vercel.marvelzhack.twa"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:data="https://marvelzhack.vercel.app/admin" />
+        <categories android:name="android.intent.category.LAUNCHER" />
+    </shortcut>
+</shortcuts>

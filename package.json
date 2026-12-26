@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx scripts/test-certificates.ts && tsx scripts/test-audit.ts",
     "smoke": "tsx scripts/smoke-test.ts",
-    "seed": "tsx scripts/seed-neon.ts"
+    "seed": "tsx scripts/seed-neon.ts",
+    "android:apk": "node -e \"require('child_process').execSync(process.platform==='win32' ? 'gradlew.bat assembleRelease' : './gradlew assembleRelease', { cwd: 'android-app', stdio: 'inherit' })\""
   },
   "dependencies": {
     "@better-auth/infra": "^0.4.36",

@@ -37,3 +37,13 @@ next-env.d.ts
 .agents/
 
 .neon
+
+# Android TWA local config, signing keys, and build artifacts
+android-app/local.properties
+android-app/keystore/
+android-app/keystore.properties
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/releases/
+

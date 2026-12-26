@@ -1,62 +1,75 @@
-# HackX Mobile App Guide (Installable PWA + Android TWA APK)
+# HackX Mobile App Guide (Installable PWA + Signed Android TWA APK)
 
-HackX ships as an **installable Progressive Web App (PWA)** for Android & iOS, and can be packaged into a signed **Android `.apk` / Play Store `.aab`** using Google's **Trusted Web Activity (TWA)** via `@bubblewrap/cli`.
+HackX ships as an **installable Progressive Web App (PWA)** for Android and iOS, and includes a native **Android Trusted Web Activity (TWA)** Gradle project in `android-app/` to build a signed **Android `.apk`** and **Google Play `.aab`**.
 
 ## Why Trusted Web Activity (TWA) Instead of a WebView?
 - **Google Sign-In works 100%:** Google blocks OAuth inside embedded Android WebViews (`Error 403: disallowed_useragent`). TWA runs inside full-screen Chrome with zero URL bar, so Participant and Organizer Google Sign-In work seamlessly.
 - **Camera QR Check-In works natively:** Staff can scan team QR tickets on `/checkin` inside the app.
-- **Instant Updates:** Every deployment to `https://marvelzhack.vercel.app/` updates the mobile app automatically without re-building the APK.
-- **Tiny Size:** The generated APK is typically under 2 MB.
+- **UPI & File Uploads work natively:** `upi://` payment links, receipt screenshot uploads, and certificate PNG/PDF downloads work identically to the web app.
+- **Live Data Parity & Instant Updates:** Every deployment to `https://marvelzhack.vercel.app/` updates the mobile app live without rebuilding the APK.
 
 ---
 
 ## Option 1: Instant Install (Zero Build Needed)
 - **Android (Chrome):** Visit `https://marvelzhack.vercel.app/`, tap the **Install App** prompt (or Chrome menu -> **Install app**).
 - **iPhone / iPad (Safari):** Visit `https://marvelzhack.vercel.app/`, tap **Share -> Add to Home Screen**.
-- Long-pressing the installed app icon on Android exposes 4 shortcuts: **My Pass & Hub**, **QR Check-in Desk**, **Live Stage Timer**, and **Admin Console**.
+- Long-pressing the installed app icon on Android exposes 4 shortcuts: **My Pass**, **QR Check-in**, **Live Timer**, and **Admin**.
 
 ---
 
-## Option 2: Build a Signed Android `.apk` & Play Store `.aab`
+## Option 2: Build the Signed Android `.apk` & `.aab` from `android-app/`
 
 ### Prerequisites
-- Node.js 18+
-- Java JDK 17+ and Android Command-Line Tools (Bubblewrap can download both automatically if prompted)
+- Java JDK 17+ (`JAVA_HOME` configured)
+- Android SDK with `platforms;android-35` and `build-tools;35.0.0`
 
-### Step 1: Initialize the TWA Project
-Run these commands in a separate folder outside the Next.js repo (for example, `../hackx-android-twa`):
+### Step 1: Configure Local SDK & Release Keystore (Gitignored)
+Create `android-app/local.properties` pointing to your Android SDK, and generate a release keystore (never commit either file to Git):
 
-```bash
-mkdir hackx-android-twa
-cd hackx-android-twa
-npx @bubblewrap/cli init --manifest https://marvelzhack.vercel.app/site.webmanifest
+```powershell
+mkdir android-app\keystore
+keytool -genkeypair -v `
+  -keystore android-app\keystore\hackx-release.jks `
+  -alias hackx-release `
+  -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-When prompted:
-- **Domain:** `marvelzhack.vercel.app`
-- **Application ID (Package Name):** e.g. `app.vercel.marvelzhack.twa`
-- **Status bar / Navigation bar color:** `#0A0B0F`
-- **Signing key:** Let Bubblewrap generate a new `android.keystore` (keep this file and password backed up safely — never commit it to Git!).
+Create `android-app/keystore.properties`:
+```properties
+storeFile=keystore/hackx-release.jks
+storePassword=<your-keystore-password>
+keyAlias=hackx-release
+keyPassword=<your-key-password>
+```
 
 ### Step 2: Get Your Signing Key SHA-256 Fingerprint
-```bash
-keytool -list -v -keystore android.keystore -alias android
+```powershell
+keytool -list -v -keystore android-app\keystore\hackx-release.jks -alias hackx-release
 ```
-Copy the `SHA256:` fingerprint (looks like `AA:BB:CC:...:FF`).
+Copy the `SHA256:` fingerprint (format `AA:BB:CC:...:FF`).
 
-*(If publishing on Google Play with Play App Signing enabled, also copy the **App signing key certificate SHA-256** from Play Console -> Setup -> App signing.)*
-
-### Step 3: Verify Domain Ownership in Vercel (Removes the Browser URL Bar)
-In **Vercel -> Project Settings -> Environment Variables** (Production):
+### Step 3: Remove the Browser URL Bar via Vercel Digital Asset Links
+In **Vercel -> Project Settings -> Environment Variables (Production)**:
 - `ANDROID_APP_PACKAGE_NAME` = `app.vercel.marvelzhack.twa`
-- `ANDROID_APP_SHA256_FINGERPRINT` = `<your SHA-256 fingerprint>` *(you can pass multiple fingerprints separated by commas)*
+- `ANDROID_APP_SHA256_FINGERPRINT` = `<your SHA-256 fingerprint>`
 
-Redeploy Vercel and confirm `https://marvelzhack.vercel.app/.well-known/assetlinks.json` returns your package name and fingerprint JSON.
+Redeploy Vercel and confirm `https://marvelzhack.vercel.app/.well-known/assetlinks.json` serves your package name and fingerprint.
 
-### Step 4: Build the Signed APK and Play Store Bundle
-```bash
-npx @bubblewrap/cli build
+### Step 4: Build the Signed APK (or Play Store AAB)
+```powershell
+pnpm run android:apk
 ```
-This outputs:
-- `app-release-signed.apk` — share directly with organizers/students or install via `adb install app-release-signed.apk`.
-- `app-release-bundle.aab` — upload directly to Google Play Console.
+Or directly via Gradle:
+```powershell
+cd android-app
+.\gradlew.bat assembleRelease
+# For Google Play Store (.aab):
+.\gradlew.bat bundleRelease
+```
+
+The signed APK is output at `android-app/app/build/outputs/apk/release/app-release.apk`.
+
+### Step 5: Publish on GitHub Releases & Link on the Website
+1. Upload the signed APK to your GitHub Release (for example `HackX-2026-v2.2.0-release.apk`).
+2. The website footer (**Download Android App**) and Android install banner (**Download APK**) link to `NEXT_PUBLIC_ANDROID_APK_URL`, defaulting to `https://github.com/Sargonitish/nextgenhackathonwebsite/releases/latest`.
+3. Optionally set `NEXT_PUBLIC_ANDROID_APK_URL` in Vercel to the direct `.apk` asset download URL for one-tap downloads.

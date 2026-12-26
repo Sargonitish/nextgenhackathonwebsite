@@ -23,6 +23,8 @@ interface SocialsData {
 }
 
 const REPO_URL = 'https://github.com/Sargonitish/nextgenhackathonwebsite';
+const ANDROID_APK_URL =
+  process.env.NEXT_PUBLIC_ANDROID_APK_URL?.trim() || `${REPO_URL}/releases/latest`;
 
 function normalizeUrl(url?: string): string {
   if (!url) return '';
@@ -135,6 +137,7 @@ export default function SwissFooter({
         { label: 'Participant Hub', href: '/me' },
         { label: 'Live Stage', href: '/live' },
         { label: 'Organizer Demo', href: '/demo' },
+        { label: 'Download Android App', href: ANDROID_APK_URL },
       ],
     },
     {

@@ -11,6 +11,9 @@ interface BeforeInstallPromptEvent extends Event {
 
 const DISMISS_KEY = 'hackx_pwa_install_dismissed_until';
 const HIDDEN_PREFIXES = ['/live', '/admin', '/organizer', '/checkin', '/certificates-admin'];
+const ANDROID_APK_URL =
+  process.env.NEXT_PUBLIC_ANDROID_APK_URL?.trim() ||
+  'https://github.com/Sargonitish/nextgenhackathonwebsite/releases/latest';
 
 function isHiddenRoute(pathname: string | null): boolean {
   if (!pathname) return false;
@@ -21,6 +24,7 @@ export default function PwaRegisterAndInstall() {
   const pathname = usePathname();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showIosTip, setShowIosTip] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
   const [dismissed, setDismissed] = useState(true);
 
   useEffect(() => {
@@ -52,12 +56,15 @@ export default function PwaRegisterAndInstall() {
     };
     window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
 
-    // Detect iOS Safari (no beforeinstallprompt)
+    // Detect iOS Safari and Android devices
     const ua = window.navigator.userAgent || '';
     const isIos = /iPad|iPhone|iPod/.test(ua);
     const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
     if (isIos && isSafari) {
       setShowIosTip(true);
+    }
+    if (/Android/i.test(ua)) {
+      setIsAndroid(true);
     }
 
     return () => {
@@ -88,7 +95,7 @@ export default function PwaRegisterAndInstall() {
     }
   };
 
-  if (dismissed || isHiddenRoute(pathname) || (!deferredPrompt && !showIosTip)) {
+  if (dismissed || isHiddenRoute(pathname) || (!deferredPrompt && !showIosTip && !isAndroid)) {
     return null;
   }
 
@@ -109,14 +116,41 @@ export default function PwaRegisterAndInstall() {
               <p className="text-[11px] text-offwhite/70 leading-snug">
                 Fast full-screen access to your QR pass (offline), live timer, and check-in desk.
               </p>
-              <button
-                type="button"
-                onClick={handleInstallClick}
-                className="mt-1 px-3 py-1.5 bg-signal text-[#0A0B0F] font-bold uppercase tracking-wider text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  className="px-3 py-1.5 bg-signal text-[#0A0B0F] font-bold uppercase tracking-wider text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  Install App
+                </button>
+                {isAndroid && (
+                  <a
+                    href={ANDROID_APK_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 border border-offwhite/25 text-offwhite/90 hover:border-signal hover:text-signal font-bold uppercase tracking-wider text-[11px] inline-flex items-center gap-1.5"
+                  >
+                    Download APK
+                  </a>
+                )}
+              </div>
+            </>
+          ) : isAndroid ? (
+            <>
+              <p className="text-[11px] text-offwhite/70 leading-snug">
+                Install the signed HackX Android app for live passes, check-in desk, and stage timer.
+              </p>
+              <a
+                href={ANDROID_APK_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1 px-3 py-1.5 bg-signal text-[#0A0B0F] font-bold uppercase tracking-wider text-[11px] inline-flex items-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                Install App
-              </button>
+                Download APK
+              </a>
             </>
           ) : (
             <p className="text-[11px] text-offwhite/70 leading-snug inline-flex items-center gap-1 flex-wrap">

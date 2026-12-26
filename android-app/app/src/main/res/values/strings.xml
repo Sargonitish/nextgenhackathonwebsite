@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HackX 2026</string>
+    <string name="shortcut_my_pass_short">My Pass</string>
+    <string name="shortcut_my_pass_long">My Pass &amp; Participant Hub</string>
+    <string name="shortcut_checkin_short">QR Check-in</string>
+    <string name="shortcut_checkin_long">QR Check-in Desk</string>
+    <string name="shortcut_live_short">Live Timer</string>
+    <string name="shortcut_live_long">Live Stage Timer</string>
+    <string name="shortcut_admin_short">Admin</string>
+    <string name="shortcut_admin_long">Super Admin Console</string>
+</resources>
