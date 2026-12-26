@@ -23,6 +23,7 @@ import {
 import { SwissSponsorsGallery } from '@/components/public/home/SwissSponsorsGallery';
 import ParticleCloak from '@/components/public/home/ParticleCloak';
 import { formatFeeLabel } from '@/lib/payment';
+import { pickPublicPaymentSettings } from '@/lib/publicEvent';
 
 export const revalidate = 60;
 
@@ -103,8 +104,8 @@ export default async function HomePage() {
   const maxTeams = plainEvent.settings?.maxTeams || 150;
   const registrationOpen = plainEvent.settings?.registrationOpen ?? true;
   const durationLabel = plainEvent.content?.durationLabel || '24 Hours';
-  const payment = plainEvent.settings?.payment;
-  const isPaid = Boolean(payment?.isPaid && payment?.amount && payment.amount > 0);
+  const payment = pickPublicPaymentSettings(plainEvent.settings?.payment);
+  const isPaid = Boolean(payment.isPaid && payment.amount > 0);
   const feeLabel = formatFeeLabel(payment);
   const scheduleTitle = plainEvent.content?.scheduleTitle || '24-Hour Schedule';
   const scheduleSubtitle =

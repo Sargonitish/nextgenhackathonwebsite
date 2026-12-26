@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { and, count, eq } from 'drizzle-orm';
 import { db, events, teams } from '@/db';
+import { pickPublicEventSettings } from '@/lib/publicEvent';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,6 +67,8 @@ export async function GET() {
         ? Math.max(0, maxTeams - registeredCount)
         : null;
 
+    const publicSettings = pickPublicEventSettings(row.settings);
+
     return NextResponse.json({
       event: {
         _id: row.id,
@@ -74,7 +77,7 @@ export async function GET() {
         slug: row.slug,
         teamIdPrefix: row.teamIdPrefix,
         branding: row.branding,
-        settings: row.settings,
+        settings: publicSettings,
         tracks: row.tracks,
         schedule: row.schedule,
         registeredCount,

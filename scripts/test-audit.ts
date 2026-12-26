@@ -21,6 +21,7 @@ import { sanitizeCsvCell } from '../lib/certificate';
 import { isAllowedRasterImageBuffer } from '../lib/imageValidation';
 import { buildPaymentPublicId, isScreenshotOwnedByUser } from '../lib/payment';
 import { findTrackBySlug, slugifyTrackTitle } from '../lib/tracks';
+import { pickPublicEventSettings, pickPublicPaymentSettings } from '../lib/publicEvent';
 
 function makeValidMember(index: number) {
   return {
@@ -348,6 +349,67 @@ async function runAuditChecks() {
     trackSlug
   );
   assert.equal(foundTrack?.index, 0);
+
+  console.log('6b. Testing lib/publicEvent.ts settings allowlist (no organizerSignupCode leak)...');
+  const rawSettingsWithSecrets = {
+    registrationOpen: true,
+    registrationDeadline: '2026-12-30T18:30:00.000Z',
+    maxTeams: 120,
+    minTeamSize: 2,
+    maxTeamSize: 4,
+    organizerSignupOpen: true,
+    organizerSignupCode: 'SUPER-SECRET-ORG-CODE-999',
+    googleFormBackup: {
+      enabled: true,
+      registrationForm: { formUrl: 'https://docs.google.com/forms/d/e/secret/formResponse' },
+    },
+    payment: {
+      isPaid: true,
+      amount: 100,
+      feeMode: 'per_member' as const,
+      upiId: 'hackx@oksbi',
+      upiQrUrl: 'https://res.cloudinary.com/demo/image/upload/qr.png',
+      instructions: 'Pay via UPI',
+      internalNote: 'PRIVATE-PAYMENT-NOTE',
+    },
+  } as any;
+
+  const publicPaidSettings = pickPublicEventSettings(rawSettingsWithSecrets);
+  const serializedPaid = JSON.stringify(publicPaidSettings);
+  assert.equal(serializedPaid.includes('organizerSignupCode'), false, 'organizerSignupCode key must never appear in public settings');
+  assert.equal(serializedPaid.includes('SUPER-SECRET-ORG-CODE-999'), false, 'organizerSignupCode value must never appear in public settings');
+  assert.equal(serializedPaid.includes('googleFormBackup'), false, 'googleFormBackup must never appear in public settings');
+  assert.equal(serializedPaid.includes('PRIVATE-PAYMENT-NOTE'), false, 'Unknown payment keys must never appear in public settings');
+  assert.equal(publicPaidSettings.payment.isPaid, true);
+  assert.equal(publicPaidSettings.payment.amount, 100);
+  assert.equal(publicPaidSettings.payment.feeMode, 'per_member');
+  assert.equal(publicPaidSettings.payment.upiId, 'hackx@oksbi');
+  assert.equal(publicPaidSettings.payment.upiQrUrl, 'https://res.cloudinary.com/demo/image/upload/qr.png');
+  assert.equal(publicPaidSettings.payment.instructions, 'Pay via UPI');
+
+  const publicFreePayment = pickPublicPaymentSettings({
+    isPaid: false,
+    amount: 250,
+    feeMode: 'per_team',
+    upiId: 'stale@oksbi',
+    upiQrUrl: 'https://res.cloudinary.com/demo/image/upload/stale.png',
+    instructions: 'Old instructions',
+  });
+  assert.deepEqual(publicFreePayment, { isPaid: false, amount: 0, feeMode: 'per_team' });
+
+  const publicSiteRouteSource = fs.readFileSync(
+    path.join(process.cwd(), 'app', 'api', 'public', 'site', 'route.ts'),
+    'utf8'
+  );
+  assert.ok(
+    publicSiteRouteSource.includes('pickPublicEventSettings'),
+    'app/api/public/site/route.ts must sanitize settings through pickPublicEventSettings'
+  );
+  assert.equal(
+    /settings:\s*row\.settings\b/.test(publicSiteRouteSource),
+    false,
+    'app/api/public/site/route.ts must never return raw row.settings'
+  );
 
   console.log('7. Running static hygiene scan (0 native select, 0 emojis, 0 em/en-dashes)...');
   const rootDir = process.cwd();
