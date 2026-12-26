@@ -10,6 +10,7 @@ import {
   resultsSectionSchema,
   settingsSectionSchema,
 } from '@/lib/validators';
+import { reviewConfigSchema } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
 
@@ -152,6 +153,18 @@ export async function PATCH(
         ...event.content,
         results: parsed.data,
       };
+    } else if (section === 'reviewConfig') {
+      const parsed = reviewConfigSchema.safeParse(data);
+      if (!parsed.success) {
+        return NextResponse.json(
+          { error: parsed.error.issues[0]?.message || 'Invalid review configuration payload' },
+          { status: 400 }
+        );
+      }
+      updates.content = {
+        ...event.content,
+        reviewConfig: parsed.data,
+      };
     } else if (section === 'settings') {
       const candidateSettings = {
         ...event.settings,
@@ -226,6 +239,7 @@ export async function PATCH(
       revalidatePath('/register');
       revalidatePath('/live');
       revalidatePath('/results');
+      revalidatePath('/review');
       revalidatePath('/certificate');
       revalidatePath('/tracks/[slug]', 'page');
     } catch (e) {

@@ -120,6 +120,19 @@ export interface EventResultsData {
   entries: EventResultEntry[];
 }
 
+export interface EventReviewConfig {
+  enabled: boolean;
+  onlyAfterEnd: boolean;
+  allowSubmissions: boolean;
+  showPublicReviews: boolean;
+  autoApprove: boolean;
+  heading: string;
+  subtitle: string;
+  thankYouMessage: string;
+  highlightsPrompt: string;
+  improvementsPrompt: string;
+}
+
 export interface EventContent {
   heroTitle: string;
   heroTagline: string;
@@ -137,6 +150,7 @@ export interface EventContent {
   contactPhone: string;
   madeBy?: string;
   results?: EventResultsData;
+  reviewConfig?: EventReviewConfig;
   builtBy?: {
     name: string;
     role: string;
@@ -724,4 +738,43 @@ export const rateLimit = pgTable(
     lastRequest: bigint('last_request', { mode: 'number' }).notNull(),
   },
   (t) => [unique('rate_limit_key_key').on(t.key)]
+);
+
+export const eventReviews = pgTable(
+  'event_reviews',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id').notNull(),
+    participantName: text('participant_name').notNull(),
+    participantEmail: text('participant_email').notNull(),
+    teamId: text('team_id').notNull().default(''),
+    teamName: text('team_name').notNull().default(''),
+    college: text('college').notNull().default(''),
+    track: text('track').notNull().default(''),
+    overallRating: integer('overall_rating').notNull(),
+    organizationRating: integer('organization_rating').notNull(),
+    mentorshipRating: integer('mentorship_rating').notNull(),
+    venueRating: integer('venue_rating').notNull(),
+    highlights: text('highlights').notNull().default(''),
+    improvements: text('improvements').notNull().default(''),
+    feedback: text('feedback').notNull().default(''),
+    displayFeedback: text('display_feedback'),
+    allowPublic: boolean('allow_public').notNull().default(false),
+    published: boolean('published').notNull().default(false),
+    featured: boolean('featured').notNull().default(false),
+    source: text('source').$type<'participant' | 'manual'>().notNull().default('participant'),
+    editedAt: timestamp('edited_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('event_reviews_event_email_key').on(t.eventId, t.participantEmail),
+    foreignKey({
+      name: 'event_reviews_event_id_fkey',
+      columns: [t.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('cascade'),
+    index('event_reviews_event_created_idx').on(t.eventId, t.createdAt),
+    index('event_reviews_event_public_idx').on(t.eventId, t.published, t.featured),
+  ]
 );

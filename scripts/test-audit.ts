@@ -22,6 +22,13 @@ import { isAllowedRasterImageBuffer } from '../lib/imageValidation';
 import { buildPaymentPublicId, isScreenshotOwnedByUser } from '../lib/payment';
 import { findTrackBySlug, slugifyTrackTitle } from '../lib/tracks';
 import { pickPublicEventSettings, pickPublicPaymentSettings } from '../lib/publicEvent';
+import {
+  canDisplayReviewPublicly,
+  computeReviewAverages,
+  getReviewAvailability,
+  participantReviewSubmitSchema,
+  toPublicReviewCard,
+} from '../lib/reviews';
 
 function makeValidMember(index: number) {
   return {
@@ -409,6 +416,143 @@ async function runAuditChecks() {
     /settings:\s*row\.settings\b/.test(publicSiteRouteSource),
     false,
     'app/api/public/site/route.ts must never return raw row.settings'
+  );
+
+  console.log('6c. Testing lib/reviews.ts availability, consent, averages & email redaction...');
+  assert.equal(
+    getReviewAvailability({
+      timer: { status: 'ended' },
+      content: { reviewConfig: { enabled: false, onlyAfterEnd: true } },
+    }),
+    'closed'
+  );
+  assert.equal(
+    getReviewAvailability({
+      timer: { status: 'running' },
+      content: { reviewConfig: { enabled: true, onlyAfterEnd: true } },
+    }),
+    'waiting_for_end'
+  );
+  assert.equal(
+    getReviewAvailability({
+      timer: { status: 'running' },
+      content: { reviewConfig: { enabled: true, onlyAfterEnd: false } },
+    }),
+    'open'
+  );
+  assert.equal(
+    getReviewAvailability({
+      timer: { status: 'ended' },
+      content: { reviewConfig: { enabled: true, onlyAfterEnd: true } },
+    }),
+    'open'
+  );
+
+  // Strict consent rule: non-consented reviews NEVER display publicly even if published/featured
+  assert.equal(canDisplayReviewPublicly({ allowPublic: false, published: true }), false);
+  assert.equal(canDisplayReviewPublicly({ allowPublic: true, published: false }), false);
+  assert.equal(canDisplayReviewPublicly({ allowPublic: true, published: true }), true);
+
+  // Averages include hidden participant reviews and exclude manual reviews
+  const sampleReviews = [
+    {
+      id: 'r1',
+      participantName: 'Aarav',
+      participantEmail: 'aarav@college.edu',
+      teamId: 'HACKX-0001',
+      teamName: 'Vector',
+      college: 'TEC',
+      track: 'AI',
+      overallRating: 5,
+      organizationRating: 4,
+      mentorshipRating: 5,
+      venueRating: 4,
+      highlights: 'Great mentors',
+      improvements: 'More sockets',
+      feedback: 'Loved the hackathon sprint!',
+      displayFeedback: 'Loved the hackathon sprint.',
+      allowPublic: true,
+      published: true,
+      featured: true,
+      source: 'participant' as const,
+      editedAt: new Date(),
+      createdAt: new Date(),
+    },
+    {
+      id: 'r2',
+      participantName: 'Meera',
+      participantEmail: 'meera@college.edu',
+      teamId: 'HACKX-0002',
+      teamName: 'Pulse',
+      college: 'SSN',
+      track: 'FinTech',
+      overallRating: 3,
+      organizationRating: 4,
+      mentorshipRating: 3,
+      venueRating: 2,
+      highlights: '',
+      improvements: 'Wi-Fi',
+      feedback: 'Good event overall, Wi-Fi dropped once.',
+      displayFeedback: null,
+      allowPublic: false,
+      published: false,
+      featured: false,
+      source: 'participant' as const,
+      editedAt: null,
+      createdAt: new Date(),
+    },
+    {
+      id: 'r3',
+      participantName: 'Offline Guest',
+      participantEmail: 'manual@college.edu',
+      teamId: '',
+      teamName: 'Manual Team',
+      college: 'SRM',
+      track: 'AI',
+      overallRating: 1,
+      organizationRating: 1,
+      mentorshipRating: 1,
+      venueRating: 1,
+      highlights: '',
+      improvements: '',
+      feedback: 'Manual entry should not affect participant averages.',
+      displayFeedback: null,
+      allowPublic: true,
+      published: true,
+      featured: false,
+      source: 'manual' as const,
+      editedAt: null,
+      createdAt: new Date(),
+    },
+  ];
+
+  const avgs = computeReviewAverages(sampleReviews);
+  assert.equal(avgs.participantCount, 2, 'Manual reviews must be excluded from participantCount');
+  assert.equal(avgs.overall, 4, 'Averages must include hidden participant reviews and exclude manual reviews');
+  assert.equal(avgs.organization, 4);
+  assert.equal(avgs.mentorship, 4);
+  assert.equal(avgs.venue, 3);
+
+  const card1 = toPublicReviewCard(sampleReviews[0]);
+  assert.equal(JSON.stringify(card1).includes('aarav@college.edu'), false, 'Public review card must never expose email');
+  assert.equal(card1.editedByOrganisers, true);
+  assert.equal(card1.displayText, 'Loved the hackathon sprint.');
+  assert.equal(card1.isManual, false);
+
+  const card3 = toPublicReviewCard(sampleReviews[2]);
+  assert.equal(card3.isManual, true);
+  assert.equal(card3.editedByOrganisers, false);
+
+  assert.equal(
+    participantReviewSubmitSchema.safeParse({
+      overallRating: 6,
+      organizationRating: 5,
+      mentorshipRating: 5,
+      venueRating: 5,
+      feedback: 'Rating out of bounds should fail',
+      allowPublic: true,
+    }).success,
+    false
   );
 
   console.log('7. Running static hygiene scan (0 native select, 0 emojis, 0 em/en-dashes)...');

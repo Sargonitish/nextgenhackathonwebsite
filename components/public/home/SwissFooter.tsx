@@ -125,6 +125,7 @@ export default function SwissFooter({
         { label: 'FAQ', href: '/#faq' },
         { label: 'Certificates', href: '/certificate' },
         { label: 'Results', href: '/results' },
+        { label: 'Reviews', href: '/review' },
       ],
     },
     {

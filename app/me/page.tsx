@@ -12,6 +12,7 @@ import {
   Home,
   Loader2,
   LogOut,
+  MessageSquare,
   QrCode,
   RefreshCw,
   ShieldAlert,
@@ -304,6 +305,13 @@ export default function ParticipantDashboardPage() {
             >
               <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
               Results
+            </Link>
+            <Link
+              href="/review"
+              className="min-h-[40px] px-3.5 border border-rule bg-[#12141C] text-offwhite/80 hover:border-signal hover:text-offwhite font-mono text-xs uppercase tracking-wider inline-flex items-center gap-2 transition-colors"
+            >
+              <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+              Reviews
             </Link>
             <Link
               href="/certificate"
