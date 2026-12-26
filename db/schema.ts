@@ -8,6 +8,8 @@ import {
   jsonb,
   uniqueIndex,
   index,
+  unique,
+  foreignKey,
 } from 'drizzle-orm/pg-core';
 import { sql, relations } from 'drizzle-orm';
 
@@ -527,13 +529,9 @@ export const certificates = pgTable(
   'certificates',
   {
     id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
-    certId: text('cert_id').notNull().unique(),
-    eventId: text('event_id')
-      .notNull()
-      .references(() => events.id, { onDelete: 'cascade' }),
-    teamRecordId: text('team_record_id')
-      .notNull()
-      .references(() => teams.id, { onDelete: 'cascade' }),
+    certId: text('cert_id').notNull(),
+    eventId: text('event_id').notNull(),
+    teamRecordId: text('team_record_id').notNull(),
     teamCode: text('team_code').notNull(),
     teamName: text('team_name').notNull(),
     memberId: text('member_id').notNull(),
@@ -565,6 +563,17 @@ export const certificates = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    unique('certificates_cert_id_key').on(t.certId),
+    foreignKey({
+      name: 'certificates_event_id_fkey',
+      columns: [t.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'certificates_team_record_id_fkey',
+      columns: [t.teamRecordId],
+      foreignColumns: [teams.id],
+    }).onDelete('cascade'),
     index('certificates_event_idx').on(t.eventId),
     index('certificates_event_email_status_idx').on(t.eventId, t.emailStatus),
     uniqueIndex('certificates_event_team_email_uidx').on(
@@ -579,9 +588,7 @@ export const certificateAuditLogs = pgTable(
   'certificate_audit_logs',
   {
     id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
-    eventId: text('event_id')
-      .notNull()
-      .references(() => events.id, { onDelete: 'cascade' }),
+    eventId: text('event_id').notNull(),
     actorId: text('actor_id').notNull(),
     actorName: text('actor_name').notNull(),
     actorRole: text('actor_role').$type<'admin' | 'organizer'>().notNull(),
@@ -600,36 +607,53 @@ export const certificateAuditLogs = pgTable(
     ip: text('ip').notNull().default(''),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('cert_audit_logs_event_created_idx').on(t.eventId, t.createdAt)]
+  (t) => [
+    foreignKey({
+      name: 'certificate_audit_logs_event_id_fkey',
+      columns: [t.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('cascade'),
+    index('cert_audit_logs_event_created_idx').on(t.eventId, t.createdAt),
+  ]
 );
 
 // ----------------- Better Auth Tables (Student OAuth & Durable Sessions) -----------------
 
-export const user = pgTable('user', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  email: text('email').notNull().unique(),
-  emailVerified: boolean('email_verified').notNull().default(false),
-  image: text('image'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const user = pgTable(
+  'user',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    emailVerified: boolean('email_verified').notNull().default(false),
+    image: text('image'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('user_email_key').on(t.email)]
+);
 
 export const session = pgTable(
   'session',
   {
     id: text('id').primaryKey(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-    token: text('token').notNull().unique(),
+    token: text('token').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
-    userId: text('user_id')
-      .notNull()
-      .references(() => user.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
   },
-  (t) => [index('session_user_id_idx').on(t.userId)]
+  (t) => [
+    unique('session_token_key').on(t.token),
+    foreignKey({
+      name: 'session_user_id_fkey',
+      columns: [t.userId],
+      foreignColumns: [user.id],
+    }).onDelete('cascade'),
+    index('session_user_id_idx').on(t.userId),
+  ]
 );
 
 export const account = pgTable(
@@ -638,9 +662,7 @@ export const account = pgTable(
     id: text('id').primaryKey(),
     accountId: text('account_id').notNull(),
     providerId: text('provider_id').notNull(),
-    userId: text('user_id')
-      .notNull()
-      .references(() => user.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
     accessToken: text('access_token'),
     refreshToken: text('refresh_token'),
     idToken: text('id_token'),
@@ -651,7 +673,14 @@ export const account = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('account_user_id_idx').on(t.userId)]
+  (t) => [
+    foreignKey({
+      name: 'account_user_id_fkey',
+      columns: [t.userId],
+      foreignColumns: [user.id],
+    }).onDelete('cascade'),
+    index('account_user_id_idx').on(t.userId),
+  ]
 );
 
 export const verification = pgTable(
@@ -686,9 +715,13 @@ export const accountRelations = relations(account, ({ one }) => ({
   }),
 }));
 
-export const rateLimit = pgTable('rate_limit', {
-  id: text('id').primaryKey(),
-  key: text('key').notNull().unique(),
-  count: integer('count').notNull(),
-  lastRequest: bigint('last_request', { mode: 'number' }).notNull(),
-});
+export const rateLimit = pgTable(
+  'rate_limit',
+  {
+    id: text('id').primaryKey(),
+    key: text('key').notNull(),
+    count: integer('count').notNull(),
+    lastRequest: bigint('last_request', { mode: 'number' }).notNull(),
+  },
+  (t) => [unique('rate_limit_key_key').on(t.key)]
+);

@@ -5,7 +5,8 @@
   "packageManager": "pnpm@12.16.1",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "tsx scripts/migrate.ts --deploy && next build",
+    "db:migrate": "tsx scripts/migrate.ts",
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",

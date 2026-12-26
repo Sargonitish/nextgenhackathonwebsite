@@ -8,6 +8,13 @@
       "when": 1797654252765,
       "tag": "0000_breezy_namor",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798274445264,
+      "tag": "0001_baseline_existing_schema",
+      "breakpoints": true
     }
   ]
 }
