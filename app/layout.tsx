@@ -6,6 +6,8 @@ import { Toaster } from 'sonner';
 import { StudentAuthProvider } from '@/context/StudentAuthContext';
 import ClarityScript from '@/components/shared/ClarityScript';
 import GlobalSiteFooter from '@/components/public/GlobalSiteFooter';
+import PwaRegisterAndInstall from '@/components/shared/PwaRegisterAndInstall';
+import MobileAppTabBar from '@/components/shared/MobileAppTabBar';
 import {
   DEFAULT_SEO,
   GSC_VERIFICATION_TOKEN,
@@ -31,6 +33,7 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
+  viewportFit: 'cover',
   themeColor: '#0A0B0F',
   colorScheme: 'dark',
 };
@@ -129,6 +132,11 @@ export async function generateMetadata(): Promise<Metadata> {
       apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
     },
     manifest: '/site.webmanifest',
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: 'black-translucent',
+      title: eventName,
+    },
   };
 }
 
@@ -186,6 +194,8 @@ export default async function RootLayout({
               builtBy={plainEvent?.content?.builtBy}
             />
           )}
+          <MobileAppTabBar />
+          <PwaRegisterAndInstall />
         </StudentAuthProvider>
         <Toaster position="top-right" richColors theme="dark" />
         <ClarityScript />
