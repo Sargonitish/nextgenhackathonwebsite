@@ -4,6 +4,7 @@ import { db, events, teamMembers, teams } from '@/db';
 import { requireRole, getAuthErrorStatus } from '@/lib/auth';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
+import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
 
 export const dynamic = 'force-dynamic';
 
@@ -145,6 +146,15 @@ export async function PATCH(
       const refreshedRows = await db.select().from(teams).where(eq(teams.id, updated.id)).limit(1);
       const refreshed = refreshedRows[0] ? await loadTeamWithMembers(refreshedRows[0]) : fullTeam;
 
+      scheduleActivityLogBackup(event || updated.eventId, {
+        category: 'payments',
+        action: 'admin_payment_verified',
+        actor: `admin:${admin.name}`,
+        target: updated.teamId,
+        status: 'verified',
+        details: `Verified payment for team "${updated.teamName}" (INR ${updated.paymentAmount})`,
+      });
+
       return NextResponse.json({
         success: true,
         alreadyVerified: false,
@@ -174,6 +184,15 @@ export async function PATCH(
       if (!updated) {
         return NextResponse.json({ error: 'Team not found' }, { status: 404 });
       }
+
+      scheduleActivityLogBackup(updated.eventId, {
+        category: 'payments',
+        action: 'admin_payment_rejected',
+        actor: `admin:${admin.name}`,
+        target: updated.teamId,
+        status: 'rejected',
+        details: `Rejected payment for team "${updated.teamName}": ${cleanReason}`,
+      });
 
       return NextResponse.json({
         success: true,

@@ -6,6 +6,7 @@ import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { unwrapPgError } from '@/lib/dbHelpers';
+import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
 import {
   canDisplayReviewPublicly,
   computeReviewAverages,
@@ -299,6 +300,15 @@ export async function POST(request: NextRequest) {
           editedAt: null,
         })
         .returning();
+
+      scheduleActivityLogBackup(activeEvent, {
+        category: 'reviews',
+        action: 'participant_review_submitted',
+        actor: matched.participantEmail,
+        target: matched.teamId || matched.participantName,
+        status: initialPublished ? 'published' : 'pending_moderation',
+        details: `Overall ${data.overallRating}/5 (Org ${data.organizationRating}, Mentors ${data.mentorshipRating}, Venue ${data.venueRating}) | Public consent: ${data.allowPublic ? 'yes' : 'no'}`,
+      });
 
       return NextResponse.json(
         {

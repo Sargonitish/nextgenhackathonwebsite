@@ -3,6 +3,7 @@ import { eq, or } from 'drizzle-orm';
 import { db, loginLogs, organizers } from '@/db';
 import { verifyPassword, signSession } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
 
 export const dynamic = 'force-dynamic';
 
@@ -122,6 +123,15 @@ export async function POST(request: NextRequest) {
       userAgent,
       success: true,
       reason: 'Organizer authenticated successfully',
+    });
+
+    scheduleActivityLogBackup(null, {
+      category: 'logins',
+      action: 'organizer_password_login',
+      actor: organizer.username,
+      target: 'organizer_portal',
+      status: 'success',
+      details: `Organizer ${organizer.name} signed in via password from IP ${ip}`,
     });
 
     const sessionToken = await signSession(

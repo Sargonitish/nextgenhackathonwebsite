@@ -36,6 +36,11 @@ import {
   selectCandidateSenders,
   type MailSenderStateRecord,
 } from '../lib/mailSenders';
+import {
+  normalizeGoogleFormActionUrl,
+  parsePrefilledGoogleFormUrl,
+  postToGoogleForm,
+} from '../lib/googleFormBackup';
 
 function makeValidMember(index: number) {
   return {
@@ -713,6 +718,65 @@ async function runAuditChecks() {
   assert.equal(rowAllExhausted.res.ok, false);
   assert.equal(rowAllExhausted.res.reason, 'DAILY_LIMIT');
   assert.deepEqual(rowAllExhausted.attempted, []);
+
+  console.log('6e. Testing lib/googleFormBackup.ts URL validation, /edit rejection & safe posting...');
+  const validViewForm = normalizeGoogleFormActionUrl(
+    'https://docs.google.com/forms/d/e/1FAIpQLSeAbCdEfGhIjKlMnOpQrStUvWxYz123456/viewform'
+  );
+  assert.equal(validViewForm.ok, true);
+  assert.equal(
+    validViewForm.formResponseUrl,
+    'https://docs.google.com/forms/d/e/1FAIpQLSeAbCdEfGhIjKlMnOpQrStUvWxYz123456/formResponse'
+  );
+
+  // Reject /edit links with clear error
+  const editLink = normalizeGoogleFormActionUrl(
+    'https://docs.google.com/forms/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit'
+  );
+  assert.equal(editLink.ok, false);
+  assert.ok(editLink.error?.toLowerCase().includes('/edit'));
+
+  // Reject non-HTTPS and non-docs.google.com SSRF URLs
+  assert.equal(
+    normalizeGoogleFormActionUrl('http://docs.google.com/forms/d/e/1FAIpQLSeAbCdEfGhIj/viewform').ok,
+    false
+  );
+  assert.equal(
+    normalizeGoogleFormActionUrl('https://evil.example.com/forms/d/e/1FAIpQLSeAbCdEfGhIj/viewform').ok,
+    false
+  );
+  assert.equal(
+    normalizeGoogleFormActionUrl('https://docs.google.com.evil.com/forms/d/e/1FAIpQLSeAbCdEfGhIj/viewform').ok,
+    false
+  );
+
+  // Pre-filled link entry extraction
+  const prefilled = parsePrefilledGoogleFormUrl(
+    'https://docs.google.com/forms/d/e/1FAIpQLSeAbCdEfGhIjKlMnOpQrStUvWxYz123456/viewform?usp=pp_url&entry.111111=TEAM_ID&entry.222222=TEAM_NAME&ignored=1'
+  );
+  assert.equal(prefilled.ok, true);
+  assert.equal(prefilled.entries?.length, 2);
+  assert.equal(prefilled.entries?.[0].entryId, 'entry.111111');
+  assert.equal(prefilled.entries?.[1].sampleValue, 'TEAM_NAME');
+
+  // postToGoogleForm: 200 succeeds, 302 redirect fails, invalid URL fails without throwing
+  const postOk = await postToGoogleForm(
+    validViewForm.formResponseUrl!,
+    { 'entry.111111': 'HACKX-0001' },
+    (async () => new Response('ok', { status: 200 })) as unknown as typeof fetch
+  );
+  assert.equal(postOk.ok, true);
+
+  const postRedirect = await postToGoogleForm(
+    validViewForm.formResponseUrl!,
+    { 'entry.111111': 'HACKX-0001' },
+    (async () => new Response('', { status: 302 })) as unknown as typeof fetch
+  );
+  assert.equal(postRedirect.ok, false);
+  assert.equal(postRedirect.status, 302);
+
+  const postInvalid = await postToGoogleForm('https://evil.test/steal', { 'entry.111111': 'X' });
+  assert.equal(postInvalid.ok, false);
 
   console.log('7. Running static hygiene scan (0 native select, 0 emojis, 0 em/en-dashes)...');
   const rootDir = process.cwd();

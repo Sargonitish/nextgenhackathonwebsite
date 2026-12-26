@@ -177,6 +177,53 @@ export interface EventTimer {
   totalPausedMs: number;
 }
 
+export interface GoogleFormBackupConfig {
+  enabled: boolean;
+  registrationForm: {
+    enabled: boolean;
+    formUrl: string;
+    fields: {
+      teamId?: string;
+      teamName?: string;
+      track?: string;
+      leaderName?: string;
+      leaderEmail?: string;
+      leaderPhone?: string;
+      college?: string;
+      memberCount?: string;
+      membersSummary?: string;
+      paymentStatus?: string;
+      paymentAmount?: string;
+      paymentRef?: string;
+      registeredAt?: string;
+      rawJson?: string;
+    };
+  };
+  logsForm: {
+    enabled: boolean;
+    formUrl: string;
+    categories: {
+      registrations: boolean;
+      payments: boolean;
+      checkins: boolean;
+      logins: boolean;
+      emails: boolean;
+      certificates: boolean;
+      reviews: boolean;
+    };
+    fields: {
+      timestamp?: string;
+      eventName?: string;
+      category?: string;
+      action?: string;
+      actor?: string;
+      target?: string;
+      status?: string;
+      details?: string;
+    };
+  };
+}
+
 export interface EventSettings {
   registrationOpen: boolean;
   registrationDeadline: string | null;
@@ -193,6 +240,7 @@ export interface EventSettings {
     upiQrUrl?: string;
     instructions?: string;
   };
+  googleFormBackup?: GoogleFormBackupConfig;
 }
 
 export interface EventEmailSettings {
@@ -788,3 +836,22 @@ export const mailSenderState = pgTable('mail_sender_state', {
   lastError: text('last_error'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const googleFormSync = pgTable(
+  'google_form_sync',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id').notNull(),
+    teamId: text('team_id').notNull(),
+    syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('google_form_sync_event_team_key').on(t.eventId, t.teamId),
+    foreignKey({
+      name: 'google_form_sync_event_id_fkey',
+      columns: [t.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('cascade'),
+    index('google_form_sync_event_idx').on(t.eventId),
+  ]
+);

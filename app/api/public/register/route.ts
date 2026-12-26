@@ -9,6 +9,7 @@ import { checkRateLimit } from '@/lib/rateLimit';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
+import { scheduleRegistrationBackup } from '@/lib/googleFormBackup';
 import {
   computePaymentAmount,
   isScreenshotOwnedByUser,
@@ -462,6 +463,8 @@ export async function POST(request: NextRequest) {
           .catch(() => {});
       } catch {}
     }
+
+    scheduleRegistrationBackup(event, createdTeam);
 
     if (paymentStatus === 'pending') {
       return NextResponse.json({

@@ -11,6 +11,7 @@ import {
   settingsSectionSchema,
 } from '@/lib/validators';
 import { reviewConfigSchema } from '@/lib/reviews';
+import { googleFormBackupSchema, normalizeGoogleFormActionUrl } from '@/lib/googleFormBackup';
 
 export const dynamic = 'force-dynamic';
 
@@ -187,6 +188,58 @@ export async function PATCH(
         registrationDeadline: parsed.data.registrationDeadline ?? null,
         maxTeams: parsed.data.maxTeams ?? null,
         organizerSignupCode: parsed.data.organizerSignupCode ?? null,
+        googleFormBackup: event.settings?.googleFormBackup,
+      };
+    } else if (section === 'googleFormBackup') {
+      const parsed = googleFormBackupSchema.safeParse(data);
+      if (!parsed.success) {
+        return NextResponse.json(
+          { error: parsed.error.issues[0]?.message || 'Invalid Google Form backup configuration' },
+          { status: 400 }
+        );
+      }
+
+      const nextBackup = {
+        ...parsed.data,
+        registrationForm: { ...parsed.data.registrationForm },
+        logsForm: { ...parsed.data.logsForm },
+      };
+
+      if (nextBackup.registrationForm.formUrl) {
+        const regCheck = normalizeGoogleFormActionUrl(nextBackup.registrationForm.formUrl);
+        if (!regCheck.ok || !regCheck.formResponseUrl) {
+          return NextResponse.json(
+            { error: `Registration Form URL: ${regCheck.error}` },
+            { status: 400 }
+          );
+        }
+        nextBackup.registrationForm.formUrl = regCheck.formResponseUrl;
+      } else if (nextBackup.enabled && nextBackup.registrationForm.enabled) {
+        return NextResponse.json(
+          { error: 'Registration Form URL is required when Registration Backup is enabled.' },
+          { status: 400 }
+        );
+      }
+
+      if (nextBackup.logsForm.formUrl) {
+        const logCheck = normalizeGoogleFormActionUrl(nextBackup.logsForm.formUrl);
+        if (!logCheck.ok || !logCheck.formResponseUrl) {
+          return NextResponse.json(
+            { error: `Activity Logs Form URL: ${logCheck.error}` },
+            { status: 400 }
+          );
+        }
+        nextBackup.logsForm.formUrl = logCheck.formResponseUrl;
+      } else if (nextBackup.enabled && nextBackup.logsForm.enabled) {
+        return NextResponse.json(
+          { error: 'Activity Logs Form URL is required when Activity Logs Backup is enabled.' },
+          { status: 400 }
+        );
+      }
+
+      updates.settings = {
+        ...event.settings,
+        googleFormBackup: nextBackup,
       };
     } else if (section === 'emailSettings') {
       updates.emailSettings = {

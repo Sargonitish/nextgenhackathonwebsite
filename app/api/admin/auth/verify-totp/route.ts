@@ -4,6 +4,7 @@ import { db, admins, loginLogs } from '@/db';
 import { verifyPreAuth, signSession } from '@/lib/auth';
 import { verifyTotpCode } from '@/lib/totp';
 import { verifyTotpSchema } from '@/lib/validators';
+import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
 
 export const dynamic = 'force-dynamic';
 
@@ -89,6 +90,15 @@ export async function POST(request: NextRequest) {
       userAgent,
       success: true,
       reason: 'TOTP verified successfully',
+    });
+
+    scheduleActivityLogBackup(null, {
+      category: 'logins',
+      action: 'admin_totp_verified',
+      actor: admin.username,
+      target: 'admin_panel',
+      status: 'success',
+      details: `Admin login verified from IP ${ip}`,
     });
 
     const sessionToken = await signSession(

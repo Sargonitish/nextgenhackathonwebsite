@@ -21,6 +21,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@gsap/react": "^2.1.2",
     "@hookform/resolvers": "^3.9.1",
+    "@vercel/functions": "^4.0.8",
     "bcryptjs": "^2.4.3",
     "better-auth": "^1.7.31",
     "cloudinary": "^2.5.1",

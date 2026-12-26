@@ -18,6 +18,7 @@ import {
   sanitizeCsvCell,
 } from './certificate';
 import { ensureDefaultTemplates } from './dbHelpers';
+import { scheduleActivityLogBackup } from './googleFormBackup';
 import { renderEmailFromTemplate } from './emailRender';
 import { sendMail } from './mailer';
 import { getSiteUrl } from './siteUrl';
@@ -350,6 +351,17 @@ export async function revokeOrReinstateCertificate(
     ip,
   });
 
+  scheduleActivityLogBackup(eventId, {
+    category: 'certificates',
+    action: revoked ? 'cert_revoked' : 'cert_reinstated',
+    actor: `${actor.role}:${actor.name}`,
+    target: certId,
+    status: revoked ? 'revoked' : 'active',
+    details: revoked
+      ? `Revoked ${certId}${reason ? `: ${reason.trim()}` : ''}`
+      : `Reinstated ${certId}`,
+  });
+
   return updated[0];
 }
 
@@ -537,6 +549,15 @@ export async function sendCertificateEmailChunk(
     action: 'cert_emails_sent',
     details: `Mode=${options.mode}: processed ${claimed.length}, sent ${sent}, failed ${failed}`,
     ip,
+  });
+
+  scheduleActivityLogBackup(eventId, {
+    category: 'certificates',
+    action: 'cert_emails_sent',
+    actor: `${actor.role}:${actor.name}`,
+    target: `${claimed.length} certificates`,
+    status: failed > 0 ? 'partial' : 'sent',
+    details: `Mode=${options.mode}: processed ${claimed.length}, sent ${sent}, failed ${failed}`,
   });
 
   return {

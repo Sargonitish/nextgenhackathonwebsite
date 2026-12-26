@@ -5,6 +5,7 @@ import { db, events, loginLogs, organizers, teamMembers, teams } from '@/db';
 import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { toOrganizerTeamView } from '@/lib/permissions';
+import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
 import { getEffectivePaymentStatus, isTicketAllowed } from '@/lib/payment';
 
 export const dynamic = 'force-dynamic';
@@ -326,6 +327,15 @@ export async function POST(request: NextRequest) {
           .set({ checkinsDone: sql`${organizers.checkinsDone} + 1` })
           .where(eq(organizers.id, user.id));
       }
+
+      scheduleActivityLogBackup(activeEvent, {
+        category: 'checkins',
+        action: 'team_checked_in',
+        actor: `${user.role}:${user.name}`,
+        target: team.teamId,
+        status: 'checked_in',
+        details: `Checked in ${filteredPresentIds.length}/${members.length} members for team "${team.teamName}"`,
+      });
 
       return NextResponse.json({
         success: true,

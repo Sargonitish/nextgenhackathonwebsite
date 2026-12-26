@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Sliders, Save, RefreshCw, AlertCircle, Key, Mail, IndianRupee, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import SelectDropdown from '@/components/shared/SelectDropdown';
+import GoogleFormBackupCard from '@/components/admin/GoogleFormBackupCard';
 import { parseIstDatetimeLocal, toIstDatetimeLocalValue } from '@/lib/istTime';
 
 export default function SettingsPage() {
@@ -199,7 +200,8 @@ export default function SettingsPage() {
   }
 
   return (
-    <form onSubmit={handleSave} className="space-y-8 max-w-4xl mx-auto font-mono text-xs">
+    <div className="space-y-8 max-w-4xl mx-auto">
+    <form onSubmit={handleSave} className="space-y-8 font-mono text-xs">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
         <div>
@@ -603,5 +605,7 @@ export default function SettingsPage() {
         </div>
       </div>
     </form>
+    <GoogleFormBackupCard eventId={eventId || eventData?._id || ''} />
+    </div>
   );
 }

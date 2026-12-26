@@ -6,6 +6,7 @@ import { EmailTemplateKey, ensureDefaultTemplates } from './dbHelpers';
 import { renderEmailFromTemplate, escapeHtml } from './emailRender';
 import { getSiteUrl } from './siteUrl';
 import { checkRateLimit } from './rateLimit';
+import { scheduleActivityLogBackup } from './googleFormBackup';
 import {
   type ConfiguredMailSender,
   type MailSenderStateRecord,
@@ -395,6 +396,17 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
       },
     });
   } catch {}
+
+  scheduleActivityLogBackup(options.meta.eventId || null, {
+    category: 'emails',
+    action: options.meta.templateKey,
+    actor: result.senderEmail || options.meta.triggeredBy.name,
+    target: options.meta.teamId || recipients.join(', '),
+    status: result.ok ? 'sent' : 'failed',
+    details: result.ok
+      ? `Sent "${options.subject}" to ${recipients.length} recipient(s)`
+      : `Failed "${options.subject}": ${result.error || 'Unknown SMTP error'}`,
+  });
 
   return result;
 }

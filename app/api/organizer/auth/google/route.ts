@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { db, loginLogs, organizers } from '@/db';
 import { signSession } from '@/lib/auth';
+import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
@@ -154,6 +155,15 @@ export async function POST(request: NextRequest) {
       userAgent,
       success: true,
       reason: 'Organizer authenticated via Google',
+    });
+
+    scheduleActivityLogBackup(null, {
+      category: 'logins',
+      action: 'organizer_google_login',
+      actor: organizer.username,
+      target: 'organizer_portal',
+      status: 'success',
+      details: `Organizer ${organizer.name} signed in via Google from IP ${ip}`,
     });
 
     const sessionToken = await signSession(

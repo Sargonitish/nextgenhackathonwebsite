@@ -6,6 +6,7 @@ import { getActiveEvent } from '@/lib/activeEvent';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
 import { toOrganizerTeamView } from '@/lib/permissions';
+import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 10;
@@ -155,6 +156,15 @@ export async function PATCH(
       const refreshedRows = await db.select().from(teams).where(eq(teams.id, updated.id)).limit(1);
       const refreshedFull = refreshedRows[0] ? await loadTeamWithMembers(refreshedRows[0]) : fullTeam;
 
+      scheduleActivityLogBackup(event, {
+        category: 'payments',
+        action: 'organizer_payment_verified',
+        actor: `organizer:${user.name}`,
+        target: updated.teamId,
+        status: 'verified',
+        details: `Organizer verified payment for team "${updated.teamName}" (INR ${updated.paymentAmount})`,
+      });
+
       return NextResponse.json({
         success: true,
         alreadyVerified: false,
@@ -221,6 +231,15 @@ export async function PATCH(
           reason: `ORGANIZER_PAYMENT_REJECT:${updated.teamId}`,
         })
         .catch((err) => console.error('Failed to log organizer reject:', err));
+
+      scheduleActivityLogBackup(event, {
+        category: 'payments',
+        action: 'organizer_payment_rejected',
+        actor: `organizer:${user.name}`,
+        target: updated.teamId,
+        status: 'rejected',
+        details: `Organizer rejected payment for team "${updated.teamName}": ${cleanReason}`,
+      });
 
       const fullTeam = await loadTeamWithMembers(updated);
       return NextResponse.json({

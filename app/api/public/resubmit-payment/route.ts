@@ -12,6 +12,7 @@ import {
   isScreenshotOwnedByUser,
   normalizeUtr,
 } from '@/lib/payment';
+import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
 
 export const dynamic = 'force-dynamic';
 
@@ -172,6 +173,15 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
+
+      scheduleActivityLogBackup(event, {
+        category: 'payments',
+        action: 'payment_resubmitted',
+        actor: verifiedUser.email,
+        target: updated.teamId,
+        status: 'pending',
+        details: `Resubmitted UTR ${cleanUtr} for INR ${expectedAmount}`,
+      });
 
       return NextResponse.json({
         success: true,
