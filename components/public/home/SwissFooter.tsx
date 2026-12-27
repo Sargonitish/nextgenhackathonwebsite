@@ -135,6 +135,7 @@ export default function SwissFooter({
       title: 'Portals',
       links: [
         { label: 'Team Registration', href: '/register' },
+        { label: 'Find Teammates', href: '/find-team' },
         { label: 'Participant Hub', href: '/me' },
         { label: 'Live Stage', href: '/live' },
         { label: 'Organizer Demo', href: '/demo' },

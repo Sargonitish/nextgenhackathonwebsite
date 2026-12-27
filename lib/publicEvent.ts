@@ -17,6 +17,7 @@ export interface PublicEventSettings {
   maxTeams: number | null;
   minTeamSize: number;
   maxTeamSize: number;
+  allowRosterEdits: boolean;
   organizerSignupOpen: boolean;
   payment: PublicPaymentSettings;
   submissionConfig: SubmissionConfig;
@@ -79,6 +80,7 @@ export function pickPublicEventSettings(
     maxTeams,
     minTeamSize,
     maxTeamSize,
+    allowRosterEdits: settings?.allowRosterEdits !== false,
     organizerSignupOpen: settings?.organizerSignupOpen ?? true,
     payment: pickPublicPaymentSettings(settings?.payment),
     submissionConfig: normalizeSubmissionConfig(settings?.submissionConfig),

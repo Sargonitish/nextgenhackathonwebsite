@@ -263,6 +263,7 @@ export interface EventSettings {
   maxTeams: number | null;
   minTeamSize: number;
   maxTeamSize: number;
+  allowRosterEdits?: boolean;
   organizerSignupOpen: boolean;
   organizerSignupCode: string | null;
   payment?: {
@@ -1082,5 +1083,70 @@ export const helpTickets = pgTable(
       foreignColumns: [teams.id],
     }).onDelete('cascade'),
     index('help_tickets_event_status_idx').on(t.eventId, t.status),
+  ]
+);
+
+export const waitlistEntries = pgTable(
+  'waitlist_entries',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id').notNull(),
+    teamName: text('team_name').notNull(),
+    track: text('track').notNull(),
+    leaderName: text('leader_name').notNull(),
+    leaderEmail: text('leader_email').notNull(),
+    leaderPhone: text('leader_phone').notNull(),
+    college: text('college').notNull(),
+    memberCount: integer('member_count').notNull().default(2),
+    googleId: text('google_id').notNull(),
+    status: text('status')
+      .$type<'waiting' | 'invited' | 'converted' | 'expired'>()
+      .notNull()
+      .default('waiting'),
+    inviteTokenHash: text('invite_token_hash'),
+    inviteExpiresAt: timestamp('invite_expires_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('waitlist_entries_event_email_key').on(t.eventId, t.leaderEmail),
+    foreignKey({
+      name: 'waitlist_entries_event_id_fkey',
+      columns: [t.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('cascade'),
+    index('waitlist_entries_event_status_idx').on(t.eventId, t.status),
+  ]
+);
+
+export const teammatePosts = pgTable(
+  'teammate_posts',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id').notNull(),
+    googleId: text('google_id').notNull(),
+    authorName: text('author_name').notNull(),
+    authorEmail: text('author_email').notNull(),
+    college: text('college').notNull(),
+    roleType: text('role_type')
+      .$type<'looking_for_team' | 'looking_for_member'>()
+      .notNull(),
+    teamName: text('team_name').notNull().default(''),
+    preferredTrack: text('preferred_track').notNull().default(''),
+    skills: jsonb('skills').$type<string[]>().notNull().default([]),
+    bio: text('bio').notNull(),
+    contactInfo: text('contact_info').notNull(),
+    active: boolean('active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('teammate_posts_event_email_key').on(t.eventId, t.authorEmail),
+    foreignKey({
+      name: 'teammate_posts_event_id_fkey',
+      columns: [t.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('cascade'),
+    index('teammate_posts_event_active_idx').on(t.eventId, t.active),
   ]
 );

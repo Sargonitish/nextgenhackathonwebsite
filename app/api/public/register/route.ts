@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { and, count, eq, inArray, or, sql } from 'drizzle-orm';
-import { db, getPoolDb, counters, teams, teamMembers } from '@/db';
+import { db, getPoolDb, counters, teams, teamMembers, waitlistEntries } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { serializeTeamWithMembers, unwrapPgError } from '@/lib/dbHelpers';
 import { teamRegistrationSchema } from '@/lib/validators';
@@ -219,6 +219,13 @@ export async function POST(request: NextRequest) {
     const maxTeams = event.settings?.maxTeams;
     const prefix = event.teamIdPrefix || 'HACKX';
     const checkinToken = crypto.randomBytes(16).toString('hex');
+    const rawWaitlistInvite =
+      typeof (body as any).waitlistInvite === 'string'
+        ? String((body as any).waitlistInvite).trim()
+        : '';
+    const waitlistInviteHash = rawWaitlistInvite
+      ? crypto.createHash('sha256').update(rawWaitlistInvite).digest('hex')
+      : null;
 
     let createdTeam: ReturnType<typeof serializeTeamWithMembers>;
     try {
@@ -226,6 +233,34 @@ export async function POST(request: NextRequest) {
       createdTeam = await poolDb.transaction(async (tx) => {
         // Lock the active event row to serialize capacity, UTR, leader uniqueness, and sequence checks
         await tx.execute(sql`SELECT id FROM events WHERE id = ${event.id} FOR UPDATE`);
+
+        let validWaitlistEntryId: string | null = null;
+        if (waitlistInviteHash) {
+          const [wl] = await tx
+            .select({
+              id: waitlistEntries.id,
+              leaderEmail: waitlistEntries.leaderEmail,
+              status: waitlistEntries.status,
+              inviteExpiresAt: waitlistEntries.inviteExpiresAt,
+            })
+            .from(waitlistEntries)
+            .where(
+              and(
+                eq(waitlistEntries.eventId, event.id),
+                eq(waitlistEntries.inviteTokenHash, waitlistInviteHash)
+              )
+            )
+            .limit(1);
+
+          if (
+            wl &&
+            wl.status === 'invited' &&
+            wl.leaderEmail.toLowerCase().trim() === leaderEmail &&
+            (!wl.inviteExpiresAt || wl.inviteExpiresAt > new Date())
+          ) {
+            validWaitlistEntryId = wl.id;
+          }
+        }
 
         const existingLeaderRows = await tx
           .select({ id: teams.id })
@@ -291,7 +326,7 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        if (typeof maxTeams === 'number' && maxTeams > 0) {
+        if (typeof maxTeams === 'number' && maxTeams > 0 && !validWaitlistEntryId) {
           const countRows = await tx
             .select({ value: count() })
             .from(teams)
@@ -375,6 +410,13 @@ export async function POST(request: NextRequest) {
             }))
           )
           .returning();
+
+        if (validWaitlistEntryId) {
+          await tx
+            .update(waitlistEntries)
+            .set({ status: 'converted', updatedAt: new Date() })
+            .where(eq(waitlistEntries.id, validWaitlistEntryId));
+        }
 
         return serializeTeamWithMembers(insertedTeam, insertedMembers);
       });

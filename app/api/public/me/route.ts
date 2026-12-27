@@ -5,6 +5,7 @@ import { getActiveEvent } from '@/lib/activeEvent';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { normalizeDistributionCheckpoints } from '@/lib/venueOps';
+import { canLeaderEditRoster } from '@/lib/tier3';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,8 +73,14 @@ export async function GET(request: NextRequest) {
       if (matchedTeam) {
         const members = await db
           .select({
+            id: teamMembers.id,
             name: teamMembers.name,
             email: teamMembers.email,
+            phone: teamMembers.phone,
+            college: teamMembers.college,
+            department: teamMembers.department,
+            year: teamMembers.year,
+            registerNumber: teamMembers.registerNumber,
             isLeader: teamMembers.isLeader,
             present: teamMembers.present,
           })
@@ -115,6 +122,12 @@ export async function GET(request: NextRequest) {
         ).filter((c) => c.enabled);
         const redemptionByKey = new Map(redemptionRows.map((r) => [r.checkpointKey, r]));
 
+        const rosterPolicy = canLeaderEditRoster({
+          allowRosterEdits: activeEvent.settings?.allowRosterEdits,
+          checkedIn: matchedTeam.checkedIn,
+          registrationDeadline: activeEvent.settings?.registrationDeadline,
+        });
+
         registration = {
           teamId: matchedTeam.teamId,
           teamName: matchedTeam.teamName,
@@ -122,6 +135,7 @@ export async function GET(request: NextRequest) {
           tableNumber: matchedTeam.tableNumber || null,
           status: 'registered',
           isLeader,
+          canEditRoster: Boolean(isLeader && rosterPolicy.allowed),
           paymentStatus: matchedTeam.paymentStatus,
           paymentAmount: matchedTeam.paymentAmount,
           paymentRejectionReason: matchedTeam.paymentRejectionReason,

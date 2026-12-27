@@ -8,6 +8,7 @@ import {
   Award,
   CheckCircle2,
   Clock,
+  Edit3,
   ExternalLink,
   HandHelping,
   Home,
@@ -16,6 +17,7 @@ import {
   MessageSquare,
   QrCode,
   RefreshCw,
+  Save,
   Send,
   ShieldAlert,
   Ticket,
@@ -23,6 +25,7 @@ import {
   UserCheck,
   Users,
   UtensilsCrossed,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { HELP_CATEGORY_LABELS } from '@/lib/venueOps';
@@ -47,7 +50,19 @@ interface MeResponse {
     checkedIn: boolean;
     token: string | null;
     isLeader?: boolean;
-    members: { name: string; email: string; isLeader: boolean; present: boolean }[];
+    canEditRoster?: boolean;
+    members: {
+      id?: string;
+      name: string;
+      email: string;
+      phone?: string;
+      college?: string;
+      department?: string;
+      year?: string;
+      registerNumber?: string;
+      isLeader: boolean;
+      present: boolean;
+    }[];
     checkpoints?: Array<{
       key: string;
       label: string;
@@ -236,6 +251,21 @@ export default function ParticipantDashboardPage() {
   const [helpTable, setHelpTable] = useState('');
   const [helpDesc, setHelpDesc] = useState('');
   const [submittingHelp, setSubmittingHelp] = useState(false);
+  const [editingRoster, setEditingRoster] = useState(false);
+  const [savingRoster, setSavingRoster] = useState(false);
+  const [rosterDraft, setRosterDraft] = useState<
+    Array<{
+      id?: string;
+      name: string;
+      email: string;
+      phone: string;
+      college: string;
+      department: string;
+      year: string;
+      registerNumber: string;
+      isLeader: boolean;
+    }>
+  >([]);
 
   const loadDashboard = useCallback(
     async (token?: string, silent = false) => {
@@ -336,6 +366,62 @@ export default function ParticipantDashboardPage() {
     }
   };
 
+  const openRosterEditor = () => {
+    if (!data?.registration) return;
+    setRosterDraft(
+      data.registration.members.map((m) => ({
+        id: m.id,
+        name: m.name || '',
+        email: m.email || '',
+        phone: m.phone || '',
+        college: m.college || '',
+        department: m.department || '',
+        year: m.year || '3',
+        registerNumber: m.registerNumber || '',
+        isLeader: m.isLeader,
+      }))
+    );
+    setEditingRoster(true);
+  };
+
+  const handleSaveRoster = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingRoster(true);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user?.token) headers.Authorization = `Bearer ${user.token}`;
+      const res = await fetch('/api/public/me/team', {
+        method: 'PATCH',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({
+          members: rosterDraft.map((m) => ({
+            id: m.id,
+            name: m.name.trim(),
+            email: m.email.trim().toLowerCase(),
+            phone: m.phone.trim(),
+            college: m.college.trim(),
+            department: m.department.trim(),
+            year: m.year.trim() || '3',
+            registerNumber: m.registerNumber.trim(),
+          })),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error || 'Failed to update roster');
+        return;
+      }
+      toast.success('Team roster updated.');
+      setEditingRoster(false);
+      await loadDashboard(user?.token, true);
+    } catch {
+      toast.error('Network error while saving roster');
+    } finally {
+      setSavingRoster(false);
+    }
+  };
+
   const showExpiredBanner = sessionExpired || authExpired;
 
   const isTeamLeader = data?.registration
@@ -367,6 +453,12 @@ export default function ParticipantDashboardPage() {
               className="min-h-[40px] px-3.5 border border-signal/50 bg-signal/10 text-signal hover:bg-signal hover:text-[#0A0B0F] font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 transition-colors"
             >
               Submit Project
+            </Link>
+            <Link
+              href="/find-team"
+              className="min-h-[40px] px-3.5 border border-rule bg-[#12141C] text-offwhite/85 hover:border-signal font-mono text-xs uppercase tracking-wider inline-flex items-center gap-2 transition-colors"
+            >
+              Find Teammates
             </Link>
             <Link
               href="/results"
@@ -624,26 +716,159 @@ export default function ParticipantDashboardPage() {
                   )}
 
                   {data.registration.members.length > 0 && (
-                    <div className="border border-rule bg-[#0A0B0F] p-4 space-y-2">
-                      <p className="font-mono text-[10px] uppercase text-offwhite/50 flex items-center gap-1.5">
-                        <Users className="w-3.5 h-3.5" aria-hidden="true" />
-                        Team Roster ({data.registration.members.length})
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {data.registration.members.map((m) => (
-                          <div
-                            key={m.email}
-                            className="text-xs font-mono flex items-center justify-between border border-rule/60 px-3 py-2"
+                    <div className="border border-rule bg-[#0A0B0F] p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-mono text-[10px] uppercase text-offwhite/50 flex items-center gap-1.5">
+                          <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                          Team Roster ({data.registration.members.length})
+                        </p>
+                        {data.registration.canEditRoster && !editingRoster && (
+                          <button
+                            type="button"
+                            onClick={openRosterEditor}
+                            className="px-2.5 py-1 border border-signal/50 bg-signal/10 text-signal hover:bg-signal hover:text-[#0A0B0F] font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                           >
-                            <span className="truncate">
-                              {m.name} {m.isLeader ? '(Leader)' : ''}
-                            </span>
-                            <span className="text-[10px] uppercase text-offwhite/60">
-                              {m.present ? 'Present' : 'Registered'}
-                            </span>
-                          </div>
-                        ))}
+                            <Edit3 className="w-3 h-3" aria-hidden="true" />
+                            Edit Roster
+                          </button>
+                        )}
                       </div>
+
+                      {editingRoster ? (
+                        <form onSubmit={handleSaveRoster} className="space-y-3 font-mono text-xs">
+                          <p className="text-[11px] text-offwhite/65">
+                            Update teammate names, emails, or college details before check-in. The team leader email stays locked to your Google account.
+                          </p>
+                          <div className="space-y-3">
+                            {rosterDraft.map((m, idx) => (
+                              <div
+                                key={m.id || idx}
+                                className="border border-rule/80 bg-[#12141C] p-3 space-y-2"
+                              >
+                                <p className="text-[10px] uppercase text-signal font-bold">
+                                  Member {idx + 1} {m.isLeader ? '(Team Leader)' : ''}
+                                </p>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <input
+                                    type="text"
+                                    required
+                                    value={m.name}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setRosterDraft((prev) =>
+                                        prev.map((item, i) => (i === idx ? { ...item, name: val } : item))
+                                      );
+                                    }}
+                                    placeholder="Full Name"
+                                    className="px-2.5 py-2 bg-[#0A0B0F] border border-rule text-offwhite"
+                                  />
+                                  <input
+                                    type="email"
+                                    required
+                                    disabled={m.isLeader}
+                                    value={m.email}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setRosterDraft((prev) =>
+                                        prev.map((item, i) => (i === idx ? { ...item, email: val } : item))
+                                      );
+                                    }}
+                                    placeholder="Email Address"
+                                    className="px-2.5 py-2 bg-[#0A0B0F] border border-rule text-offwhite disabled:opacity-50"
+                                  />
+                                  <input
+                                    type="text"
+                                    required
+                                    value={m.phone}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setRosterDraft((prev) =>
+                                        prev.map((item, i) => (i === idx ? { ...item, phone: val } : item))
+                                      );
+                                    }}
+                                    placeholder="Phone"
+                                    className="px-2.5 py-2 bg-[#0A0B0F] border border-rule text-offwhite"
+                                  />
+                                  <input
+                                    type="text"
+                                    required
+                                    value={m.college}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setRosterDraft((prev) =>
+                                        prev.map((item, i) => (i === idx ? { ...item, college: val } : item))
+                                      );
+                                    }}
+                                    placeholder="College"
+                                    className="px-2.5 py-2 bg-[#0A0B0F] border border-rule text-offwhite"
+                                  />
+                                  <input
+                                    type="text"
+                                    required
+                                    value={m.department}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setRosterDraft((prev) =>
+                                        prev.map((item, i) => (i === idx ? { ...item, department: val } : item))
+                                      );
+                                    }}
+                                    placeholder="Department"
+                                    className="px-2.5 py-2 bg-[#0A0B0F] border border-rule text-offwhite"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={m.registerNumber}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setRosterDraft((prev) =>
+                                        prev.map((item, i) =>
+                                          i === idx ? { ...item, registerNumber: val } : item
+                                        )
+                                      );
+                                    }}
+                                    placeholder="Register / Roll No."
+                                    className="px-2.5 py-2 bg-[#0A0B0F] border border-rule text-offwhite"
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="submit"
+                              disabled={savingRoster}
+                              className="px-4 py-2 bg-signal text-[#0A0B0F] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                              {savingRoster ? 'Saving...' : 'Save Roster Changes'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingRoster(false)}
+                              className="px-3.5 py-2 border border-rule text-offwhite/80 uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {data.registration.members.map((m) => (
+                            <div
+                              key={m.email}
+                              className="text-xs font-mono flex items-center justify-between border border-rule/60 px-3 py-2"
+                            >
+                              <span className="truncate">
+                                {m.name} {m.isLeader ? '(Leader)' : ''}
+                              </span>
+                              <span className="text-[10px] uppercase text-offwhite/60">
+                                {m.present ? 'Present' : 'Registered'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 

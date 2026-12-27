@@ -71,6 +71,8 @@ export default function RegisterPage() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [upiCopied, setUpiCopied] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [waitlistInvite, setWaitlistInvite] = useState('');
+  const [capacityFull, setCapacityFull] = useState(false);
 
   const {
     user,
@@ -195,6 +197,12 @@ export default function RegisterPage() {
           setTrackCounts(loadedTrackCounts);
           setRemainingSlots(loadedRemainingSlots);
 
+          const urlParams = new URLSearchParams(window.location.search);
+          const inviteParam = (urlParams.get('invite') || '').trim();
+          if (inviteParam) {
+            setWaitlistInvite(inviteParam);
+          }
+
           if (!s?.registrationOpen) {
             setClosedReason('Registrations have been closed by the organizing committee.');
           } else if (
@@ -202,7 +210,8 @@ export default function RegisterPage() {
             new Date() > new Date(s.registrationDeadline)
           ) {
             setClosedReason('The registration deadline has passed.');
-          } else if (loadedRemainingSlots !== null && loadedRemainingSlots <= 0) {
+          } else if (loadedRemainingSlots !== null && loadedRemainingSlots <= 0 && !inviteParam) {
+            setCapacityFull(true);
             setClosedReason('Maximum team capacity for this hackathon edition has been reached.');
           }
 
@@ -511,6 +520,7 @@ export default function RegisterPage() {
               paymentScreenshotId,
             }
           : {}),
+        ...(waitlistInvite ? { waitlistInvite } : {}),
       };
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -609,9 +619,21 @@ export default function RegisterPage() {
           </h1>
           <p className="text-[15px] text-label-2 leading-relaxed">{closedReason}</p>
           <div className="flex flex-col gap-3 pt-2">
+            {capacityFull && (
+              <Link
+                href="/waitlist"
+                className="min-h-[48px] px-5 rounded-field bg-yellow text-navy font-semibold text-[15px] inline-flex items-center justify-center hover:opacity-95 transition-opacity"
+              >
+                Join Priority Waitlist
+              </Link>
+            )}
             <Link
               href="/"
-              className="min-h-[48px] px-5 rounded-field bg-yellow text-navy font-semibold text-[15px] inline-flex items-center justify-center hover:opacity-95 transition-opacity"
+              className={`min-h-[48px] px-5 rounded-field font-semibold text-[15px] inline-flex items-center justify-center transition-opacity ${
+                capacityFull
+                  ? 'border border-line bg-surface-raised text-offwhite hover:border-white/25'
+                  : 'bg-yellow text-navy hover:opacity-95'
+              }`}
             >
               Return Home
             </Link>
@@ -765,8 +787,16 @@ export default function RegisterPage() {
                 Register your team
               </h1>
               <p className="text-[15px] text-label-2 leading-relaxed">
-                {minSize} to {maxSize} members per team. Member 1 leads check-in and event updates.
+                {minSize} to {maxSize} members per team. Member 1 leads check-in and event updates.{' '}
+                <Link href="/find-team" className="text-yellow underline hover:opacity-90">
+                  Looking for teammates?
+                </Link>
               </p>
+              {waitlistInvite && (
+                <div className="rounded-field border border-yellow/40 bg-yellow/10 px-4 py-2.5 text-[13px] text-yellow font-medium">
+                  Priority Waitlist Invite active: sign in with the invited Google email to complete registration.
+                </div>
+              )}
             </div>
 
             {/* Step Indicator */}
