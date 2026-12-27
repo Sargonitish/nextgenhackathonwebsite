@@ -22,11 +22,13 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  Printer,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import HoldToConfirmButton from '@/components/shared/HoldToConfirmButton';
 import ScrollFadeList from '@/components/shared/ScrollFadeList';
 import SelectDropdown from '@/components/shared/SelectDropdown';
+import { generateTableTentsPdf } from '@/lib/tableTentsPdf';
 
 export default function RegistrationsPage() {
   const searchParams = useSearchParams();
@@ -45,6 +47,7 @@ export default function RegistrationsPage() {
   const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
   const [deleteAllConfirmText, setDeleteAllConfirmText] = useState('');
   const [deletingAll, setDeletingAll] = useState(false);
+  const [printingTents, setPrintingTents] = useState(false);
 
   // Email Dispatch State
   const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
@@ -397,6 +400,39 @@ export default function RegistrationsPage() {
     }
   };
 
+  const handlePrintTableTents = async () => {
+    const targetTeams =
+      selectedTeamIds.length > 0
+        ? teams.filter((t) => selectedTeamIds.includes(t.teamId))
+        : teams;
+
+    if (targetTeams.length === 0) {
+      toast.info('No teams available to print table tents.');
+      return;
+    }
+
+    setPrintingTents(true);
+    try {
+      await generateTableTentsPdf({
+        eventName: 'HackX 2026',
+        siteOrigin: window.location.origin,
+        teams: targetTeams.map((t) => ({
+          teamId: t.teamId,
+          teamName: t.teamName,
+          track: t.track,
+          tableNumber: t.tableNumber || null,
+          college: t.members?.[0]?.college || null,
+          memberCount: t.members?.length || 0,
+        })),
+      });
+      toast.success(`Generated printable Table Tents PDF for ${targetTeams.length} team(s).`);
+    } catch {
+      toast.error('Failed to generate Table Tents PDF');
+    } finally {
+      setPrintingTents(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto font-mono text-xs">
       {/* Header */}
@@ -438,6 +474,19 @@ export default function RegistrationsPage() {
             aria-label="Refresh teams now"
           >
             <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-primary' : ''}`} />
+          </button>
+          <button
+            type="button"
+            disabled={total === 0 || printingTents}
+            onClick={handlePrintTableTents}
+            className="px-4 py-2 rounded-lg border border-white/15 bg-white/5 hover:border-primary text-white font-bold flex items-center gap-2 transition-all disabled:opacity-40 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            {printingTents
+              ? 'Generating PDF...'
+              : selectedTeamIds.length > 0
+                ? `Table Tents (${selectedTeamIds.length})`
+                : 'Print Table Tents'}
           </button>
           <button
             onClick={handleExportCsv}

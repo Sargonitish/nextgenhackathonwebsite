@@ -15,8 +15,11 @@ import {
   Camera,
   ArrowLeft,
   Check,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { playScanFeedback } from '@/lib/scanFeedback';
 
 function CheckinDeskContent() {
   const router = useRouter();
@@ -62,6 +65,25 @@ function CheckinDeskContent() {
   const [scannedToken, setScannedToken] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [adminOverride, setAdminOverride] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('hackx_checkin_sound');
+      if (saved === '0') setSoundEnabled(false);
+    } catch {}
+  }, []);
+
+  const toggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('hackx_checkin_sound', next ? '1' : '0');
+      } catch {}
+      if (next) playScanFeedback('success', true);
+      return next;
+    });
+  };
 
   const fetchDeskContext = async () => {
     try {
@@ -175,9 +197,21 @@ function CheckinDeskContent() {
 
       const data = await res.json();
       if (!res.ok) {
+        playScanFeedback('error', soundEnabled);
         setLookupError(data.error || 'Team not found or invalid token');
         setLoading(false);
         return;
+      }
+
+      if (data.team?.paymentStatus === 'pending' || data.team?.paymentStatus === 'rejected') {
+        playScanFeedback('error', soundEnabled);
+      } else if (
+        (deskMode === 'checkin' && data.isAlreadyCheckedIn) ||
+        (deskMode !== 'checkin' && data.redemptions?.[deskMode])
+      ) {
+        playScanFeedback('warning', soundEnabled);
+      } else {
+        playScanFeedback('success', soundEnabled);
       }
 
       applySelectedTeam(
@@ -290,15 +324,13 @@ function CheckinDeskContent() {
 
       const data = await res.json();
       if (!res.ok) {
+        playScanFeedback('error', soundEnabled);
         toast.error(data.error || 'Failed to confirm check-in');
         setConfirming(false);
         return;
       }
 
-      // Haptic feedback & audio
-      if (typeof window !== 'undefined' && 'vibrate' in navigator) {
-        navigator.vibrate([100, 50, 100]);
-      }
+      playScanFeedback('success', soundEnabled);
 
       toast.success(`Team ${team.teamId} checked in successfully!`);
       fetchDeskContext();
@@ -334,13 +366,12 @@ function CheckinDeskContent() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        playScanFeedback('error', soundEnabled);
         toast.error(data.error || 'Failed to redeem checkpoint');
         setConfirming(false);
         return;
       }
-      if (typeof window !== 'undefined' && 'vibrate' in navigator) {
-        navigator.vibrate([90, 40, 90]);
-      }
+      playScanFeedback('success', soundEnabled);
       toast.success(data.message || 'Pass redeemed!');
       fetchDeskContext();
       setTimeout(() => {
@@ -372,8 +403,27 @@ function CheckinDeskContent() {
             <span>Exit Desk</span>
           </Link>
 
-          <div className="px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/30 text-primary font-bold">
-            {deskStats.checkedIn} / {deskStats.total} Teams Checked In
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleSound}
+              className={`px-2.5 py-1.5 rounded-full border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                soundEnabled
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                  : 'border-white/15 bg-white/5 text-neutral-400'
+              }`}
+              title={soundEnabled ? 'Mute scan audio and haptics' : 'Enable scan audio and haptics'}
+            >
+              {soundEnabled ? (
+                <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">{soundEnabled ? 'Sound On' : 'Muted'}</span>
+            </button>
+            <div className="px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/30 text-primary font-bold">
+              {deskStats.checkedIn} / {deskStats.total} Teams Checked In
+            </div>
           </div>
         </div>
 

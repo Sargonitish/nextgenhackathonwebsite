@@ -32,6 +32,11 @@ import {
   teammatePostSchema,
   waitlistJoinSchema,
 } from '../lib/tier3';
+import {
+  formatOpsWebhookBody,
+  postOpsWebhook,
+  validateOpsWebhookUrl,
+} from '../lib/opsWebhook';
 import { pickPublicEventSettings, pickPublicPaymentSettings } from '../lib/publicEvent';
 import {
   getSubmissionAvailability,
@@ -982,6 +987,50 @@ async function runAuditChecks() {
     }).success,
     true
   );
+
+  console.log('6j. Testing lib/opsWebhook.ts URL validation, SSRF blocks & allowlist isolation...');
+  assert.equal(
+    validateOpsWebhookUrl('https://discord.com/api/webhooks/1234567890/AbCdEfGhIjKlMnOpQrSt').provider,
+    'discord'
+  );
+  assert.equal(
+    validateOpsWebhookUrl('https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXX').provider,
+    'slack'
+  );
+  assert.equal(validateOpsWebhookUrl('http://discord.com/api/webhooks/123/abc').ok, false);
+  assert.equal(validateOpsWebhookUrl('https://evil.example.com/api/webhooks/123/abc').ok, false);
+  assert.equal(validateOpsWebhookUrl('https://169.254.169.254/latest/meta-data').ok, false);
+  const discordPayload = formatOpsWebhookBody('discord', {
+    eventName: 'HackX 2026',
+    title: 'New Team Registered',
+    summary: 'Alpha registered for AI track.',
+  });
+  assert.ok(Array.isArray(discordPayload.embeds));
+  const slackPayload = formatOpsWebhookBody('slack', {
+    eventName: 'HackX 2026',
+    title: 'New Team Registered',
+    summary: 'Alpha registered for AI track.',
+  });
+  assert.equal(typeof slackPayload.text, 'string');
+  const webhookSendOk = await postOpsWebhook(
+    'https://discord.com/api/webhooks/1234567890/AbCdEfGhIjKlMnOpQrSt',
+    { eventName: 'HackX 2026', title: 'Test', summary: 'Hello' },
+    (async () => new Response(null, { status: 204 })) as unknown as typeof fetch
+  );
+  assert.equal(webhookSendOk.ok, true);
+  const leakedCheck = pickPublicEventSettings({
+    opsWebhook: {
+      enabled: true,
+      webhookUrl: 'https://discord.com/api/webhooks/1234567890/SECRET_TOKEN',
+      events: {
+        teamRegistered: true,
+        paymentSubmitted: true,
+        helpTicketOpened: true,
+        lowSmtpQuota: true,
+      },
+    },
+  });
+  assert.equal('opsWebhook' in leakedCheck, false);
 
   console.log('7. Running static hygiene scan (0 native select, 0 emojis, 0 em/en-dashes)...');
   const rootDir = process.cwd();

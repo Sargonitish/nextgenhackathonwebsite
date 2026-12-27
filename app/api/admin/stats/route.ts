@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, count, desc, eq, gte } from 'drizzle-orm';
-import { db, events, organizers, teams } from '@/db';
+import { and, count, desc, eq, gte, inArray, isNotNull } from 'drizzle-orm';
+import { db, events, judgeScores, organizers, projectSubmissions, teamMembers, teams } from '@/db';
 import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { getIstDateKey, getIstDayBounds } from '@/lib/istTime';
 
@@ -31,6 +31,9 @@ export async function GET(request: NextRequest) {
         pendingOrganizers: 0,
         tracksData: [],
         timelineData: [],
+        funnelData: [],
+        topColleges: [],
+        hourlyCheckins: [],
         recentTeams: [],
         timer: null,
       });
@@ -46,6 +49,11 @@ export async function GET(request: NextRequest) {
       totalRows,
       todayRows,
       checkedInRows,
+      verifiedPaymentRows,
+      submittedRows,
+      judgedScoreRows,
+      leaderCollegeRows,
+      checkedInTimeRows,
       pendingOrgRows,
       recentTeams,
       trackAgg,
@@ -60,6 +68,34 @@ export async function GET(request: NextRequest) {
         .select({ value: count() })
         .from(teams)
         .where(and(eq(teams.eventId, event.id), eq(teams.checkedIn, true))),
+      db
+        .select({ value: count() })
+        .from(teams)
+        .where(
+          and(eq(teams.eventId, event.id), inArray(teams.paymentStatus, ['free', 'verified']))
+        ),
+      db
+        .select({ value: count() })
+        .from(projectSubmissions)
+        .where(eq(projectSubmissions.eventId, event.id)),
+      db
+        .select({ teamRecordId: judgeScores.teamRecordId })
+        .from(judgeScores)
+        .where(and(eq(judgeScores.eventId, event.id), eq(judgeScores.isConflictOfInterest, false))),
+      db
+        .select({ college: teamMembers.college })
+        .from(teamMembers)
+        .where(and(eq(teamMembers.eventId, event.id), eq(teamMembers.isLeader, true))),
+      db
+        .select({ checkedInAt: teams.checkedInAt })
+        .from(teams)
+        .where(
+          and(
+            eq(teams.eventId, event.id),
+            eq(teams.checkedIn, true),
+            isNotNull(teams.checkedInAt)
+          )
+        ),
       db.select({ value: count() }).from(organizers).where(eq(organizers.status, 'pending')),
       db
         .select({
@@ -117,14 +153,58 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    const totalTeamsCount = Number(totalRows[0]?.value ?? 0);
+    const verifiedTeamsCount = Number(verifiedPaymentRows[0]?.value ?? 0);
+    const checkedInTeamsCount = Number(checkedInRows[0]?.value ?? 0);
+    const submittedTeamsCount = Number(submittedRows[0]?.value ?? 0);
+    const judgedTeamsCount = new Set(judgedScoreRows.map((r) => r.teamRecordId)).size;
+
+    const funnelData = [
+      { stage: 'Registered', count: totalTeamsCount },
+      { stage: 'Verified / Free', count: verifiedTeamsCount },
+      { stage: 'Checked In', count: checkedInTeamsCount },
+      { stage: 'Submitted', count: submittedTeamsCount },
+      { stage: 'Judged', count: judgedTeamsCount },
+    ];
+
+    const collegeCounts = new Map<string, number>();
+    for (const row of leaderCollegeRows) {
+      const name = (row.college || '').trim();
+      if (!name) continue;
+      collegeCounts.set(name, (collegeCounts.get(name) ?? 0) + 1);
+    }
+    const topColleges = Array.from(collegeCounts.entries())
+      .map(([college, countVal]) => ({ college, count: countVal }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
+
+    const hourlyBuckets = new Map<string, number>();
+    for (const row of checkedInTimeRows) {
+      if (!row.checkedInAt) continue;
+      const d = new Date(row.checkedInAt);
+      const hourLabel = d.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        hour12: true,
+        timeZone: 'Asia/Kolkata',
+      });
+      hourlyBuckets.set(hourLabel, (hourlyBuckets.get(hourLabel) ?? 0) + 1);
+    }
+    const hourlyCheckins = Array.from(hourlyBuckets.entries()).map(([hour, countVal]) => ({
+      hour,
+      count: countVal,
+    }));
+
     return NextResponse.json({
-      totalTeams: Number(totalRows[0]?.value ?? 0),
+      totalTeams: totalTeamsCount,
       todayTeams: Number(todayRows[0]?.value ?? 0),
-      checkedInTeams: Number(checkedInRows[0]?.value ?? 0),
+      checkedInTeams: checkedInTeamsCount,
       registrationOpen: event.settings?.registrationOpen ?? true,
       pendingOrganizers: Number(pendingOrgRows[0]?.value ?? 0),
       tracksData,
       timelineData,
+      funnelData,
+      topColleges,
+      hourlyCheckins,
       recentTeams: recentTeams.map((t) => ({ ...t, _id: t.id })),
       timer: event.timer,
       eventName: event.name,
