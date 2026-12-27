@@ -2,15 +2,18 @@ import crypto from 'crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
 import type { EventResultEntry, JudgingConfig, JudgingCriterion } from '@/db/schema';
+export { parseScannedTeamQr } from './qrParse';
 
-const JWT_SECRET_STRING =
-  process.env.JWT_SECRET ||
-  (process.env.NODE_ENV === 'production'
-    ? (() => {
-        throw new Error('FATAL: JWT_SECRET environment variable is missing in production.');
-      })()
-    : 'hackathon-fallback-secret-minimum-32-chars-long');
-const JWT_SECRET = new TextEncoder().encode(JWT_SECRET_STRING);
+function getJudgeJwtSecret(): Uint8Array {
+  const secret =
+    process.env.JWT_SECRET ||
+    (process.env.NODE_ENV === 'production'
+      ? (() => {
+          throw new Error('FATAL: JWT_SECRET environment variable is missing in production.');
+        })()
+      : 'hackathon-fallback-secret-minimum-32-chars-long');
+  return new TextEncoder().encode(secret);
+}
 
 export const DEFAULT_JUDGING_CRITERIA: JudgingCriterion[] = [
   {
@@ -122,27 +125,6 @@ export const judgeLoginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
-export function parseScannedTeamQr(decodedText: string): { teamId: string; token?: string } {
-  const trimmed = String(decodedText || '').trim();
-  if (!trimmed) return { teamId: '' };
-  try {
-    if (trimmed.includes('team=')) {
-      const url = new URL(trimmed);
-      const teamParam = url.searchParams.get('team');
-      const tokenParam = url.searchParams.get('token');
-      if (teamParam) {
-        return {
-          teamId: teamParam.trim().toUpperCase(),
-          ...(tokenParam ? { token: tokenParam.trim() } : {}),
-        };
-      }
-    }
-  } catch {
-    // Fall through to raw Team ID parsing
-  }
-  return { teamId: trimmed.toUpperCase() };
-}
-
 export const createJudgeSchema = z.object({
   name: z.string().trim().min(2, 'Judge name is required').max(100),
   email: z
@@ -205,12 +187,12 @@ export async function signJudgeSession(payload: JudgeSessionPayload): Promise<st
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('24h')
-    .sign(JWT_SECRET);
+    .sign(getJudgeJwtSecret());
 }
 
 export async function verifyJudgeSession(token: string): Promise<JudgeSessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
+    const { payload } = await jwtVerify(token, getJudgeJwtSecret());
     if (payload.role !== 'judge' || typeof payload.sub !== 'string' || typeof payload.eventId !== 'string') {
       return null;
     }

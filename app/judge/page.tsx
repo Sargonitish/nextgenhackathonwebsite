@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import CheckinScanner from '@/components/shared/CheckinScanner';
-import { parseScannedTeamQr } from '@/lib/judging';
+import { parseScannedTeamQr } from '@/lib/qrParse';
 import type { JudgingConfig, JudgingCriterion } from '@/db/schema';
 
 interface JudgeTeamItem {
@@ -100,7 +100,7 @@ function JudgeWorkspaceContent() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [router]);
 
   const exchangeToken = useCallback(
     async (rawToken: string) => {
