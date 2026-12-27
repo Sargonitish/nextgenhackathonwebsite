@@ -7,6 +7,7 @@ import { renderEmailFromTemplate, escapeHtml } from './emailRender';
 import { getSiteUrl } from './siteUrl';
 import { checkRateLimit } from './rateLimit';
 import { scheduleActivityLogBackup } from './googleFormBackup';
+import { dispatchOpsWebhookInBackground } from './opsWebhook';
 import {
   type ConfiguredMailSender,
   type MailSenderStateRecord,
@@ -517,6 +518,17 @@ export async function sendTeamTemplateEmail(params: {
     });
 
     if (!lastResult.ok && lastResult.reason === 'DAILY_LIMIT') {
+      dispatchOpsWebhookInBackground(event.settings?.opsWebhook, 'lowSmtpQuota', {
+        eventName: event.name || 'HackX',
+        title: 'SMTP Daily Sending Limit Reached',
+        summary: `All configured SMTP senders have reached their rolling 24h limit while emailing team ${team.teamId}.`,
+        severity: 'warning',
+        fields: [
+          { name: 'Template', value: templateKey },
+          { name: 'Team ID', value: team.teamId },
+          { name: 'Action', value: 'Add another SMTP sender or wait for 24h window reset' },
+        ],
+      });
       return lastResult;
     }
   }

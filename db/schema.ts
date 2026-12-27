@@ -257,6 +257,17 @@ export interface DistributionCheckpoint {
   enabled: boolean;
 }
 
+export interface OpsWebhookConfig {
+  enabled: boolean;
+  webhookUrl: string;
+  events: {
+    teamRegistered: boolean;
+    paymentSubmitted: boolean;
+    helpTicketOpened: boolean;
+    lowSmtpQuota: boolean;
+  };
+}
+
 export interface EventSettings {
   registrationOpen: boolean;
   registrationDeadline: string | null;
@@ -278,6 +289,7 @@ export interface EventSettings {
   submissionConfig?: SubmissionConfig;
   judgingConfig?: JudgingConfig;
   distributionCheckpoints?: DistributionCheckpoint[];
+  opsWebhook?: OpsWebhookConfig;
 }
 
 export interface EventEmailSettings {

@@ -362,6 +362,116 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
+      {/* Funnel & College Analytics */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Conversion Funnel */}
+        <div className="p-5 rounded-xl border border-white/10 bg-[#12121c] space-y-4">
+          <div>
+            <h2 className="font-mono font-bold text-sm text-white">
+              Event Conversion Funnel
+            </h2>
+            <p className="text-xs text-neutral-400 font-mono">
+              Registered to Verified, Checked In, Submitted, and Judged
+            </p>
+          </div>
+          <div className="space-y-3">
+            {(stats?.funnelData || []).map((item: { stage: string; count: number }, idx: number) => {
+              const base = Math.max(1, stats?.totalTeams || 1);
+              const pct = stats?.totalTeams > 0 ? Math.round((item.count / base) * 100) : 0;
+              return (
+                <div key={item.stage} className="space-y-1 font-mono text-xs">
+                  <div className="flex items-center justify-between text-neutral-300">
+                    <span>
+                      {idx + 1}. {item.stage}
+                    </span>
+                    <span className="font-bold text-white">
+                      {item.count} <span className="text-neutral-500">({pct}%)</span>
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-white/5 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all"
+                      style={{ width: `${Math.min(100, pct)}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Top Participating Colleges */}
+        <div className="p-5 rounded-xl border border-white/10 bg-[#12121c] space-y-4">
+          <div>
+            <h2 className="font-mono font-bold text-sm text-white">
+              Top Participating Colleges
+            </h2>
+            <p className="text-xs text-neutral-400 font-mono">
+              Teams grouped by team leader college
+            </p>
+          </div>
+          {!stats?.topColleges || stats.topColleges.length === 0 ? (
+            <p className="text-xs font-mono text-neutral-500 py-8 text-center">
+              No college data recorded yet.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {stats.topColleges.map((col: { college: string; count: number }) => {
+                const maxCol = Math.max(1, stats.topColleges[0]?.count || 1);
+                const barPct = Math.round((col.count / maxCol) * 100);
+                return (
+                  <div key={col.college} className="space-y-1 font-mono text-xs">
+                    <div className="flex items-center justify-between gap-2 text-neutral-300">
+                      <span className="truncate">{col.college}</span>
+                      <span className="font-bold text-white shrink-0">
+                        {col.count} {col.count === 1 ? 'team' : 'teams'}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-emerald-400 transition-all"
+                        style={{ width: `${barPct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Hourly Check-In Throughput (shown once check-ins start) */}
+      {Array.isArray(stats?.hourlyCheckins) && stats.hourlyCheckins.length > 0 && (
+        <div className="p-5 rounded-xl border border-white/10 bg-[#12121c]">
+          <h2 className="font-mono font-bold text-sm text-white mb-1">
+            Hourly Check-In Throughput (IST)
+          </h2>
+          <p className="text-xs text-neutral-400 font-mono mb-4">
+            Teams verified at desk per hour
+          </p>
+          <div className="h-52 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={stats.hourlyCheckins}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#222" />
+                <XAxis dataKey="hour" stroke="#666" tick={{ fontSize: 11, fill: '#888' }} />
+                <YAxis stroke="#666" allowDecimals={false} tick={{ fontSize: 11, fill: '#888' }} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#12121a',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                    fontFamily: 'monospace',
+                  }}
+                />
+                <Bar dataKey="count" fill="#10b981" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
       {/* Latest 5 Registered Teams Table */}
       <div className="p-5 rounded-xl border border-white/10 bg-[#12121c]">
         <div className="flex items-center justify-between mb-4">

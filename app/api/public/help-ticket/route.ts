@@ -6,6 +6,7 @@ import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { helpTicketCreateSchema } from '@/lib/venueOps';
+import { dispatchOpsWebhookInBackground } from '@/lib/opsWebhook';
 
 export const dynamic = 'force-dynamic';
 
@@ -171,6 +172,18 @@ export async function POST(request: NextRequest) {
         status: 'open',
       })
       .returning();
+
+    dispatchOpsWebhookInBackground(activeEvent.settings?.opsWebhook, 'helpTicketOpened', {
+      eventName: activeEvent.name,
+      title: `Help Ticket: ${team.teamId}${resolvedTable ? ` (Table ${resolvedTable})` : ''}`,
+      summary: parsed.data.description,
+      severity: 'warning',
+      fields: [
+        { name: 'Team', value: `${team.teamName} (${team.teamId})` },
+        { name: 'Category', value: parsed.data.category },
+        { name: 'Table / Bay', value: resolvedTable || 'Not set' },
+      ],
+    });
 
     return NextResponse.json(
       {

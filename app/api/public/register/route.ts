@@ -10,6 +10,7 @@ import { GoogleTokenError } from '@/lib/googleAuth';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
 import { scheduleRegistrationBackup } from '@/lib/googleFormBackup';
+import { dispatchOpsWebhookInBackground } from '@/lib/opsWebhook';
 import {
   computePaymentAmount,
   isScreenshotOwnedByUser,
@@ -507,6 +508,26 @@ export async function POST(request: NextRequest) {
     }
 
     scheduleRegistrationBackup(event, createdTeam);
+
+    dispatchOpsWebhookInBackground(
+      event.settings?.opsWebhook,
+      paymentStatus === 'pending' ? 'paymentSubmitted' : 'teamRegistered',
+      {
+        eventName: event.name,
+        title:
+          paymentStatus === 'pending'
+            ? `New Paid Registration (Review Pending): ${createdTeam.teamId}`
+            : `New Team Registered: ${createdTeam.teamId}`,
+        summary: `${createdTeam.teamName} registered for ${createdTeam.track} (${createdTeam.members.length} members).`,
+        severity: paymentStatus === 'pending' ? 'warning' : 'success',
+        fields: [
+          { name: 'Team ID', value: createdTeam.teamId },
+          { name: 'Team Name', value: createdTeam.teamName },
+          { name: 'Track', value: createdTeam.track },
+          { name: 'Payment', value: paymentStatus === 'pending' ? `Pending (INR ${paymentAmount})` : 'Free' },
+        ],
+      }
+    );
 
     if (paymentStatus === 'pending') {
       return NextResponse.json({
