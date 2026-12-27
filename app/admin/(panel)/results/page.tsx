@@ -49,6 +49,7 @@ export default function AdminResultsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [importingJudges, setImportingJudges] = useState(false);
   const [eventData, setEventData] = useState<any>(null);
   const [eventTracks, setEventTracks] = useState<string[]>([]);
 
@@ -154,6 +155,35 @@ export default function AdminResultsPage() {
 
   const handleRemoveEntry = (index: number) => {
     setEntries((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleImportFromJudgeScores = async () => {
+    const idToQuery = eventId || eventData?._id;
+    setImportingJudges(true);
+    try {
+      const q = idToQuery ? `?event=${encodeURIComponent(idToQuery)}` : '';
+      const res = await fetch(`/api/admin/judging/rankings${q}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error || 'Failed to compute judge rankings');
+        return;
+      }
+      const imported: EventResultEntry[] = Array.isArray(json.resultEntries)
+        ? json.resultEntries
+        : [];
+      if (imported.length === 0) {
+        toast.error('No judge scores recorded yet for this edition.');
+        return;
+      }
+      setEntries(imported.map((entry) => toEditableEntry(entry)));
+      toast.success(
+        `Imported ${imported.length} ranked team(s) from judge scores. Review and click Save Results.`
+      );
+    } catch {
+      toast.error('Network error while importing judge rankings');
+    } finally {
+      setImportingJudges(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -418,15 +448,26 @@ export default function AdminResultsPage() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleAddEntry}
-            disabled={entries.length >= 100}
-            className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
-          >
-            <Plus className="w-4 h-4" />
-            Add Winner Entry
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleImportFromJudgeScores}
+              disabled={importingJudges}
+              className="px-3.5 py-2 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${importingJudges ? 'animate-spin' : ''}`} />
+              {importingJudges ? 'Computing...' : 'Import Judge Scores'}
+            </button>
+            <button
+              type="button"
+              onClick={handleAddEntry}
+              disabled={entries.length >= 100}
+              className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
+            >
+              <Plus className="w-4 h-4" />
+              Add Winner Entry
+            </button>
+          </div>
         </div>
 
         {entries.length === 0 ? (

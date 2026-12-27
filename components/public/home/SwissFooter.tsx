@@ -125,6 +125,7 @@ export default function SwissFooter({
       links: [
         { label: 'Venue', href: '/#venue' },
         { label: 'FAQ', href: '/#faq' },
+        { label: 'Projects', href: '/projects' },
         { label: 'Certificates', href: '/certificate' },
         { label: 'Results', href: '/results' },
         { label: 'Reviews', href: '/review' },

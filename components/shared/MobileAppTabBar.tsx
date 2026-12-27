@@ -12,6 +12,7 @@ const HIDDEN_PREFIXES = [
   '/checkin',
   '/certificates-admin',
   '/offline',
+  '/judge',
 ];
 
 function shouldHideTabBar(pathname: string | null): boolean {

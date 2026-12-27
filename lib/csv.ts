@@ -60,7 +60,7 @@ export function exportTeamsToCsv(teams: any[]): string {
   return rows.join('\r\n');
 }
 
-function escapeCsv(val: string | undefined | null): string {
+export function escapeCsv(val: string | undefined | null): string {
   if (val === undefined || val === null) return '""';
   const raw = String(val);
   const neutralized = /^[\s\r\n]*[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;

@@ -23,6 +23,19 @@ import { buildPaymentPublicId, isScreenshotOwnedByUser } from '../lib/payment';
 import { findTrackBySlug, slugifyTrackTitle } from '../lib/tracks';
 import { pickPublicEventSettings, pickPublicPaymentSettings } from '../lib/publicEvent';
 import {
+  getSubmissionAvailability,
+  normalizeSubmissionConfig,
+  projectSubmissionInputSchema,
+  validateSafeHttpsUrl,
+} from '../lib/submissions';
+import {
+  computeRankedTeams,
+  computeWeightedTotalBps,
+  hashJudgeToken,
+  normalizeJudgingConfig,
+  rankedTeamsToResultEntries,
+} from '../lib/judging';
+import {
   canDisplayReviewPublicly,
   computeReviewAverages,
   getReviewAvailability,
@@ -777,6 +790,80 @@ async function runAuditChecks() {
 
   const postInvalid = await postToGoogleForm('https://evil.test/steal', { 'entry.111111': 'X' });
   assert.equal(postInvalid.ok, false);
+
+  console.log('6f. Testing lib/submissions.ts availability, URL safety & validation...');
+  const subCfg = normalizeSubmissionConfig({
+    enabled: true,
+    openAt: '2026-12-27T10:00:00.000Z',
+    deadline: '2026-12-28T10:00:00.000Z',
+  });
+  assert.equal(getSubmissionAvailability(normalizeSubmissionConfig(null)), 'disabled');
+  assert.equal(
+    getSubmissionAvailability(subCfg, Date.parse('2026-12-27T09:59:00.000Z')),
+    'not_open_yet'
+  );
+  assert.equal(
+    getSubmissionAvailability(subCfg, Date.parse('2026-12-27T15:00:00.000Z')),
+    'open'
+  );
+  assert.equal(
+    getSubmissionAvailability(subCfg, Date.parse('2026-12-28T10:01:00.000Z')),
+    'deadline_passed'
+  );
+  assert.equal(validateSafeHttpsUrl('javascript:alert(1)').ok, false);
+  assert.equal(validateSafeHttpsUrl('http://insecure.example.com').ok, false);
+  assert.equal(validateSafeHttpsUrl('https://github.com/hackx/demo').ok, true);
+  assert.equal(
+    projectSubmissionInputSchema.safeParse({
+      projectTitle: 'Grid Sentinel',
+      techStack: ['Next.js', 'next.js', 'Postgres'],
+      repoUrl: 'https://github.com/team/grid',
+    }).success,
+    true
+  );
+
+  console.log('6g. Testing lib/judging.ts weighted scoring, token hashing & ranking...');
+  const jCfg = normalizeJudgingConfig(null);
+  assert.equal(
+    computeWeightedTotalBps(jCfg.criteria, {
+      innovation: 10,
+      technical: 10,
+      impact: 10,
+      presentation: 10,
+    }),
+    10000
+  );
+  assert.equal(
+    computeWeightedTotalBps(jCfg.criteria, {
+      innovation: 5,
+      technical: 5,
+      impact: 5,
+      presentation: 5,
+    }),
+    5000
+  );
+  assert.notEqual(hashJudgeToken('abc1234567890123456'), 'abc1234567890123456');
+  const ranked = computeRankedTeams({
+    teams: [
+      { id: 't1', teamId: 'HACKX-0001', teamName: 'Alpha', track: 'AI', college: 'TEC' },
+      { id: 't2', teamId: 'HACKX-0002', teamName: 'Beta', track: 'Web3', college: 'MIT' },
+    ],
+    submissions: [
+      { teamRecordId: 't1', projectTitle: 'AlphaBot', submittedAt: '2026-12-28T05:00:00Z' },
+      { teamRecordId: 't2', projectTitle: 'BetaChain', submittedAt: '2026-12-28T04:00:00Z' },
+    ],
+    scores: [
+      { teamRecordId: 't1', weightedTotal: 8000, isConflictOfInterest: false },
+      { teamRecordId: 't1', weightedTotal: 0, isConflictOfInterest: true },
+      { teamRecordId: 't2', weightedTotal: 9000, isConflictOfInterest: false },
+    ],
+  });
+  assert.equal(ranked.length, 2);
+  assert.equal(ranked[0].teamId, 'HACKX-0002');
+  assert.equal(ranked[1].averageBps, 8000);
+  const resultEntries = rankedTeamsToResultEntries(ranked);
+  assert.equal(resultEntries[0].rank, '1st Place');
+  assert.equal(resultEntries[0].projectTitle, 'BetaChain');
 
   console.log('7. Running static hygiene scan (0 native select, 0 emojis, 0 em/en-dashes)...');
   const rootDir = process.cwd();

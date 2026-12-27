@@ -32,6 +32,8 @@ import {
   Award,
   Medal,
   MessageSquare,
+  FolderGit2,
+  Scale,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import SelectDropdown from '@/components/shared/SelectDropdown';
@@ -126,6 +128,8 @@ function AdminPanelContent({
     { label: 'FAQs', href: '/admin/faqs', icon: HelpCircle },
     { label: 'Announcements', href: '/admin/announcements', icon: Megaphone },
     { label: 'Registrations', href: '/admin/registrations', icon: UserCheck },
+    { label: 'Submissions', href: '/admin/submissions', icon: FolderGit2 },
+    { label: 'Judging', href: '/admin/judging', icon: Scale },
     { label: 'Results', href: '/admin/results', icon: Medal },
     { label: 'Reviews', href: '/admin/reviews', icon: MessageSquare },
     { label: 'Certificates', href: '/certificates-admin', icon: Award },

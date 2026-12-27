@@ -300,6 +300,12 @@ export default function ParticipantDashboardPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link
+              href="/submit"
+              className="min-h-[40px] px-3.5 border border-signal/50 bg-signal/10 text-signal hover:bg-signal hover:text-[#0A0B0F] font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 transition-colors"
+            >
+              Submit Project
+            </Link>
+            <Link
               href="/results"
               className="min-h-[40px] px-3.5 border border-rule bg-[#12141C] text-offwhite/80 hover:border-signal hover:text-offwhite font-mono text-xs uppercase tracking-wider inline-flex items-center gap-2 transition-colors"
             >

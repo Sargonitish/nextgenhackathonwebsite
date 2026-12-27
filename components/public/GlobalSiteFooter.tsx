@@ -35,6 +35,7 @@ const EXCLUDED_PREFIXES = [
   '/checkin',
   '/certificates-admin',
   '/live',
+  '/judge',
 ];
 
 function isExcludedPath(pathname: string | null): boolean {

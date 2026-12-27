@@ -1,4 +1,5 @@
-import type { EventSettings } from '@/db/schema';
+import type { EventSettings, SubmissionConfig } from '@/db/schema';
+import { normalizeSubmissionConfig } from './submissions';
 
 export interface PublicPaymentSettings {
   isPaid: boolean;
@@ -17,6 +18,7 @@ export interface PublicEventSettings {
   maxTeamSize: number;
   organizerSignupOpen: boolean;
   payment: PublicPaymentSettings;
+  submissionConfig: SubmissionConfig;
 }
 
 /**
@@ -77,5 +79,6 @@ export function pickPublicEventSettings(
     maxTeamSize,
     organizerSignupOpen: settings?.organizerSignupOpen ?? true,
     payment: pickPublicPaymentSettings(settings?.payment),
+    submissionConfig: normalizeSubmissionConfig(settings?.submissionConfig),
   };
 }

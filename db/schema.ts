@@ -224,6 +224,30 @@ export interface GoogleFormBackupConfig {
   };
 }
 
+export interface SubmissionConfig {
+  enabled: boolean;
+  openAt: string | null;
+  deadline: string | null;
+  requireCheckedIn: boolean;
+  allowEditsAfterFinal: boolean;
+  publishGallery: boolean;
+}
+
+export interface JudgingCriterion {
+  id: string;
+  label: string;
+  description?: string;
+  maxScore: number;
+  weight: number;
+}
+
+export interface JudgingConfig {
+  enabled: boolean;
+  requireSubmission: boolean;
+  requireCheckedIn: boolean;
+  criteria: JudgingCriterion[];
+}
+
 export interface EventSettings {
   registrationOpen: boolean;
   registrationDeadline: string | null;
@@ -241,6 +265,8 @@ export interface EventSettings {
     instructions?: string;
   };
   googleFormBackup?: GoogleFormBackupConfig;
+  submissionConfig?: SubmissionConfig;
+  judgingConfig?: JudgingConfig;
 }
 
 export interface EventEmailSettings {
@@ -853,5 +879,104 @@ export const googleFormSync = pgTable(
       foreignColumns: [events.id],
     }).onDelete('cascade'),
     index('google_form_sync_event_idx').on(t.eventId),
+  ]
+);
+
+export const projectSubmissions = pgTable(
+  'project_submissions',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id').notNull(),
+    teamRecordId: text('team_record_id').notNull(),
+    teamId: text('team_id').notNull(),
+    projectTitle: text('project_title').notNull(),
+    tagline: text('tagline').notNull().default(''),
+    description: text('description').notNull().default(''),
+    track: text('track').notNull(),
+    repoUrl: text('repo_url').notNull().default(''),
+    demoUrl: text('demo_url').notNull().default(''),
+    videoUrl: text('video_url').notNull().default(''),
+    deckUrl: text('deck_url').notNull().default(''),
+    techStack: jsonb('tech_stack').$type<string[]>().notNull().default([]),
+    submittedByEmail: text('submitted_by_email').notNull(),
+    isFinal: boolean('is_final').notNull().default(false),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('project_submissions_event_team_key').on(t.eventId, t.teamRecordId),
+    foreignKey({
+      name: 'project_submissions_event_id_fkey',
+      columns: [t.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'project_submissions_team_record_id_fkey',
+      columns: [t.teamRecordId],
+      foreignColumns: [teams.id],
+    }).onDelete('cascade'),
+    index('project_submissions_event_idx').on(t.eventId),
+  ]
+);
+
+export const judges = pgTable(
+  'judges',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id').notNull(),
+    name: text('name').notNull(),
+    email: text('email').notNull().default(''),
+    organization: text('organization').notNull().default(''),
+    assignedTracks: jsonb('assigned_tracks').$type<string[]>().notNull().default([]),
+    tokenHash: text('token_hash').notNull(),
+    active: boolean('active').notNull().default(true),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('judges_token_hash_key').on(t.tokenHash),
+    foreignKey({
+      name: 'judges_event_id_fkey',
+      columns: [t.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('cascade'),
+    index('judges_event_idx').on(t.eventId),
+  ]
+);
+
+export const judgeScores = pgTable(
+  'judge_scores',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id').notNull(),
+    judgeId: text('judge_id').notNull(),
+    teamRecordId: text('team_record_id').notNull(),
+    criteriaScores: jsonb('criteria_scores').$type<Record<string, number>>().notNull().default({}),
+    weightedTotal: integer('weighted_total').notNull().default(0),
+    remarks: text('remarks').notNull().default(''),
+    isConflictOfInterest: boolean('is_conflict_of_interest').notNull().default(false),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('judge_scores_judge_team_key').on(t.judgeId, t.teamRecordId),
+    foreignKey({
+      name: 'judge_scores_event_id_fkey',
+      columns: [t.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'judge_scores_judge_id_fkey',
+      columns: [t.judgeId],
+      foreignColumns: [judges.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'judge_scores_team_record_id_fkey',
+      columns: [t.teamRecordId],
+      foreignColumns: [teams.id],
+    }).onDelete('cascade'),
+    index('judge_scores_event_team_idx').on(t.eventId, t.teamRecordId),
   ]
 );

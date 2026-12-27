@@ -10,7 +10,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const DISMISS_KEY = 'hackx_pwa_install_dismissed_until';
-const HIDDEN_PREFIXES = ['/live', '/admin', '/organizer', '/checkin', '/certificates-admin'];
+const HIDDEN_PREFIXES = ['/live', '/admin', '/organizer', '/checkin', '/certificates-admin', '/judge'];
 const ANDROID_APK_URL =
   process.env.NEXT_PUBLIC_ANDROID_APK_URL?.trim() ||
   'https://github.com/Sargonitish/nextgenhackathonwebsite/releases/latest';

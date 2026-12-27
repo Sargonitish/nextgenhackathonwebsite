@@ -1,0 +1,598 @@
+'use client';
+
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FileText,
+  FolderGit2,
+  Globe,
+  KeyRound,
+  Loader2,
+  LogOut,
+  Save,
+  Scale,
+  Video,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import type { JudgingConfig, JudgingCriterion } from '@/db/schema';
+
+interface JudgeTeamItem {
+  teamRecordId: string;
+  teamId: string;
+  teamName: string;
+  track: string;
+  submission: {
+    projectTitle: string;
+    tagline: string;
+    description: string;
+    repoUrl: string;
+    demoUrl: string;
+    videoUrl: string;
+    deckUrl: string;
+    techStack: string[];
+    isFinal: boolean;
+  } | null;
+  myScore: {
+    criteriaScores: Record<string, number>;
+    weightedTotal: number;
+    remarks: string;
+    isConflictOfInterest: boolean;
+    updatedAt: string;
+  } | null;
+}
+
+interface WorkspaceResponse {
+  authenticated: boolean;
+  eventName?: string;
+  config?: JudgingConfig;
+  judge?: {
+    id: string;
+    name: string;
+    organization: string;
+    assignedTracks: string[];
+  };
+  teams?: JudgeTeamItem[];
+  error?: string;
+}
+
+function JudgeWorkspaceContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tokenParam = searchParams.get('token');
+
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [manualToken, setManualToken] = useState('');
+  const [workspace, setWorkspace] = useState<WorkspaceResponse | null>(null);
+  const [filterMode, setFilterMode] = useState<'all' | 'unscored' | 'scored'>('all');
+  const [selectedTeamId, setSelectedTeamId] = useState<string>('');
+
+  const [scoresMap, setScoresMap] = useState<Record<string, number>>({});
+  const [remarks, setRemarks] = useState('');
+  const [isConflict, setIsConflict] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const loadWorkspace = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/judge/workspace', { cache: 'no-store' });
+      const data: WorkspaceResponse = await res.json().catch(() => ({ authenticated: false }));
+      if (!res.ok || !data.authenticated) {
+        setWorkspace({ authenticated: false });
+        if (res.status === 403 && data.error) {
+          setAuthError(data.error);
+        }
+        return;
+      }
+      setAuthError(null);
+      setWorkspace(data);
+      const firstTeam = data.teams?.[0]?.teamRecordId || '';
+      setSelectedTeamId((prev) =>
+        prev && data.teams?.some((t) => t.teamRecordId === prev) ? prev : firstTeam
+      );
+    } catch {
+      toast.error('Failed to load judging workspace');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const exchangeToken = useCallback(
+    async (rawToken: string) => {
+      setLoading(true);
+      setAuthError(null);
+      try {
+        const res = await fetch('/api/judge/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: rawToken.trim() }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setAuthError(json.error || 'Invalid judge invite link');
+          setWorkspace({ authenticated: false });
+          setLoading(false);
+          return;
+        }
+        router.replace('/judge');
+        await loadWorkspace();
+      } catch {
+        setAuthError('Network error while authenticating');
+        setLoading(false);
+      }
+    },
+    [router, loadWorkspace]
+  );
+
+  useEffect(() => {
+    if (tokenParam) {
+      exchangeToken(tokenParam);
+    } else {
+      loadWorkspace();
+    }
+  }, [tokenParam, exchangeToken, loadWorkspace]);
+
+  const teamsList = useMemo(() => workspace?.teams || [], [workspace?.teams]);
+  const criteria: JudgingCriterion[] = useMemo(
+    () => workspace?.config?.criteria || [],
+    [workspace?.config?.criteria]
+  );
+
+  const filteredTeams = useMemo(() => {
+    return teamsList.filter((t) => {
+      if (filterMode === 'scored') return Boolean(t.myScore);
+      if (filterMode === 'unscored') return !t.myScore;
+      return true;
+    });
+  }, [teamsList, filterMode]);
+
+  const selectedTeam = useMemo(
+    () => teamsList.find((t) => t.teamRecordId === selectedTeamId) || null,
+    [teamsList, selectedTeamId]
+  );
+
+  useEffect(() => {
+    if (!selectedTeam) return;
+    const nextScores: Record<string, number> = {};
+    for (const c of criteria) {
+      nextScores[c.id] = selectedTeam.myScore?.criteriaScores?.[c.id] ?? 0;
+    }
+    setScoresMap(nextScores);
+    setRemarks(selectedTeam.myScore?.remarks || '');
+    setIsConflict(Boolean(selectedTeam.myScore?.isConflictOfInterest));
+  }, [selectedTeam, criteria]);
+
+  const livePercent = useMemo(() => {
+    if (isConflict || criteria.length === 0) return '0.00';
+    let totalW = 0;
+    let sum = 0;
+    for (const c of criteria) {
+      const v = Math.max(0, Math.min(c.maxScore, Number(scoresMap[c.id] ?? 0)));
+      sum += (v / c.maxScore) * c.weight;
+      totalW += c.weight;
+    }
+    return totalW > 0 ? ((sum / totalW) * 100).toFixed(2) : '0.00';
+  }, [criteria, scoresMap, isConflict]);
+
+  const handleSaveScore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTeam) return;
+    setSaving(true);
+    try {
+      const res = await fetch('/api/judge/score', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          teamRecordId: selectedTeam.teamRecordId,
+          criteriaScores: scoresMap,
+          remarks,
+          isConflictOfInterest: isConflict,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error || 'Failed to save score');
+        return;
+      }
+      toast.success(`Saved score for ${selectedTeam.teamName}`);
+      await loadWorkspace();
+    } catch {
+      toast.error('Network error while saving score');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch('/api/judge/auth', { method: 'DELETE' });
+    setWorkspace({ authenticated: false });
+  };
+
+  if (loading) {
+    return (
+      <main className="min-h-screen bg-[#0A0B0F] text-offwhite flex items-center justify-center font-mono text-xs gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-signal" />
+        <span>Loading Judge Portal...</span>
+      </main>
+    );
+  }
+
+  if (!workspace?.authenticated) {
+    return (
+      <main className="min-h-screen bg-[#0A0B0F] text-offwhite px-4 py-16 flex items-center justify-center">
+        <div className="max-w-md w-full border border-rule bg-[#12141C] p-6 sm:p-8 space-y-5">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 border border-signal/40 bg-signal/10 flex items-center justify-center text-signal">
+              <Scale className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-widest text-signal">
+                HackX Judging Panel
+              </p>
+              <h1 className="font-display text-xl font-bold">Judge Access</h1>
+            </div>
+          </div>
+
+          {authError && (
+            <div className="border border-red-500/40 bg-red-500/10 p-3 font-mono text-xs text-red-300">
+              {authError}
+            </div>
+          )}
+
+          <p className="font-mono text-xs text-offwhite/70 leading-relaxed">
+            Open your personal judge invite link from the event organizers, or paste your access token below.
+          </p>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (manualToken.trim()) exchangeToken(manualToken);
+            }}
+            className="space-y-3"
+          >
+            <div className="relative">
+              <KeyRound className="w-4 h-4 text-offwhite/40 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="password"
+                required
+                value={manualToken}
+                onChange={(e) => setManualToken(e.target.value)}
+                placeholder="Paste judge access token..."
+                className="w-full pl-9 pr-3 py-2.5 bg-[#0A0B0F] border border-rule text-offwhite font-mono text-xs focus:outline-none focus:border-signal"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full min-h-[44px] bg-signal text-[#0A0B0F] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer"
+            >
+              Enter Judging Workspace
+            </button>
+          </form>
+        </div>
+      </main>
+    );
+  }
+
+  const scoredCount = teamsList.filter((t) => Boolean(t.myScore)).length;
+
+  return (
+    <main className="min-h-screen bg-[#0A0B0F] text-offwhite px-4 py-6 sm:py-8">
+      <div className="max-w-7xl mx-auto space-y-6">
+        {/* Header */}
+        <header className="border-b border-rule pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-widest text-signal">
+              {workspace.eventName} {'//'} Judge Console
+            </p>
+            <h1 className="font-display text-2xl font-bold">
+              Welcome, {workspace.judge?.name}
+              {workspace.judge?.organization ? ` (${workspace.judge.organization})` : ''}
+            </h1>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
+            <span className="px-3 py-1.5 border border-rule bg-[#12141C]">
+              Scored: <strong className="text-signal">{scoredCount}</strong> / {teamsList.length}
+            </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="px-3 py-1.5 border border-rule bg-[#12141C] text-offwhite/80 hover:border-red-500/50 hover:text-red-300 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          </div>
+        </header>
+
+        {!workspace.config?.enabled && (
+          <div className="border border-amber-500/40 bg-amber-500/10 p-4 flex items-center gap-3 font-mono text-xs text-amber-200">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>
+              Judging is currently paused by the organizers. You can inspect projects, and scoring will unlock when enabled.
+            </span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Team Queue */}
+          <aside className="lg:col-span-4 border border-rule bg-[#12141C] p-4 space-y-3">
+            <div className="flex gap-1.5 font-mono text-[11px]">
+              {(['all', 'unscored', 'scored'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setFilterMode(mode)}
+                  className={`flex-1 py-1.5 border uppercase cursor-pointer ${
+                    filterMode === mode
+                      ? 'border-signal bg-signal text-[#0A0B0F] font-bold'
+                      : 'border-rule bg-[#0A0B0F] text-offwhite/70'
+                  }`}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+
+            {filteredTeams.length === 0 ? (
+              <p className="font-mono text-xs text-offwhite/60 py-6 text-center">
+                No teams match this filter.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-[70vh] overflow-y-auto pr-1">
+                {filteredTeams.map((t) => {
+                  const active = t.teamRecordId === selectedTeamId;
+                  return (
+                    <button
+                      key={t.teamRecordId}
+                      type="button"
+                      onClick={() => setSelectedTeamId(t.teamRecordId)}
+                      className={`w-full text-left p-3 border transition-colors cursor-pointer ${
+                        active
+                          ? 'border-signal bg-signal/10'
+                          : 'border-rule bg-[#0A0B0F] hover:border-offwhite/30'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                        <span className="text-signal font-bold">{t.teamId}</span>
+                        {t.myScore ? (
+                          <span className="text-emerald-300 inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" />
+                            {t.myScore.isConflictOfInterest
+                              ? 'COI'
+                              : `${(t.myScore.weightedTotal / 100).toFixed(1)}%`}
+                          </span>
+                        ) : (
+                          <span className="text-offwhite/45">Pending</span>
+                        )}
+                      </div>
+                      <p className="font-display font-bold text-sm text-offwhite truncate mt-1">
+                        {t.submission?.projectTitle || t.teamName}
+                      </p>
+                      <p className="font-mono text-[11px] text-offwhite/60 truncate">
+                        {t.teamName} | {t.track}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </aside>
+
+          {/* Active Scoring Panel */}
+          <section className="lg:col-span-8">
+            {!selectedTeam ? (
+              <div className="border border-rule bg-[#12141C] p-10 text-center font-mono text-xs text-offwhite/65">
+                Select a team from the queue to review their submission and score.
+              </div>
+            ) : (
+              <div className="space-y-5">
+                {/* Project Card */}
+                <div className="border border-rule bg-[#12141C] p-5 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-rule pb-4">
+                    <div>
+                      <p className="font-mono text-[11px] text-signal font-bold uppercase">
+                        {selectedTeam.teamId} {'//'} {selectedTeam.track}
+                      </p>
+                      <h2 className="font-display text-2xl font-bold text-offwhite mt-1">
+                        {selectedTeam.submission?.projectTitle || selectedTeam.teamName}
+                      </h2>
+                      <p className="font-mono text-xs text-offwhite/65">
+                        Team: {selectedTeam.teamName}
+                      </p>
+                    </div>
+                    <div className="text-right font-mono">
+                      <span className="text-[10px] uppercase text-offwhite/50 block">
+                        Your Weighted Score
+                      </span>
+                      <span className="text-2xl font-bold text-signal">
+                        {isConflict ? 'COI' : `${livePercent}%`}
+                      </span>
+                    </div>
+                  </div>
+
+                  {selectedTeam.submission ? (
+                    <div className="space-y-3">
+                      {selectedTeam.submission.tagline && (
+                        <p className="font-mono text-xs text-offwhite/90 font-semibold">
+                          {selectedTeam.submission.tagline}
+                        </p>
+                      )}
+                      {selectedTeam.submission.description && (
+                        <p className="text-xs text-offwhite/75 leading-relaxed whitespace-pre-line">
+                          {selectedTeam.submission.description}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap gap-2 pt-1 font-mono text-xs">
+                        {selectedTeam.submission.repoUrl && (
+                          <a
+                            href={selectedTeam.submission.repoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1.5 border border-rule bg-[#0A0B0F] hover:border-signal inline-flex items-center gap-1.5"
+                          >
+                            <FolderGit2 className="w-3.5 h-3.5 text-signal" /> Repo
+                          </a>
+                        )}
+                        {selectedTeam.submission.demoUrl && (
+                          <a
+                            href={selectedTeam.submission.demoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1.5 border border-rule bg-[#0A0B0F] hover:border-signal inline-flex items-center gap-1.5"
+                          >
+                            <Globe className="w-3.5 h-3.5 text-signal" /> Live Demo
+                          </a>
+                        )}
+                        {selectedTeam.submission.videoUrl && (
+                          <a
+                            href={selectedTeam.submission.videoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1.5 border border-rule bg-[#0A0B0F] hover:border-signal inline-flex items-center gap-1.5"
+                          >
+                            <Video className="w-3.5 h-3.5 text-signal" /> Video
+                          </a>
+                        )}
+                        {selectedTeam.submission.deckUrl && (
+                          <a
+                            href={selectedTeam.submission.deckUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1.5 border border-rule bg-[#0A0B0F] hover:border-signal inline-flex items-center gap-1.5"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-signal" /> Slides
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="font-mono text-xs text-offwhite/60">
+                      This team has not submitted a project entry yet.
+                    </p>
+                  )}
+                </div>
+
+                {/* Rubric Form */}
+                <form
+                  onSubmit={handleSaveScore}
+                  className="border border-rule bg-[#12141C] p-5 space-y-5"
+                >
+                  <label className="flex items-center gap-2.5 p-3 border border-rule bg-[#0A0B0F] font-mono text-xs cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isConflict}
+                      onChange={(e) => setIsConflict(e.target.checked)}
+                      className="accent-orange-500"
+                    />
+                    <span>
+                      Skip due to Conflict of Interest (excludes this team from your averages)
+                    </span>
+                  </label>
+
+                  {!isConflict && (
+                    <div className="space-y-4">
+                      {criteria.map((c) => {
+                        const val = scoresMap[c.id] ?? 0;
+                        return (
+                          <div
+                            key={c.id}
+                            className="border border-rule bg-[#0A0B0F] p-4 space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <p className="font-display font-bold text-sm text-offwhite">
+                                  {c.label}
+                                </p>
+                                {c.description && (
+                                  <p className="font-mono text-[11px] text-offwhite/60">
+                                    {c.description}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="text-right font-mono shrink-0">
+                                <span className="text-base font-bold text-signal">
+                                  {val} / {c.maxScore}
+                                </span>
+                                <span className="block text-[10px] text-offwhite/50">
+                                  Weight {c.weight}
+                                </span>
+                              </div>
+                            </div>
+
+                            <input
+                              type="range"
+                              min={0}
+                              max={c.maxScore}
+                              step={0.5}
+                              value={val}
+                              onChange={(e) =>
+                                setScoresMap((prev) => ({
+                                  ...prev,
+                                  [c.id]: Number(e.target.value),
+                                }))
+                              }
+                              aria-label={c.label}
+                              className="w-full accent-orange-500 cursor-pointer"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div>
+                    <label
+                      htmlFor="judge-remarks"
+                      className="block font-mono text-xs text-offwhite/75 mb-1.5"
+                    >
+                      Private Jury Notes / Feedback (Optional)
+                    </label>
+                    <textarea
+                      id="judge-remarks"
+                      rows={3}
+                      maxLength={1500}
+                      value={remarks}
+                      onChange={(e) => setRemarks(e.target.value)}
+                      placeholder="Strengths, technical risks, or standout demo moments..."
+                      className="w-full px-3.5 py-2.5 bg-[#0A0B0F] border border-rule text-offwhite font-mono text-xs focus:outline-none focus:border-signal"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={saving || !workspace.config?.enabled}
+                    className="min-h-[44px] px-6 bg-signal text-[#0A0B0F] font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {saving ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Save className="w-4 h-4" />
+                    )}
+                    {selectedTeam.myScore ? 'Update Score' : 'Submit Score'}
+                  </button>
+                </form>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+export default function JudgePortalPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-[#0A0B0F] text-offwhite flex items-center justify-center font-mono text-xs">
+          Loading Judge Portal...
+        </main>
+      }
+    >
+      <JudgeWorkspaceContent />
+    </Suspense>
+  );
+}

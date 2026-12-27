@@ -36,6 +36,13 @@
       "when": 1798278235264,
       "tag": "0004_google_form_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798386436955,
+      "tag": "0005_submissions_and_judging",
+      "breakpoints": true
     }
   ]
 }
