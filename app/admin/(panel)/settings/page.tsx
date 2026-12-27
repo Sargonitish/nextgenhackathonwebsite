@@ -6,6 +6,7 @@ import { Sliders, Save, RefreshCw, AlertCircle, Key, Mail, IndianRupee, Upload }
 import { toast } from 'sonner';
 import SelectDropdown from '@/components/shared/SelectDropdown';
 import GoogleFormBackupCard from '@/components/admin/GoogleFormBackupCard';
+import DistributionCheckpointsCard from '@/components/admin/DistributionCheckpointsCard';
 import { parseIstDatetimeLocal, toIstDatetimeLocalValue } from '@/lib/istTime';
 
 export default function SettingsPage() {
@@ -605,6 +606,10 @@ export default function SettingsPage() {
         </div>
       </div>
     </form>
+    <DistributionCheckpointsCard
+      eventId={eventId || eventData?._id || ''}
+      initialCheckpoints={eventData?.settings?.distributionCheckpoints}
+    />
     <GoogleFormBackupCard eventId={eventId || eventData?._id || ''} />
     </div>
   );

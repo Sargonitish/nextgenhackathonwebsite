@@ -16,6 +16,7 @@ import {
   Menu,
   X,
   Scale,
+  HandHelping,
 } from 'lucide-react';
 
 interface OrganizerProfile {
@@ -139,6 +140,13 @@ function OrganizerPortalShell({
       active: pathname === '/checkin',
       highlight: true,
       show: canCheckin,
+    },
+    {
+      label: 'Help Queue',
+      href: '/organizer/help',
+      icon: HandHelping,
+      active: pathname === '/organizer/help',
+      show: true,
     },
     {
       label: 'My Account',

@@ -35,11 +35,25 @@ function CheckinDeskContent() {
   const [staffInfo, setStaffInfo] = useState<{ role?: string; name?: string } | null>(null);
   const [exitHref, setExitHref] = useState<string>('/organizer');
 
-  // Desk Stats Counter
+  // Desk Stats Counter & Distribution Checkpoints
   const [deskStats, setDeskStats] = useState({ checkedIn: 0, total: 0 });
+  const [checkpoints, setCheckpoints] = useState<
+    Array<{
+      key: string;
+      label: string;
+      mode: 'per_team' | 'per_member';
+      redeemedTeams: number;
+      redeemedServings: number;
+    }>
+  >([]);
+  const [deskMode, setDeskMode] = useState<string>('checkin');
 
   // Lookup Result
   const [team, setTeam] = useState<any>(null);
+  const [teamRedemptions, setTeamRedemptions] = useState<
+    Record<string, { redeemedCount: number; redeemedByName: string; redeemedAt: string }>
+  >({});
+  const [tableNumber, setTableNumber] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isAlreadyCheckedIn, setIsAlreadyCheckedIn] = useState(false);
   const [checkedInAt, setCheckedInAt] = useState<string | null>(null);
@@ -60,6 +74,9 @@ function CheckinDeskContent() {
             checkedIn: staffData.stats.checkedIn || 0,
             total: staffData.stats.total || 0,
           });
+        }
+        if (Array.isArray(staffData.checkpoints)) {
+          setCheckpoints(staffData.checkpoints);
         }
         if (staffData.user) {
           setStaffInfo(staffData.user);
@@ -114,8 +131,14 @@ function CheckinDeskContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teamParam, manualParam, tokenParam]);
 
-  const applySelectedTeam = (selected: any, tokenUsed?: string | null) => {
+  const applySelectedTeam = (
+    selected: any,
+    tokenUsed?: string | null,
+    redemptions?: Record<string, { redeemedCount: number; redeemedByName: string; redeemedAt: string }>
+  ) => {
     setTeam(selected);
+    setTeamRedemptions(redemptions || {});
+    setTableNumber(selected.tableNumber || '');
     setSearchResults([]);
     setScannedToken(tokenUsed ? tokenUsed : null);
     setAdminOverride(false);
@@ -164,7 +187,8 @@ function CheckinDeskContent() {
           checkedInAt: data.checkedInAt,
           checkedInBy: data.checkedInBy,
         },
-        token || null
+        token || null,
+        data.redemptions || {}
       );
     } catch (err) {
       setLookupError('Network error during team lookup');
@@ -259,6 +283,7 @@ function CheckinDeskContent() {
           teamId: team.teamId,
           presentMemberIds,
           adminOverride,
+          tableNumber: tableNumber.trim(),
           ...(scannedToken ? { token: scannedToken } : {}),
         }),
       });
@@ -293,6 +318,46 @@ function CheckinDeskContent() {
     }
   };
 
+  const handleRedeemCheckpoint = async () => {
+    if (!team || deskMode === 'checkin') return;
+    setConfirming(true);
+    try {
+      const res = await fetch('/api/staff/checkin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'redeem_checkpoint',
+          teamId: team.teamId,
+          checkpointKey: deskMode,
+          ...(scannedToken ? { token: scannedToken } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to redeem checkpoint');
+        setConfirming(false);
+        return;
+      }
+      if (typeof window !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate([90, 40, 90]);
+      }
+      toast.success(data.message || 'Pass redeemed!');
+      fetchDeskContext();
+      setTimeout(() => {
+        setTeam(null);
+        setScannedToken(null);
+        setLookupError(null);
+        setManualQuery('');
+        setConfirming(false);
+      }, 1500);
+    } catch {
+      toast.error('Network error redeeming pass');
+      setConfirming(false);
+    }
+  };
+
+  const activeCheckpoint = checkpoints.find((c) => c.key === deskMode) || null;
+
   return (
     <div className="min-h-screen bg-[#09090f] text-white p-4 sm:p-6 lg:p-8 font-mono text-xs">
       <div className="max-w-xl mx-auto space-y-6">
@@ -316,12 +381,45 @@ function CheckinDeskContent() {
         <div className="text-center">
           <h1 className="text-xl sm:text-2xl font-black text-white flex items-center justify-center gap-2">
             <QrCode className="w-6 h-6 text-primary" />
-            Registration Desk Scanner
+            {activeCheckpoint ? activeCheckpoint.label : 'Registration Desk Scanner'}
           </h1>
           <p className="text-neutral-400 text-[11px] mt-1">
-            Scan participant QR pass or search team ID to verify attendance.
+            {activeCheckpoint
+              ? `Scan team QR pass to issue ${activeCheckpoint.label} (${activeCheckpoint.redeemedServings} issued so far).`
+              : 'Scan participant QR pass or search team ID to verify attendance.'}
           </p>
         </div>
+
+        {/* Desk Mode Switcher: Gate Check-In vs Meal/Kit Checkpoints */}
+        {checkpoints.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 justify-center">
+            <button
+              type="button"
+              onClick={() => setDeskMode('checkin')}
+              className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                deskMode === 'checkin'
+                  ? 'border-primary bg-primary text-black'
+                  : 'border-white/10 bg-[#12121c] text-neutral-300 hover:border-white/30'
+              }`}
+            >
+              Gate Check-In
+            </button>
+            {checkpoints.map((cp) => (
+              <button
+                key={cp.key}
+                type="button"
+                onClick={() => setDeskMode(cp.key)}
+                className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                  deskMode === cp.key
+                    ? 'border-primary bg-primary text-black'
+                    : 'border-white/10 bg-[#12121c] text-neutral-300 hover:border-white/30'
+                }`}
+              >
+                {cp.label} ({cp.redeemedServings})
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Mode Selector (Camera vs Manual) */}
         {!team && !lookupError && (
@@ -514,6 +612,85 @@ function CheckinDeskContent() {
               </div>
             </div>
 
+            {activeCheckpoint ? (
+              <div className="space-y-4">
+                {!isAlreadyCheckedIn ? (
+                  <div className="p-4 rounded-xl border border-red-500/40 bg-red-500/10 text-red-200 text-xs">
+                    This team has not completed Gate Check-In yet. Switch to Gate Check-In first.
+                  </div>
+                ) : teamRedemptions[activeCheckpoint.key] ? (
+                  <div className="p-4 rounded-xl border border-amber-400/40 bg-amber-400/10 text-amber-200 space-y-1">
+                    <p className="font-bold text-amber-300">Already Redeemed!</p>
+                    <p className="text-[11px]">
+                      Issued {teamRedemptions[activeCheckpoint.key].redeemedCount} unit(s) at{' '}
+                      {new Date(teamRedemptions[activeCheckpoint.key].redeemedAt).toLocaleString(
+                        'en-IN',
+                        { timeZone: 'Asia/Kolkata' }
+                      )}{' '}
+                      by {teamRedemptions[activeCheckpoint.key].redeemedByName}.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-200 space-y-1">
+                    <p className="font-bold text-emerald-300">Eligible: {activeCheckpoint.label}</p>
+                    <p className="text-[11px]">
+                      Entitlement:{' '}
+                      <strong>
+                        {activeCheckpoint.mode === 'per_team'
+                          ? '1 kit / pack (per team)'
+                          : `${presentMemberIds.length > 0 ? presentMemberIds.length : team.members?.length || 1} serving(s) (per present member)`}
+                      </strong>
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTeam(null);
+                      setScannedToken(null);
+                      setLookupError(null);
+                    }}
+                    className="w-1/3 py-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-white font-bold"
+                  >
+                    Scan Next
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRedeemCheckpoint}
+                    disabled={
+                      confirming ||
+                      !isAlreadyCheckedIn ||
+                      Boolean(teamRedemptions[activeCheckpoint.key])
+                    }
+                    className="w-2/3 py-3 rounded-xl bg-primary text-black font-extrabold flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-40"
+                  >
+                    {confirming ? 'Redeeming...' : `Redeem ${activeCheckpoint.label}`}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Optional Table / Bay Assignment */}
+                <div>
+                  <label
+                    htmlFor="desk-table-number"
+                    className="block text-neutral-400 text-[10px] uppercase tracking-wider mb-1"
+                  >
+                    Table / Bay Number (Optional)
+                  </label>
+                  <input
+                    id="desk-table-number"
+                    type="text"
+                    maxLength={30}
+                    value={tableNumber}
+                    onChange={(e) => setTableNumber(e.target.value)}
+                    placeholder="e.g. Bay A-12"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/15 text-white text-xs focus:outline-none focus:border-primary"
+                  />
+                </div>
+
             {/* Member Attendance Checklist */}
             <div className="space-y-3">
               <span className="block text-neutral-400 text-xs font-semibold">
@@ -640,6 +817,8 @@ function CheckinDeskContent() {
                 )}
               </button>
             </div>
+              </>
+            )}
           </div>
         )}
       </div>

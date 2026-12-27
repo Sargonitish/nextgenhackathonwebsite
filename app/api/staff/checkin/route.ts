@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
-import { db, events, loginLogs, organizers, teamMembers, teams } from '@/db';
+import { db, distributionRedemptions, events, loginLogs, organizers, teamMembers, teams } from '@/db';
 import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { toOrganizerTeamView } from '@/lib/permissions';
 import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
 import { getEffectivePaymentStatus, isTicketAllowed } from '@/lib/payment';
+import {
+  computeCheckpointEntitlement,
+  normalizeDistributionCheckpoints,
+} from '@/lib/venueOps';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +31,7 @@ export async function GET() {
     const user = await requireRole('staff');
 
     const activeRows = await db
-      .select({ id: events.id })
+      .select({ id: events.id, settings: events.settings })
       .from(events)
       .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
       .limit(1);
@@ -35,17 +39,53 @@ export async function GET() {
 
     let totalTeams = 0;
     let checkedInTeams = 0;
+    const enabledCheckpoints = normalizeDistributionCheckpoints(
+      activeEvent?.settings?.distributionCheckpoints
+    ).filter((c) => c.enabled);
+
+    const checkpointStats: Array<{
+      key: string;
+      label: string;
+      mode: 'per_team' | 'per_member';
+      redeemedTeams: number;
+      redeemedServings: number;
+    }> = [];
 
     if (activeEvent) {
-      const [totalRes, checkedInRes] = await Promise.all([
+      const [totalRes, checkedInRes, redemptionAgg] = await Promise.all([
         db.select({ value: count() }).from(teams).where(eq(teams.eventId, activeEvent.id)),
         db
           .select({ value: count() })
           .from(teams)
           .where(and(eq(teams.eventId, activeEvent.id), eq(teams.checkedIn, true))),
+        db
+          .select({
+            checkpointKey: distributionRedemptions.checkpointKey,
+            teamsCount: count(),
+            servingsSum: sql<number>`coalesce(sum(${distributionRedemptions.redeemedCount}), 0)::int`,
+          })
+          .from(distributionRedemptions)
+          .where(eq(distributionRedemptions.eventId, activeEvent.id))
+          .groupBy(distributionRedemptions.checkpointKey),
       ]);
       totalTeams = Number(totalRes[0]?.value ?? 0);
       checkedInTeams = Number(checkedInRes[0]?.value ?? 0);
+      const aggMap = new Map(
+        redemptionAgg.map((r) => [
+          r.checkpointKey,
+          { teamsCount: Number(r.teamsCount ?? 0), servingsSum: Number(r.servingsSum ?? 0) },
+        ])
+      );
+      for (const cp of enabledCheckpoints) {
+        const stat = aggMap.get(cp.key);
+        checkpointStats.push({
+          key: cp.key,
+          label: cp.label,
+          mode: cp.mode,
+          redeemedTeams: stat?.teamsCount || 0,
+          redeemedServings: stat?.servingsSum || 0,
+        });
+      }
     }
 
     return NextResponse.json({
@@ -60,6 +100,7 @@ export async function GET() {
         checkedIn: checkedInTeams,
         total: totalTeams,
       },
+      checkpoints: checkpointStats,
     });
   } catch (error: any) {
     const authErr = getAuthErrorStatus(error);
@@ -91,10 +132,11 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { action, teamId, query, token, presentMemberIds, adminOverride } = body;
+    const { action, teamId, query, token, presentMemberIds, adminOverride, tableNumber, checkpointKey } =
+      body;
 
     const activeRows = await db
-      .select({ id: events.id })
+      .select({ id: events.id, settings: events.settings })
       .from(events)
       .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
       .limit(1);
@@ -210,11 +252,33 @@ export async function POST(request: NextRequest) {
           ? fullTeam
           : toOrganizerTeamView(fullTeam, user.organizerDoc?.permissions);
 
+      const redemptionRows = await db
+        .select()
+        .from(distributionRedemptions)
+        .where(
+          and(
+            eq(distributionRedemptions.eventId, activeEvent.id),
+            eq(distributionRedemptions.teamRecordId, team.id)
+          )
+        );
+      const redemptionsMap: Record<
+        string,
+        { redeemedCount: number; redeemedByName: string; redeemedAt: string }
+      > = {};
+      for (const r of redemptionRows) {
+        redemptionsMap[r.checkpointKey] = {
+          redeemedCount: r.redeemedCount,
+          redeemedByName: r.redeemedByName,
+          redeemedAt: r.redeemedAt.toISOString(),
+        };
+      }
+
       return NextResponse.json({
-        team: teamPayload,
+        team: { ...teamPayload, tableNumber: team.tableNumber || '' },
         isAlreadyCheckedIn: team.checkedIn,
         checkedInAt: team.checkedInAt,
         checkedInBy: team.checkedInBy,
+        redemptions: redemptionsMap,
       });
     }
 
@@ -275,6 +339,11 @@ export async function POST(request: NextRequest) {
           .catch((err) => console.error('Failed to log check-in override:', err));
       }
 
+      const cleanTable =
+        typeof tableNumber === 'string' && tableNumber.trim()
+          ? tableNumber.trim().slice(0, 30)
+          : team.tableNumber;
+
       const now = new Date();
       let transitionedToCheckedIn = false;
       if (!team.checkedIn) {
@@ -282,6 +351,7 @@ export async function POST(request: NextRequest) {
           .update(teams)
           .set({
             checkedIn: true,
+            tableNumber: cleanTable ?? null,
             checkedInAt: now,
             checkedInBy: {
               id: user.id,
@@ -300,6 +370,7 @@ export async function POST(request: NextRequest) {
           .update(teams)
           .set({
             checkedIn: true,
+            tableNumber: cleanTable ?? null,
             checkedInAt: team.checkedInAt || now,
             checkedInBy: {
               id: user.id,
@@ -341,6 +412,96 @@ export async function POST(request: NextRequest) {
         success: true,
         message: `Team ${team.teamId} successfully checked in!`,
         teamId: team.teamId,
+      });
+    }
+
+    if (action === 'redeem_checkpoint') {
+      if (token !== undefined && token !== null && token !== '') {
+        if (!isValidCheckinToken(token, team.checkinToken)) {
+          return NextResponse.json(
+            { error: 'Invalid or tampered QR security token.' },
+            { status: 403 }
+          );
+        }
+      }
+
+      if (!isTicketAllowed(team)) {
+        return NextResponse.json(
+          { error: 'Team payment must be verified before redeeming meals or kits.' },
+          { status: 403 }
+        );
+      }
+
+      if (!team.checkedIn) {
+        return NextResponse.json(
+          { error: `Team ${team.teamId} must complete Gate Check-In before redeeming passes.` },
+          { status: 403 }
+        );
+      }
+
+      const cpKey = typeof checkpointKey === 'string' ? checkpointKey.trim() : '';
+      const allCheckpoints = normalizeDistributionCheckpoints(
+        activeEvent.settings?.distributionCheckpoints
+      );
+      const cp = allCheckpoints.find((c) => c.key === cpKey && c.enabled);
+      if (!cp) {
+        return NextResponse.json(
+          { error: 'Invalid or disabled distribution checkpoint.' },
+          { status: 400 }
+        );
+      }
+
+      const presentCount = members.filter((m) => Boolean(m.present)).length;
+      const entitlement = computeCheckpointEntitlement(cp, presentCount, members.length);
+
+      const inserted = await db
+        .insert(distributionRedemptions)
+        .values({
+          eventId: activeEvent.id,
+          teamRecordId: team.id,
+          checkpointKey: cp.key,
+          redeemedCount: entitlement.allowedCount,
+          redeemedById: user.id,
+          redeemedByName: user.name,
+        })
+        .onConflictDoNothing({
+          target: [
+            distributionRedemptions.eventId,
+            distributionRedemptions.teamRecordId,
+            distributionRedemptions.checkpointKey,
+          ],
+        })
+        .returning();
+
+      if (inserted.length === 0) {
+        const [existing] = await db
+          .select()
+          .from(distributionRedemptions)
+          .where(
+            and(
+              eq(distributionRedemptions.eventId, activeEvent.id),
+              eq(distributionRedemptions.teamRecordId, team.id),
+              eq(distributionRedemptions.checkpointKey, cp.key)
+            )
+          )
+          .limit(1);
+
+        const istTime = existing?.redeemedAt
+          ? new Date(existing.redeemedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+          : 'earlier';
+        return NextResponse.json(
+          {
+            error: `Already redeemed (${existing?.redeemedCount ?? entitlement.allowedCount}) at ${istTime} by ${existing?.redeemedByName || 'staff'}.`,
+            alreadyRedeemed: true,
+          },
+          { status: 409 }
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: `Redeemed ${cp.label} (${entitlement.allowedCount}) for ${team.teamId}.`,
+        redemption: inserted[0],
       });
     }
 

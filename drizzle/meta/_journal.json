@@ -50,6 +50,13 @@
       "when": 1798387970598,
       "tag": "0006_judge_auth_and_org_rbac",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798388366609,
+      "tag": "0007_venue_ops_meals_help",
+      "breakpoints": true
     }
   ]
 }

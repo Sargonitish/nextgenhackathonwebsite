@@ -12,6 +12,7 @@ import {
 } from '@/lib/validators';
 import { reviewConfigSchema } from '@/lib/reviews';
 import { googleFormBackupSchema, normalizeGoogleFormActionUrl } from '@/lib/googleFormBackup';
+import { distributionCheckpointsSchema } from '@/lib/venueOps';
 
 export const dynamic = 'force-dynamic';
 
@@ -240,6 +241,18 @@ export async function PATCH(
       updates.settings = {
         ...event.settings,
         googleFormBackup: nextBackup,
+      };
+    } else if (section === 'distributionCheckpoints') {
+      const parsed = distributionCheckpointsSchema.safeParse(data);
+      if (!parsed.success) {
+        return NextResponse.json(
+          { error: parsed.error.issues[0]?.message || 'Invalid distribution checkpoints payload' },
+          { status: 400 }
+        );
+      }
+      updates.settings = {
+        ...event.settings,
+        distributionCheckpoints: parsed.data,
       };
     } else if (section === 'emailSettings') {
       updates.emailSettings = {

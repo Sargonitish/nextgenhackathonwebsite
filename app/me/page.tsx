@@ -9,18 +9,23 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  HandHelping,
   Home,
   Loader2,
   LogOut,
   MessageSquare,
   QrCode,
   RefreshCw,
+  Send,
   ShieldAlert,
   Ticket,
   Trophy,
   UserCheck,
   Users,
+  UtensilsCrossed,
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { HELP_CATEGORY_LABELS } from '@/lib/venueOps';
 import GoogleSignInButton, {
   type GoogleVerifiedUser,
 } from '@/components/public/GoogleSignInButton';
@@ -34,6 +39,7 @@ interface MeResponse {
     teamId: string;
     teamName: string;
     track: string;
+    tableNumber?: string | null;
     status: string;
     paymentStatus: string;
     paymentAmount: number;
@@ -42,6 +48,23 @@ interface MeResponse {
     token: string | null;
     isLeader?: boolean;
     members: { name: string; email: string; isLeader: boolean; present: boolean }[];
+    checkpoints?: Array<{
+      key: string;
+      label: string;
+      mode: 'per_team' | 'per_member';
+      redeemed: boolean;
+      redeemedCount: number;
+      redeemedAt: string | null;
+    }>;
+    helpTickets?: Array<{
+      id: string;
+      category: 'mentorship' | 'technical' | 'logistics' | 'power_wifi';
+      tableNumber: string;
+      description: string;
+      status: 'open' | 'claimed' | 'resolved';
+      claimedByName: string | null;
+      createdAt: string;
+    }>;
   } | null;
   certificates: {
     certId: string;
@@ -207,6 +230,12 @@ export default function ParticipantDashboardPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [helpCategory, setHelpCategory] = useState<
+    'mentorship' | 'technical' | 'power_wifi' | 'logistics'
+  >('technical');
+  const [helpTable, setHelpTable] = useState('');
+  const [helpDesc, setHelpDesc] = useState('');
+  const [submittingHelp, setSubmittingHelp] = useState(false);
 
   const loadDashboard = useCallback(
     async (token?: string, silent = false) => {
@@ -235,6 +264,9 @@ export default function ParticipantDashboardPage() {
         setSessionExpired(false);
         clearAuthExpired();
         setData(json);
+        if (json?.registration?.tableNumber) {
+          setHelpTable((prev) => prev || json.registration.tableNumber);
+        }
       } catch (err: any) {
         if (!silent) {
           setError(err.message || 'Network error');
@@ -271,6 +303,37 @@ export default function ParticipantDashboardPage() {
     clearAuthExpired();
     await login(gUser);
     await loadDashboard(gUser.token);
+  };
+
+  const handleSubmitHelpTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmittingHelp(true);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user?.token) headers.Authorization = `Bearer ${user.token}`;
+      const res = await fetch('/api/public/help-ticket', {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({
+          category: helpCategory,
+          tableNumber: helpTable.trim(),
+          description: helpDesc.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error || 'Failed to submit help request');
+        return;
+      }
+      toast.success(json.message || 'Help request added to queue!');
+      setHelpDesc('');
+      await loadDashboard(user?.token, true);
+    } catch {
+      toast.error('Network error while submitting help request');
+    } finally {
+      setSubmittingHelp(false);
+    }
   };
 
   const showExpiredBanner = sessionExpired || authExpired;
@@ -516,6 +579,11 @@ export default function ParticipantDashboardPage() {
                       <p className="font-mono text-xs font-bold uppercase mt-1">
                         {data.registration.checkedIn ? 'Checked In' : 'Not Checked In Yet'}
                       </p>
+                      {data.registration.tableNumber && (
+                        <p className="font-mono text-[11px] text-signal mt-0.5">
+                          Table: {data.registration.tableNumber}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -576,6 +644,117 @@ export default function ParticipantDashboardPage() {
                           </div>
                         ))}
                       </div>
+                    </div>
+                  )}
+
+                  {data.registration.checkedIn &&
+                    Array.isArray(data.registration.checkpoints) &&
+                    data.registration.checkpoints.length > 0 && (
+                      <div className="border border-rule bg-[#0A0B0F] p-4 space-y-2.5">
+                        <p className="font-mono text-[10px] uppercase text-offwhite/50 flex items-center gap-1.5">
+                          <UtensilsCrossed className="w-3.5 h-3.5" aria-hidden="true" />
+                          Meal &amp; Kit Passes (Scan Team QR at Desk)
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {data.registration.checkpoints.map((cp) => (
+                            <div
+                              key={cp.key}
+                              className={`border px-3 py-2 flex items-center justify-between gap-2 font-mono text-xs ${
+                                cp.redeemed
+                                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                                  : 'border-rule/70 bg-[#12141C] text-offwhite/85'
+                              }`}
+                            >
+                              <span className="truncate">{cp.label}</span>
+                              <span className="text-[10px] uppercase font-bold shrink-0">
+                                {cp.redeemed ? `Collected (${cp.redeemedCount})` : 'Available'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                  {data.registration.checkedIn && (
+                    <div className="border border-rule bg-[#0A0B0F] p-4 space-y-3">
+                      <p className="font-mono text-[10px] uppercase text-offwhite/50 flex items-center gap-1.5">
+                        <HandHelping className="w-3.5 h-3.5 text-signal" aria-hidden="true" />
+                        Mentor &amp; Table Help Queue
+                      </p>
+
+                      {(() => {
+                        const activeTicket = data.registration.helpTickets?.find(
+                          (t) => t.status === 'open' || t.status === 'claimed'
+                        );
+                        if (activeTicket) {
+                          return (
+                            <div className="border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-1 font-mono text-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-amber-300 uppercase">
+                                  {activeTicket.status === 'claimed'
+                                    ? `Claimed by ${activeTicket.claimedByName || 'Organizer'}`
+                                    : 'Waiting in Queue'}
+                                </span>
+                                <span className="text-[10px] text-offwhite/60">
+                                  {HELP_CATEGORY_LABELS[activeTicket.category]}
+                                </span>
+                              </div>
+                              <p className="text-offwhite/85">{activeTicket.description}</p>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <form onSubmit={handleSubmitHelpTicket} className="space-y-3 font-mono text-xs">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                              {(
+                                ['technical', 'mentorship', 'power_wifi', 'logistics'] as const
+                              ).map((cat) => (
+                                <button
+                                  key={cat}
+                                  type="button"
+                                  onClick={() => setHelpCategory(cat)}
+                                  className={`px-2 py-2 border text-[10px] font-bold uppercase cursor-pointer ${
+                                    helpCategory === cat
+                                      ? 'border-signal bg-signal text-[#0A0B0F]'
+                                      : 'border-rule bg-[#12141C] text-offwhite/75'
+                                  }`}
+                                >
+                                  {cat === 'power_wifi' ? 'Power / Wi-Fi' : cat}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <input
+                                type="text"
+                                maxLength={30}
+                                value={helpTable}
+                                onChange={(e) => setHelpTable(e.target.value)}
+                                placeholder="Table / Bay # (e.g. A-12)"
+                                className="px-3 py-2 bg-[#12141C] border border-rule text-offwhite"
+                              />
+                              <input
+                                type="text"
+                                required
+                                minLength={5}
+                                maxLength={400}
+                                value={helpDesc}
+                                onChange={(e) => setHelpDesc(e.target.value)}
+                                placeholder="What do you need help with?"
+                                className="sm:col-span-2 px-3 py-2 bg-[#12141C] border border-rule text-offwhite"
+                              />
+                            </div>
+                            <button
+                              type="submit"
+                              disabled={submittingHelp}
+                              className="px-4 py-2 bg-signal text-[#0A0B0F] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                              {submittingHelp ? 'Sending...' : 'Request Help at Table'}
+                            </button>
+                          </form>
+                        );
+                      })()}
                     </div>
                   )}
 

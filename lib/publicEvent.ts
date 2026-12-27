@@ -1,5 +1,6 @@
-import type { EventSettings, SubmissionConfig } from '@/db/schema';
+import type { DistributionCheckpoint, EventSettings, SubmissionConfig } from '@/db/schema';
 import { normalizeSubmissionConfig } from './submissions';
+import { normalizeDistributionCheckpoints } from './venueOps';
 
 export interface PublicPaymentSettings {
   isPaid: boolean;
@@ -19,6 +20,7 @@ export interface PublicEventSettings {
   organizerSignupOpen: boolean;
   payment: PublicPaymentSettings;
   submissionConfig: SubmissionConfig;
+  distributionCheckpoints: DistributionCheckpoint[];
 }
 
 /**
@@ -80,5 +82,6 @@ export function pickPublicEventSettings(
     organizerSignupOpen: settings?.organizerSignupOpen ?? true,
     payment: pickPublicPaymentSettings(settings?.payment),
     submissionConfig: normalizeSubmissionConfig(settings?.submissionConfig),
+    distributionCheckpoints: normalizeDistributionCheckpoints(settings?.distributionCheckpoints),
   };
 }

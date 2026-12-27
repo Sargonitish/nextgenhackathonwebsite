@@ -21,6 +21,11 @@ import { sanitizeCsvCell } from '../lib/certificate';
 import { isAllowedRasterImageBuffer } from '../lib/imageValidation';
 import { buildPaymentPublicId, isScreenshotOwnedByUser } from '../lib/payment';
 import { findTrackBySlug, slugifyTrackTitle } from '../lib/tracks';
+import {
+  computeCheckpointEntitlement,
+  helpTicketCreateSchema,
+  normalizeDistributionCheckpoints,
+} from '../lib/venueOps';
 import { pickPublicEventSettings, pickPublicPaymentSettings } from '../lib/publicEvent';
 import {
   getSubmissionAvailability,
@@ -886,6 +891,34 @@ async function runAuditChecks() {
     { teamId: 'HACKX-0042', token: 'abc123' }
   );
   assert.deepEqual(parseScannedTeamQr('hackx-0007'), { teamId: 'HACKX-0007' });
+
+  console.log('6h. Testing lib/venueOps.ts checkpoints, entitlement & help tickets...');
+  const defaultCps = normalizeDistributionCheckpoints(null);
+  assert.equal(defaultCps.length, 4);
+  assert.deepEqual(
+    computeCheckpointEntitlement(
+      { key: 'welcome_kit', label: 'Kit', mode: 'per_team', enabled: true },
+      3,
+      4
+    ),
+    { allowedCount: 1, basisLabel: '1 per team' }
+  );
+  assert.deepEqual(
+    computeCheckpointEntitlement(
+      { key: 'day1_dinner', label: 'Dinner', mode: 'per_member', enabled: true },
+      3,
+      4
+    ).allowedCount,
+    3
+  );
+  assert.equal(
+    helpTicketCreateSchema.safeParse({
+      category: 'technical',
+      tableNumber: 'Bay A-12',
+      description: 'Need help debugging ESP32 Wi-Fi connection',
+    }).success,
+    true
+  );
 
   console.log('7. Running static hygiene scan (0 native select, 0 emojis, 0 em/en-dashes)...');
   const rootDir = process.cwd();

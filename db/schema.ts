@@ -250,6 +250,13 @@ export interface JudgingConfig {
   criteria: JudgingCriterion[];
 }
 
+export interface DistributionCheckpoint {
+  key: string;
+  label: string;
+  mode: 'per_team' | 'per_member';
+  enabled: boolean;
+}
+
 export interface EventSettings {
   registrationOpen: boolean;
   registrationDeadline: string | null;
@@ -269,6 +276,7 @@ export interface EventSettings {
   googleFormBackup?: GoogleFormBackupConfig;
   submissionConfig?: SubmissionConfig;
   judgingConfig?: JudgingConfig;
+  distributionCheckpoints?: DistributionCheckpoint[];
 }
 
 export interface EventEmailSettings {
@@ -484,6 +492,7 @@ export const teams = pgTable(
     isGoogleVerified: boolean('is_google_verified').notNull().default(false),
     googleAvatar: text('google_avatar'),
     checkinToken: text('checkin_token').notNull(),
+    tableNumber: text('table_number'),
     checkedIn: boolean('checked_in').notNull().default(false),
     checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
     checkedInBy: jsonb('checked_in_by').$type<{
@@ -1002,5 +1011,76 @@ export const judgeScores = pgTable(
       foreignColumns: [teams.id],
     }).onDelete('cascade'),
     index('judge_scores_event_team_idx').on(t.eventId, t.teamRecordId),
+  ]
+);
+
+export const distributionRedemptions = pgTable(
+  'distribution_redemptions',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id').notNull(),
+    teamRecordId: text('team_record_id').notNull(),
+    checkpointKey: text('checkpoint_key').notNull(),
+    redeemedCount: integer('redeemed_count').notNull().default(1),
+    redeemedById: text('redeemed_by_id').notNull(),
+    redeemedByName: text('redeemed_by_name').notNull(),
+    redeemedAt: timestamp('redeemed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('distribution_redemptions_event_team_key').on(
+      t.eventId,
+      t.teamRecordId,
+      t.checkpointKey
+    ),
+    foreignKey({
+      name: 'distribution_redemptions_event_id_fkey',
+      columns: [t.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'distribution_redemptions_team_record_id_fkey',
+      columns: [t.teamRecordId],
+      foreignColumns: [teams.id],
+    }).onDelete('cascade'),
+    index('distribution_redemptions_event_idx').on(t.eventId, t.checkpointKey),
+  ]
+);
+
+export const helpTickets = pgTable(
+  'help_tickets',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id').notNull(),
+    teamRecordId: text('team_record_id').notNull(),
+    teamId: text('team_id').notNull(),
+    teamName: text('team_name').notNull(),
+    tableNumber: text('table_number').notNull().default(''),
+    category: text('category')
+      .$type<'mentorship' | 'technical' | 'logistics' | 'power_wifi'>()
+      .notNull(),
+    description: text('description').notNull(),
+    status: text('status')
+      .$type<'open' | 'claimed' | 'resolved'>()
+      .notNull()
+      .default('open'),
+    claimedById: text('claimed_by_id'),
+    claimedByName: text('claimed_by_name'),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'help_tickets_event_id_fkey',
+      columns: [t.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'help_tickets_team_record_id_fkey',
+      columns: [t.teamRecordId],
+      foreignColumns: [teams.id],
+    }).onDelete('cascade'),
+    index('help_tickets_event_status_idx').on(t.eventId, t.status),
   ]
 );

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, desc, eq, or } from 'drizzle-orm';
-import { db, teams, teamMembers, certificates, events } from '@/db';
+import { db, distributionRedemptions, helpTickets, teams, teamMembers, certificates, events } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { GoogleTokenError } from '@/lib/googleAuth';
+import { normalizeDistributionCheckpoints } from '@/lib/venueOps';
 
 export const dynamic = 'force-dynamic';
 
@@ -86,10 +87,39 @@ export async function GET(request: NextRequest) {
           (student.emailVerified &&
             matchedTeam.leaderEmail.toLowerCase().trim() === student.email.toLowerCase().trim());
 
+        const [redemptionRows, ticketRows] = await Promise.all([
+          db
+            .select()
+            .from(distributionRedemptions)
+            .where(
+              and(
+                eq(distributionRedemptions.eventId, activeEvent.id),
+                eq(distributionRedemptions.teamRecordId, matchedTeam.id)
+              )
+            ),
+          db
+            .select()
+            .from(helpTickets)
+            .where(
+              and(
+                eq(helpTickets.eventId, activeEvent.id),
+                eq(helpTickets.teamRecordId, matchedTeam.id)
+              )
+            )
+            .orderBy(desc(helpTickets.createdAt))
+            .limit(5),
+        ]);
+
+        const enabledCheckpoints = normalizeDistributionCheckpoints(
+          activeEvent.settings?.distributionCheckpoints
+        ).filter((c) => c.enabled);
+        const redemptionByKey = new Map(redemptionRows.map((r) => [r.checkpointKey, r]));
+
         registration = {
           teamId: matchedTeam.teamId,
           teamName: matchedTeam.teamName,
           track: matchedTeam.track,
+          tableNumber: matchedTeam.tableNumber || null,
           status: 'registered',
           isLeader,
           paymentStatus: matchedTeam.paymentStatus,
@@ -98,6 +128,18 @@ export async function GET(request: NextRequest) {
           checkedIn: matchedTeam.checkedIn,
           token: canShowToken ? matchedTeam.checkinToken : null,
           members,
+          checkpoints: enabledCheckpoints.map((cp) => {
+            const red = redemptionByKey.get(cp.key);
+            return {
+              key: cp.key,
+              label: cp.label,
+              mode: cp.mode,
+              redeemed: Boolean(red),
+              redeemedCount: red?.redeemedCount ?? 0,
+              redeemedAt: red?.redeemedAt ? red.redeemedAt.toISOString() : null,
+            };
+          }),
+          helpTickets: ticketRows,
         };
       }
     }
