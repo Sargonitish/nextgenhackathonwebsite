@@ -40,7 +40,7 @@
 
 ## Overview & Design System
 
-HackX (`v2.1.0`) replaces disconnected Google Forms, manual spreadsheets, and ad-hoc ticket/certificate tools with one cohesive serverless platform:
+HackX (`v2.4.0`) replaces disconnected Google Forms, manual spreadsheets, and ad-hoc ticket/certificate tools with one cohesive serverless platform covering pre-event conversion, live 24-hour venue operations, judging, and post-event verification:
 
 - **Dark Architectural Studio UI (`#0A0B0F` + `#12141C` + `#F5F5F7` + `#EA580C`)**:
   - Unified dark studio palette across public, organizer, and admin routes with `Bricolage Grotesque` / `Space Grotesk` display typography, `Inter` body text, and `JetBrains Mono` reserved for technical codes (Team ID, UTR, UPI ID).
@@ -53,9 +53,21 @@ HackX (`v2.1.0`) replaces disconnected Google Forms, manual spreadsheets, and ad
   - **Accessible Choice Controls**: Replaces native `<select>` dropdowns with ARIA `radiogroup` **Track Cards** (`TrackPicker`, with optional per-track `maxTeams` capacity caps) and a 5-option **Year Segmented Control** (`YearSegmented`), plus collapsible `MemberCard`s, sticky safe-area mobile action bar, and Zod v4-compatible `zodSafeResolver`.
   - **2 steps (Free Mode)** or **3 steps (Paid Mode)**: Adds **Registration Fee & UPI Payment** with a centered scannable QR code, copyable UPI ID, mobile `upi://pay` deep-link button, UTR validation, and authenticated Cloudinary receipt upload with local thumbnail preview (magic-byte checked, max 3 MB).
 - **Unified Participant Hub (`/me`), Offline QR Ticket (`/register/success/[teamId]`) & Recovery (`/find-registration`)**:
-  - **`/me`**: Single signed-in dashboard showing active registration, payment verification status, team roster, QR ticket link, and all issued certificates.
-  - **Offline PWA Ticket Pass (`public/sw.js`)**: Service worker caches opened `/register/success/[teamId]` passes so participants can display their QR badge even without mobile signal at the venue.
-  - Primary site CTAs always route to `/register` (Google sign-in gate), where registered students see their active pass immediately and `"Find my existing pass"` is available at the bottom of the gate.
+  - **`/me`**: Single signed-in dashboard showing active registration, payment verification status, team roster with **Self-Serve Leader Roster Edits** (pre-check-in and pre-deadline), **Meal & Kit Passes**, **Mentor / Table Help Queue** requests, project submission shortcut, QR ticket link, and all issued certificates.
+  - **Priority Waitlist (`/waitlist` & `/admin/waitlist`)**: Automatically activates when `maxTeams` is reached; Super Admins promote waitlisted teams with a 24-hour `/register?invite=...` link and automatic email invite.
+  - **Teammate Finder Board (`/find-team`)**: Google-verified skill & track matching board (`Looking for Team` / `Looking for Member`) that auto-hides once registration closes and never leaks raw Google emails.
+  - **Offline PWA Ticket Pass (`public/sw.js`) & Signed Android TWA APK (`android-app/`)**: Service worker caches opened passes for zero-signal venues, alongside a release-ready Android TWA wrapper.
+- **Project Submission Portal (`/submit`), Public Showcase (`/projects`) & Live QR Judging (`/judge`, `/judging-admin`)**:
+  - **Team Project Submissions (`/submit` & `/admin/submissions`)**: Server-enforced deadlines, `https://`-only link validation (GitHub repo, live demo, video, pitch deck, tech stack), CSV export, and toggleable public `/projects` showcase gallery.
+  - **Standalone Judging Admin Studio (`/judging-admin`) & Judge Portal (`/judge`)**: Dedicated full-width judging console for weighted rubric configuration, magic invite links, dedicated Judge Signup/Login (`/judge/signup`, `/judge/login` with email/password or Google), and organizer `judgeProjects` RBAC permission.
+  - **Live QR Rubric Scoring**: Judges scan a team's QR pass or printable Table Tent QR on `/judge` to immediately score criteria and save remarks; Super Admins click **Import Draft Standings from Judge Scores** in `/admin/results` to auto-populate `/results`.
+- **Live Venue Operations (`/checkin`, `/organizer/help`, Table Tents PDF & Live Ops Webhooks)**:
+  - **Meal, Swag & Kit QR Checkpoints**: Switch `/checkin` between Gate Check-In and enabled meal/kit checkpoints (atomic anti-double-claim redemption), assign **Table / Bay #**, and toggle **Web Audio + Haptic Scan Feedback**.
+  - **Mentor & Table Help Queue (`/organizer/help`)**: Live-refreshing queue with atomic **Claim & Walking Over** and **Mark Resolved** workflows.
+  - **Printable Team Table Tent Cards PDF (`/admin/registrations`)**: Client-side `jsPDF` + `qrcode` batch generator outputting A4 foldable table tents with Team ID, Team Name, Track, Bay #, and Judge QR badge.
+  - **Discord / Slack Live Ops Webhook Mirror & Google Form Live Backup (`/admin/settings`)**: Background `waitUntil` alerts (`teamRegistered`, `paymentSubmitted`, `helpTicketOpened`, `lowSmtpQuota`) with strict SSRF host validation, plus Google Form live backup and **Multi-Sender SMTP Failover** (`/admin/emails`).
+  - **Organizer Funnel & College Analytics (`/admin`)**: Visualizes the 5-stage conversion funnel (`Registered -> Verified / Free -> Checked In -> Submitted -> Judged`), Top Participating Colleges, and Hourly Check-In Throughput (IST).
+  - **Post-Hackathon Reviews (`/review` & `/admin/reviews`)**: Toggleable verified-participant feedback with consent-gated public review wall.
 - **Certificate Generator & QR Verification (`/certificate`, `/verify/[certId]`, `/certificates-admin`)**:
   - **Public Certificate Portal (`/certificate`)**: Multi-edition selector, identity verification via **Google Sign-In** or **Email + Team ID** (Postgres rate-limited), built-in **Preview Sample Certificate** mode (`/certificate?demo=1`), live high-DPI Canvas preview (`CertificateCanvas`) with webfont loading, centered name auto-fit, and optional extra participant fields (college/institution, team, track, department, year), plus **Download PNG** and aspect-matched **Download PDF** (`jsPDF`).
   - **Public QR Verification (`/verify/[certId]?token=...`)**: `force-dynamic` credential verification using 128-bit constant-time comparison (`CERT_VERIFY_SECRET` HMAC + persisted `verify_token`), supporting explicit revocation without leaking `teamCode` or `downloadCount` publicly.
@@ -176,7 +188,14 @@ flowchart LR
 | `/tracks/[slug]` | Public | Detailed innovation track specification, problem context (or IST release-date notice), judging criteria, and pre-filled Register link |
 | `/register` | Participants | Apple-HIG split-studio registration wizard (2-step Free / 3-step Paid) with live Builder Pass preview, track cards, year segmented control, and Google Sign-In |
 | `/register/success/[teamId]` | Participants | Thermal receipt QR pass (`free`/`verified`, cached offline via `public/sw.js`), Pending notice, or Google-authenticated Resubmit form (`rejected`) |
-| `/me` | Participants | Unified Participant Hub: active team registration, payment status, roster, QR pass link, and issued certificates |
+| `/me` | Participants | Unified Participant Hub: active team registration, payment status, self-serve roster edit, meal/kit passes, mentor help tickets, QR pass link, and issued certificates |
+| `/waitlist` | Participants | Priority waitlist signup when `maxTeams` is reached (supports 24h promoted invite links to `/register?invite=...`) |
+| `/find-team` | Participants | Google-verified Teammate Finder board with skill & role filters (auto-hides when registration closes) |
+| `/submit` | Participants | Team project submission portal (GitHub, demo, video, slides, tech stack) with server-enforced deadlines |
+| `/projects` | Public | Published hackathon project showcase gallery filterable by track and stack |
+| `/review` | Participants / Public | Toggleable post-hackathon feedback form and consent-gated public review wall |
+| `/judge` | Judges / Organizers | Mobile-first live QR scanner & weighted rubric scoring portal (`/judge/login`, `/judge/signup`) |
+| `/judging-admin` | Super Admin | Dedicated full-width Judging Studio (rubric weights, judge accounts/invites, organizer `judgeProjects` RBAC, live standings) |
 | `/find-registration` | Participants | Recover team pass or check payment status via Google Sign-In or Leader Email + Phone (linked from the bottom of the Google sign-in gate) |
 | `/certificate` | Public | Standalone Certificate Portal: select edition, verify via Google or Email + Team ID, or click **Preview Sample Certificate** (`?demo=1`) to download PNG / PDF |
 | `/verify/[certId]` | Public | Constant-time QR credential verification (`VERIFIED` / `REVOKED` / `INVALID`) |
@@ -185,7 +204,7 @@ flowchart LR
 | `/auth/error` | Public | Branded Better Auth / Google OAuth error recovery page (`noindex`) |
 | `/live` | Auditorium / Public | Server-rendered full-screen flip-clock countdown (zero flash, IST-aware) with live announcements marquee |
 | `/checkin` | Staff / Organizers | Camera QR scanner + multi-field manual search (Team ID, name, email, mobile) + payment gate + member attendance checklist |
-| `/organizer/*` | Organizers | Approved-organizer portal (Google Sign-In + password login, live auto-refreshing `/organizer` & `/organizer/teams`, `/organizer/certificates`, `/organizer/profile`) |
+| `/organizer/*` | Organizers | Approved-organizer portal (Google Sign-In + password login, live auto-refreshing `/organizer`, `/organizer/teams`, `/organizer/help` mentor queue, `/organizer/certificates`, `/organizer/profile`) |
 | `/certificates-admin` | Super Admin | Dedicated full-width Certificate Studio (`noindex`; template upload, click-to-place editor, chunked dispatch, CSV export, audit logs) |
 | `/admin/*` | Super Admin | Main Admin CMS (`/admin/content`, `tracks`, `schedule`, `prizes`, `faqs`, `sponsors`, `gallery`, `coordinators`), `branding`, `settings`, live auto-refreshing `registrations`, `emails` (with 24h/1h reminders), `organizers`, `timer`, `editions`, `security` (2FA + Better Auth session revocation) |
 
