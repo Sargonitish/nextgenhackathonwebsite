@@ -98,6 +98,7 @@ export const organizerPermissionsSchema = z.object({
   viewContacts: z.boolean(),
   managePayments: z.boolean().optional().default(false),
   manageCertificates: z.boolean().optional().default(false),
+  judgeProjects: z.boolean().optional().default(false),
 });
 
 export const organizerDecisionSchema = z.object({
@@ -112,6 +113,7 @@ export const organizerDecisionSchema = z.object({
       viewContacts: z.boolean(),
       managePayments: z.boolean().optional(),
       manageCertificates: z.boolean().optional(),
+      judgeProjects: z.boolean().optional(),
     })
     .optional(),
   showOnWebsite: z.boolean().optional(),

@@ -61,6 +61,11 @@ export function normalizeJudgingConfig(raw?: Partial<JudgingConfig> | null): Jud
       raw?.requireSubmission !== undefined ? Boolean(raw.requireSubmission) : true,
     requireCheckedIn:
       raw?.requireCheckedIn !== undefined ? Boolean(raw.requireCheckedIn) : true,
+    signupOpen: raw?.signupOpen !== undefined ? Boolean(raw.signupOpen) : true,
+    signupCode:
+      typeof raw?.signupCode === 'string' && raw.signupCode.trim()
+        ? raw.signupCode.trim()
+        : null,
     criteria,
   };
 }
@@ -83,6 +88,8 @@ export const judgingConfigSchema = z
     enabled: z.boolean(),
     requireSubmission: z.boolean().default(true),
     requireCheckedIn: z.boolean().default(true),
+    signupOpen: z.boolean().optional().default(true),
+    signupCode: z.string().trim().max(80).nullable().optional().default(null),
     criteria: z
       .array(judgingCriterionSchema)
       .min(1, 'At least one judging criterion is required')
@@ -95,6 +102,46 @@ export const judgingConfigSchema = z
     },
     { message: 'Criterion IDs must be unique.', path: ['criteria'] }
   );
+
+export const judgeSignupSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Full name must be at least 2 characters').max(100),
+    email: z.string().trim().email('Please enter a valid email address').max(160),
+    organization: z.string().trim().max(120).optional().default(''),
+    password: z.string().min(8, 'Password must be at least 8 characters').max(120),
+    confirmPassword: z.string().optional(),
+    signupCode: z.string().trim().max(80).optional().default(''),
+  })
+  .refine((data) => !data.confirmPassword || data.password === data.confirmPassword, {
+    message: 'Passwords do not match',
+    path: ['confirmPassword'],
+  });
+
+export const judgeLoginSchema = z.object({
+  email: z.string().trim().email('Please enter a valid email address'),
+  password: z.string().min(1, 'Password is required'),
+});
+
+export function parseScannedTeamQr(decodedText: string): { teamId: string; token?: string } {
+  const trimmed = String(decodedText || '').trim();
+  if (!trimmed) return { teamId: '' };
+  try {
+    if (trimmed.includes('team=')) {
+      const url = new URL(trimmed);
+      const teamParam = url.searchParams.get('team');
+      const tokenParam = url.searchParams.get('token');
+      if (teamParam) {
+        return {
+          teamId: teamParam.trim().toUpperCase(),
+          ...(tokenParam ? { token: tokenParam.trim() } : {}),
+        };
+      }
+    }
+  } catch {
+    // Fall through to raw Team ID parsing
+  }
+  return { teamId: trimmed.toUpperCase() };
+}
 
 export const createJudgeSchema = z.object({
   name: z.string().trim().min(2, 'Judge name is required').max(100),

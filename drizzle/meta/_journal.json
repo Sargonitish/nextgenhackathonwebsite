@@ -43,6 +43,13 @@
       "when": 1798386436955,
       "tag": "0005_submissions_and_judging",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798387970598,
+      "tag": "0006_judge_auth_and_org_rbac",
+      "breakpoints": true
     }
   ]
 }

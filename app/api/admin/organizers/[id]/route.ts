@@ -82,6 +82,7 @@ export async function PATCH(
         viewContacts: permValidation.data.viewContacts,
         managePayments: permValidation.data.managePayments,
         manageCertificates: permValidation.data.manageCertificates,
+        judgeProjects: permValidation.data.judgeProjects,
       };
     }
     if (body.showOnWebsite !== undefined) updates.showOnWebsite = body.showOnWebsite;

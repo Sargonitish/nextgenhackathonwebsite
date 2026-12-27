@@ -51,6 +51,8 @@ export async function GET(request: NextRequest) {
           email: judges.email,
           organization: judges.organization,
           assignedTracks: judges.assignedTracks,
+          status: judges.status,
+          organizerId: judges.organizerId,
           active: judges.active,
           lastSeenAt: judges.lastSeenAt,
           createdAt: judges.createdAt,
@@ -200,6 +202,24 @@ export async function PATCH(request: NextRequest) {
         .set({ active: nextActive, updatedAt: new Date() })
         .where(eq(judges.id, body.judgeId))
         .returning({ id: judges.id, active: judges.active });
+
+      if (!updated) {
+        return NextResponse.json({ error: 'Judge not found' }, { status: 404 });
+      }
+      return NextResponse.json({ success: true, judge: updated });
+    }
+
+    if (body.action === 'decideJudge' && typeof body.judgeId === 'string') {
+      const decision = body.decision === 'approve' ? 'approved' : 'rejected';
+      const [updated] = await db
+        .update(judges)
+        .set({
+          status: decision,
+          active: decision === 'approved',
+          updatedAt: new Date(),
+        })
+        .where(eq(judges.id, body.judgeId))
+        .returning({ id: judges.id, status: judges.status, active: judges.active });
 
       if (!updated) {
         return NextResponse.json({ error: 'Judge not found' }, { status: 404 });

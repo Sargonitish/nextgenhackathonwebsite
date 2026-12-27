@@ -79,6 +79,7 @@ export async function GET() {
         viewContacts: Boolean(perms?.viewContacts),
         managePayments: Boolean(perms?.managePayments),
         manageCertificates: Boolean(perms?.manageCertificates),
+        judgeProjects: Boolean(perms?.judgeProjects),
       },
     });
   } catch (error: unknown) {

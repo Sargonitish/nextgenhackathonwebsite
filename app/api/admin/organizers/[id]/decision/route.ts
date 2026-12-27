@@ -54,6 +54,7 @@ export async function POST(
             viewContacts: Boolean(permissions.viewContacts),
             managePayments: Boolean(permissions.managePayments),
             manageCertificates: Boolean(permissions.manageCertificates),
+            judgeProjects: Boolean(permissions.judgeProjects),
           };
         }
         if (showOnWebsite !== undefined) updates.showOnWebsite = showOnWebsite;

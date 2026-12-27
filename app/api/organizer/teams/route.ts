@@ -170,6 +170,7 @@ export async function GET(request: NextRequest) {
         viewContacts: Boolean(organizer.permissions?.viewContacts),
         managePayments: Boolean(organizer.permissions?.managePayments),
         manageCertificates: Boolean(organizer.permissions?.manageCertificates),
+        judgeProjects: Boolean(organizer.permissions?.judgeProjects),
       },
       pagination: {
         total,

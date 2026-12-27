@@ -45,6 +45,7 @@ interface Organizer {
     viewContacts: boolean;
     managePayments?: boolean;
     manageCertificates?: boolean;
+    judgeProjects?: boolean;
   };
   showOnWebsite: boolean;
   checkinsDone: number;
@@ -73,6 +74,7 @@ export default function AdminOrganizersPage() {
     viewContacts: false,
     managePayments: false,
     manageCertificates: false,
+    judgeProjects: false,
   });
   const [showOnWebsite, setShowOnWebsite] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
@@ -105,6 +107,7 @@ export default function AdminOrganizersPage() {
       viewContacts: org.permissions?.viewContacts ?? false,
       managePayments: org.permissions?.managePayments ?? false,
       manageCertificates: org.permissions?.manageCertificates ?? false,
+      judgeProjects: org.permissions?.judgeProjects ?? false,
     });
     setShowOnWebsite(org.showOnWebsite || false);
     setModalMode('approve');
@@ -119,6 +122,7 @@ export default function AdminOrganizersPage() {
       viewContacts: org.permissions?.viewContacts ?? false,
       managePayments: org.permissions?.managePayments ?? false,
       manageCertificates: org.permissions?.manageCertificates ?? false,
+      judgeProjects: org.permissions?.judgeProjects ?? false,
     });
     setShowOnWebsite(org.showOnWebsite || false);
     setModalMode('edit');
@@ -524,6 +528,7 @@ export default function AdminOrganizersPage() {
                         viewContacts: true,
                         managePayments: true,
                         manageCertificates: false,
+                        judgeProjects: false,
                       });
                     }}
                     className="px-2 py-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 text-[10px] font-bold"
@@ -582,6 +587,19 @@ export default function AdminOrganizersPage() {
                   />
                   <span className="text-signal">
                     Manage Certificates, Revoke &amp; Send Certificate Emails
+                  </span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(permissions.judgeProjects)}
+                    onChange={(e) =>
+                      setPermissions({ ...permissions, judgeProjects: e.target.checked })
+                    }
+                    className="rounded border-slate-800 bg-slate-900 text-cyan-500 focus:ring-0"
+                  />
+                  <span className="text-cyan-300">
+                    Judge &amp; Score Participant Projects (/judge)
                   </span>
                 </label>
               </div>

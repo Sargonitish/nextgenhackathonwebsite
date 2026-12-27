@@ -32,7 +32,10 @@ import {
   computeRankedTeams,
   computeWeightedTotalBps,
   hashJudgeToken,
+  judgeLoginSchema,
+  judgeSignupSchema,
   normalizeJudgingConfig,
+  parseScannedTeamQr,
   rankedTeamsToResultEntries,
 } from '../lib/judging';
 import {
@@ -864,6 +867,25 @@ async function runAuditChecks() {
   const resultEntries = rankedTeamsToResultEntries(ranked);
   assert.equal(resultEntries[0].rank, '1st Place');
   assert.equal(resultEntries[0].projectTitle, 'BetaChain');
+
+  assert.equal(
+    judgeSignupSchema.safeParse({
+      name: 'Dr. Rao',
+      email: 'rao@example.com',
+      password: 'Password123',
+      confirmPassword: 'Password123',
+    }).success,
+    true
+  );
+  assert.equal(
+    judgeLoginSchema.safeParse({ email: 'rao@example.com', password: 'Password123' }).success,
+    true
+  );
+  assert.deepEqual(
+    parseScannedTeamQr('https://marvelzhack.vercel.app/checkin?team=hackx-0042&token=abc123'),
+    { teamId: 'HACKX-0042', token: 'abc123' }
+  );
+  assert.deepEqual(parseScannedTeamQr('hackx-0007'), { teamId: 'HACKX-0007' });
 
   console.log('7. Running static hygiene scan (0 native select, 0 emojis, 0 em/en-dashes)...');
   const rootDir = process.cwd();

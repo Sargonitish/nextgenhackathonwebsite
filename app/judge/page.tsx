@@ -1,21 +1,25 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
+  ArrowLeft,
   CheckCircle2,
   FileText,
   FolderGit2,
   Globe,
-  KeyRound,
   Loader2,
   LogOut,
+  QrCode,
   Save,
-  Scale,
   Video,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import CheckinScanner from '@/components/shared/CheckinScanner';
+import { parseScannedTeamQr } from '@/lib/judging';
 import type { JudgingConfig, JudgingCriterion } from '@/db/schema';
 
 interface JudgeTeamItem {
@@ -45,6 +49,7 @@ interface JudgeTeamItem {
 
 interface WorkspaceResponse {
   authenticated: boolean;
+  authMode?: 'judge' | 'organizer';
   eventName?: string;
   config?: JudgingConfig;
   judge?: {
@@ -64,7 +69,7 @@ function JudgeWorkspaceContent() {
 
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [manualToken, setManualToken] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceResponse | null>(null);
   const [filterMode, setFilterMode] = useState<'all' | 'unscored' | 'scored'>('all');
   const [selectedTeamId, setSelectedTeamId] = useState<string>('');
@@ -81,9 +86,7 @@ function JudgeWorkspaceContent() {
       const data: WorkspaceResponse = await res.json().catch(() => ({ authenticated: false }));
       if (!res.ok || !data.authenticated) {
         setWorkspace({ authenticated: false });
-        if (res.status === 403 && data.error) {
-          setAuthError(data.error);
-        }
+        router.replace('/judge/login');
         return;
       }
       setAuthError(null);
@@ -207,8 +210,33 @@ function JudgeWorkspaceContent() {
 
   const handleLogout = async () => {
     await fetch('/api/judge/auth', { method: 'DELETE' });
-    setWorkspace({ authenticated: false });
+    router.replace('/judge/login');
   };
+
+  const handleQrScan = useCallback(
+    (decodedText: string) => {
+      const { teamId } = parseScannedTeamQr(decodedText);
+      if (!teamId) {
+        toast.error('Unrecognized QR code');
+        return;
+      }
+      const match = teamsList.find(
+        (t) => t.teamId.toUpperCase() === teamId.toUpperCase()
+      );
+      if (!match) {
+        toast.error(
+          `Team "${teamId}" is not in your judging queue (check track assignment, check-in, or submission status).`
+        );
+        setScannerOpen(false);
+        return;
+      }
+      setSelectedTeamId(match.teamRecordId);
+      setFilterMode('all');
+      setScannerOpen(false);
+      toast.success(`Loaded ${match.teamName} (${match.teamId}) for scoring`);
+    },
+    [teamsList]
+  );
 
   if (loading) {
     return (
@@ -221,55 +249,15 @@ function JudgeWorkspaceContent() {
 
   if (!workspace?.authenticated) {
     return (
-      <main className="min-h-screen bg-[#0A0B0F] text-offwhite px-4 py-16 flex items-center justify-center">
-        <div className="max-w-md w-full border border-rule bg-[#12141C] p-6 sm:p-8 space-y-5">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 border border-signal/40 bg-signal/10 flex items-center justify-center text-signal">
-              <Scale className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="font-mono text-[10px] uppercase tracking-widest text-signal">
-                HackX Judging Panel
-              </p>
-              <h1 className="font-display text-xl font-bold">Judge Access</h1>
-            </div>
-          </div>
-
-          {authError && (
-            <div className="border border-red-500/40 bg-red-500/10 p-3 font-mono text-xs text-red-300">
-              {authError}
-            </div>
-          )}
-
-          <p className="font-mono text-xs text-offwhite/70 leading-relaxed">
-            Open your personal judge invite link from the event organizers, or paste your access token below.
-          </p>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (manualToken.trim()) exchangeToken(manualToken);
-            }}
-            className="space-y-3"
+      <main className="min-h-screen bg-[#0A0B0F] text-offwhite flex items-center justify-center font-mono text-xs p-4">
+        <div className="border border-rule bg-[#12141C] p-6 max-w-sm w-full text-center space-y-3">
+          <p className="text-red-300">{authError || 'Redirecting to Judge Login...'}</p>
+          <Link
+            href="/judge/login"
+            className="inline-flex items-center justify-center px-4 py-2 bg-signal text-[#0A0B0F] font-bold uppercase"
           >
-            <div className="relative">
-              <KeyRound className="w-4 h-4 text-offwhite/40 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="password"
-                required
-                value={manualToken}
-                onChange={(e) => setManualToken(e.target.value)}
-                placeholder="Paste judge access token..."
-                className="w-full pl-9 pr-3 py-2.5 bg-[#0A0B0F] border border-rule text-offwhite font-mono text-xs focus:outline-none focus:border-signal"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full min-h-[44px] bg-signal text-[#0A0B0F] font-mono text-xs font-bold uppercase tracking-wider cursor-pointer"
-            >
-              Enter Judging Workspace
-            </button>
-          </form>
+            Go to Judge Login
+          </Link>
         </div>
       </main>
     );
@@ -292,20 +280,70 @@ function JudgeWorkspaceContent() {
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
-            <span className="px-3 py-1.5 border border-rule bg-[#12141C]">
-              Scored: <strong className="text-signal">{scoredCount}</strong> / {teamsList.length}
-            </span>
+          <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
             <button
               type="button"
-              onClick={handleLogout}
-              className="px-3 py-1.5 border border-rule bg-[#12141C] text-offwhite/80 hover:border-red-500/50 hover:text-red-300 inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => setScannerOpen(true)}
+              className="px-3.5 py-2 bg-signal text-[#0A0B0F] font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign Out
+              <QrCode className="w-4 h-4" aria-hidden="true" />
+              Scan Team QR
             </button>
+            <span className="px-3 py-2 border border-rule bg-[#12141C]">
+              Scored: <strong className="text-signal">{scoredCount}</strong> / {teamsList.length}
+            </span>
+            {workspace.authMode === 'organizer' ? (
+              <Link
+                href="/organizer"
+                className="px-3 py-2 border border-rule bg-[#12141C] text-offwhite/85 hover:border-signal inline-flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                Organizer Portal
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="px-3 py-2 border border-rule bg-[#12141C] text-offwhite/80 hover:border-red-500/50 hover:text-red-300 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                Sign Out
+              </button>
+            )}
           </div>
         </header>
+
+        {scannerOpen && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Scan participant team QR code"
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <div className="max-w-md w-full border border-rule bg-[#12141C] p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-widest text-signal">
+                    Live Judging Scanner
+                  </p>
+                  <h2 className="font-display text-lg font-bold">Scan Team QR Pass</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(false)}
+                  aria-label="Close QR scanner"
+                  className="p-2 border border-rule text-offwhite/70 hover:text-offwhite cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <CheckinScanner onScan={handleQrScan} isActive={scannerOpen} />
+              <p className="font-mono text-[11px] text-offwhite/60 text-center">
+                Point your camera at the participant team QR pass to open their scorecard instantly.
+              </p>
+            </div>
+          </div>
+        )}
 
         {!workspace.config?.enabled && (
           <div className="border border-amber-500/40 bg-amber-500/10 p-4 flex items-center gap-3 font-mono text-xs text-amber-200">

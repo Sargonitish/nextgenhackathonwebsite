@@ -24,6 +24,8 @@ interface AdminJudgeItem {
   email: string;
   organization: string;
   assignedTracks: string[];
+  status?: 'pending' | 'approved' | 'rejected' | 'suspended';
+  organizerId?: string | null;
   active: boolean;
   lastSeenAt: string | null;
   scoresCount: number;
@@ -46,6 +48,8 @@ export default function AdminJudgingPage() {
   const [enabled, setEnabled] = useState(false);
   const [requireSubmission, setRequireSubmission] = useState(true);
   const [requireCheckedIn, setRequireCheckedIn] = useState(true);
+  const [signupOpen, setSignupOpen] = useState(true);
+  const [signupCode, setSignupCode] = useState('');
   const [criteria, setCriteria] = useState<JudgingCriterion[]>([]);
 
   const [newName, setNewName] = useState('');
@@ -73,6 +77,8 @@ export default function AdminJudgingPage() {
       setEnabled(Boolean(cfg.enabled));
       setRequireSubmission(cfg.requireSubmission !== false);
       setRequireCheckedIn(cfg.requireCheckedIn !== false);
+      setSignupOpen(cfg.signupOpen !== false);
+      setSignupCode(cfg.signupCode || '');
       setCriteria(Array.isArray(cfg.criteria) ? cfg.criteria : []);
 
       if (rankRes.ok) {
@@ -101,7 +107,14 @@ export default function AdminJudgingPage() {
         body: JSON.stringify({
           action: 'updateConfig',
           eventId: resolvedEventId,
-          config: { enabled, requireSubmission, requireCheckedIn, criteria },
+          config: {
+            enabled,
+            requireSubmission,
+            requireCheckedIn,
+            signupOpen,
+            signupCode: signupCode.trim() || null,
+            criteria,
+          },
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -187,6 +200,24 @@ export default function AdminJudgingPage() {
         return;
       }
       toast.success(!judge.active ? 'Judge activated' : 'Judge revoked');
+      await loadData();
+    } catch {
+      toast.error('Network error');
+    }
+  };
+
+  const handleDecideJudge = async (judgeId: string, decision: 'approve' | 'reject') => {
+    try {
+      const res = await fetch('/api/admin/judging', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'decideJudge', judgeId, decision }),
+      });
+      if (!res.ok) {
+        toast.error('Failed to update judge application');
+        return;
+      }
+      toast.success(decision === 'approve' ? 'Judge approved' : 'Judge rejected');
       await loadData();
     } catch {
       toast.error('Network error');
@@ -332,6 +363,29 @@ export default function AdminJudgingPage() {
             />
             <span>Require Check-In</span>
           </label>
+          <label className="flex items-center gap-2 p-3 rounded-lg border border-white/10 bg-black/30 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={signupOpen}
+              onChange={(e) => setSignupOpen(e.target.checked)}
+              className="accent-orange-500"
+            />
+            <span>Allow Judge Signup (/judge/signup)</span>
+          </label>
+        </div>
+
+        <div>
+          <label className="block text-neutral-400 mb-1">
+            Judge Instant-Approval Code (Optional, leave blank to require manual admin approval)
+          </label>
+          <input
+            type="text"
+            maxLength={80}
+            value={signupCode}
+            onChange={(e) => setSignupCode(e.target.value)}
+            placeholder="e.g. JURY-HACKX-26"
+            className="w-full sm:max-w-sm px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
+          />
         </div>
 
         <div className="space-y-3">
@@ -520,21 +574,48 @@ export default function AdminJudgingPage() {
                     )}
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
-                        j.active
-                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                          : 'border-red-500/40 bg-red-500/10 text-red-300'
+                        j.status === 'pending'
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                          : j.active && j.status !== 'rejected'
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                            : 'border-red-500/40 bg-red-500/10 text-red-300'
                       }`}
                     >
-                      {j.active ? 'Active' : 'Revoked'}
+                      {j.status === 'pending'
+                        ? 'Pending Approval'
+                        : j.active && j.status !== 'rejected'
+                          ? 'Active'
+                          : 'Revoked'}
                     </span>
                   </div>
                   <p className="text-neutral-400 mt-0.5">
-                    Tracks: {j.assignedTracks?.length ? j.assignedTracks.join(', ') : 'All'} |{' '}
-                    Scored: <strong className="text-primary">{j.scoresCount}</strong> teams
+                    {j.email ? `${j.email} | ` : ''}Tracks:{' '}
+                    {j.assignedTracks?.length ? j.assignedTracks.join(', ') : 'All'} | Scored:{' '}
+                    <strong className="text-primary">{j.scoresCount}</strong> teams
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {j.status === 'pending' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleDecideJudge(j.id, 'approve')}
+                        className="px-2.5 py-1.5 rounded border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDecideJudge(j.id, 'reject')}
+                        className="px-2.5 py-1.5 rounded border border-red-500/40 bg-red-500/15 text-red-300 font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <UserX className="w-3.5 h-3.5" />
+                        Reject
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleRegenerateLink(j.id)}

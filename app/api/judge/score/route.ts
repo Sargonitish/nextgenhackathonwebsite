@@ -1,45 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
-import { db, events, judges, judgeScores, teams } from '@/db';
-import {
-  computeWeightedTotalBps,
-  normalizeJudgingConfig,
-  verifyJudgeSession,
-} from '@/lib/judging';
+import { db, judgeScores, teams } from '@/db';
+import { resolveActiveJudge } from '@/lib/judgeAuth';
+import { computeWeightedTotalBps, normalizeJudgingConfig } from '@/lib/judging';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    const cookie = request.cookies.get('judge_session')?.value;
-    if (!cookie) {
-      return NextResponse.json({ error: 'Judge authentication required' }, { status: 401 });
-    }
-    const session = await verifyJudgeSession(cookie);
-    if (!session) {
-      return NextResponse.json({ error: 'Invalid or expired judge session' }, { status: 401 });
+    const resolved = await resolveActiveJudge(request);
+    if (!resolved.ok) {
+      return NextResponse.json({ error: resolved.error }, { status: resolved.status });
     }
 
-    const [judge] = await db
-      .select()
-      .from(judges)
-      .where(eq(judges.id, session.sub))
-      .limit(1);
-
-    if (!judge || !judge.active) {
-      return NextResponse.json({ error: 'Judge access revoked' }, { status: 403 });
-    }
-
-    const [event] = await db
-      .select()
-      .from(events)
-      .where(eq(events.id, judge.eventId))
-      .limit(1);
-
-    if (!event) {
-      return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
-    }
-
+    const { judge, event } = resolved.actor;
     const config = normalizeJudgingConfig(event.settings?.judgingConfig);
     if (!config.enabled) {
       return NextResponse.json(
@@ -97,9 +71,7 @@ export async function POST(request: NextRequest) {
     const [existing] = await db
       .select()
       .from(judgeScores)
-      .where(
-        and(eq(judgeScores.judgeId, judge.id), eq(judgeScores.teamRecordId, team.id))
-      )
+      .where(and(eq(judgeScores.judgeId, judge.id), eq(judgeScores.teamRecordId, team.id)))
       .limit(1);
 
     if (existing) {

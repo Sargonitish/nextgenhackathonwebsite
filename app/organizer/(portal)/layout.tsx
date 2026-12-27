@@ -15,6 +15,7 @@ import {
   Award,
   Menu,
   X,
+  Scale,
 } from 'lucide-react';
 
 interface OrganizerProfile {
@@ -29,6 +30,7 @@ interface OrganizerProfile {
     viewContacts: boolean;
     managePayments?: boolean;
     manageCertificates?: boolean;
+    judgeProjects?: boolean;
   };
 }
 
@@ -90,6 +92,7 @@ function OrganizerPortalShell({
   const canViewTeams = profile?.permissions?.viewTeams ?? true;
   const canManagePayments = Boolean(profile?.permissions?.managePayments);
   const canManageCertificates = Boolean(profile?.permissions?.manageCertificates);
+  const canJudgeProjects = Boolean(profile?.permissions?.judgeProjects);
   const isPendingPaymentsTab =
     pathname === '/organizer/teams' && searchParams.get('paymentStatus') === 'pending';
 
@@ -121,6 +124,13 @@ function OrganizerPortalShell({
       icon: Award,
       active: pathname === '/organizer/certificates',
       show: canManageCertificates,
+    },
+    {
+      label: 'Judge Projects',
+      href: '/judge',
+      icon: Scale,
+      active: pathname === '/judge',
+      show: canJudgeProjects,
     },
     {
       label: 'Desk QR Scanner',

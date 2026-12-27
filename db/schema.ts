@@ -245,6 +245,8 @@ export interface JudgingConfig {
   enabled: boolean;
   requireSubmission: boolean;
   requireCheckedIn: boolean;
+  signupOpen?: boolean;
+  signupCode?: string | null;
   criteria: JudgingCriterion[];
 }
 
@@ -334,6 +336,7 @@ export interface OrganizerPermissions {
   viewContacts: boolean;
   managePayments: boolean;
   manageCertificates?: boolean;
+  judgeProjects?: boolean;
 }
 
 export interface EmailTemplateSections {
@@ -929,19 +932,40 @@ export const judges = pgTable(
     email: text('email').notNull().default(''),
     organization: text('organization').notNull().default(''),
     assignedTracks: jsonb('assigned_tracks').$type<string[]>().notNull().default([]),
-    tokenHash: text('token_hash').notNull(),
+    tokenHash: text('token_hash'),
+    passwordHash: text('password_hash'),
+    status: text('status')
+      .$type<'pending' | 'approved' | 'rejected' | 'suspended'>()
+      .notNull()
+      .default('approved'),
+    organizerId: text('organizer_id'),
+    failedAttempts: integer('failed_attempts').notNull().default(0),
+    lockUntil: timestamp('lock_until', { withTimezone: true }),
     active: boolean('active').notNull().default(true),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique('judges_token_hash_key').on(t.tokenHash),
+    uniqueIndex('judges_token_hash_uidx')
+      .on(t.tokenHash)
+      .where(sql`${t.tokenHash} IS NOT NULL`),
+    uniqueIndex('judges_event_email_uidx')
+      .on(t.eventId, t.email)
+      .where(sql`${t.email} <> ''`),
+    uniqueIndex('judges_event_organizer_uidx')
+      .on(t.eventId, t.organizerId)
+      .where(sql`${t.organizerId} IS NOT NULL`),
     foreignKey({
       name: 'judges_event_id_fkey',
       columns: [t.eventId],
       foreignColumns: [events.id],
     }).onDelete('cascade'),
+    foreignKey({
+      name: 'judges_organizer_id_fkey',
+      columns: [t.organizerId],
+      foreignColumns: [organizers.id],
+    }).onDelete('set null'),
     index('judges_event_idx').on(t.eventId),
   ]
 );

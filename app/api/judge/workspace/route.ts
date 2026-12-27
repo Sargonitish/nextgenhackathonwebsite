@@ -1,45 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { asc, eq } from 'drizzle-orm';
-import { db, events, judges, judgeScores, projectSubmissions, teams } from '@/db';
-import { normalizeJudgingConfig, verifyJudgeSession } from '@/lib/judging';
+import { db, judges, judgeScores, projectSubmissions, teams } from '@/db';
+import { resolveActiveJudge } from '@/lib/judgeAuth';
+import { normalizeJudgingConfig } from '@/lib/judging';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
-    const cookie = request.cookies.get('judge_session')?.value;
-    if (!cookie) {
-      return NextResponse.json({ authenticated: false }, { status: 401 });
-    }
-
-    const session = await verifyJudgeSession(cookie);
-    if (!session) {
-      return NextResponse.json({ authenticated: false }, { status: 401 });
-    }
-
-    const [judge] = await db
-      .select()
-      .from(judges)
-      .where(eq(judges.id, session.sub))
-      .limit(1);
-
-    if (!judge || !judge.active) {
+    const resolved = await resolveActiveJudge(request);
+    if (!resolved.ok) {
       return NextResponse.json(
-        { authenticated: false, error: 'Judge access revoked' },
-        { status: 403 }
+        { authenticated: false, error: resolved.error },
+        { status: resolved.status }
       );
     }
 
-    const [event] = await db
-      .select()
-      .from(events)
-      .where(eq(events.id, judge.eventId))
-      .limit(1);
-
-    if (!event) {
-      return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
-    }
-
+    const { authMode, judge, event } = resolved.actor;
     const config = normalizeJudgingConfig(event.settings?.judgingConfig);
 
     await db
@@ -123,8 +100,14 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       authenticated: true,
+      authMode,
       eventName: event.name,
-      config,
+      config: {
+        enabled: config.enabled,
+        requireSubmission: config.requireSubmission,
+        requireCheckedIn: config.requireCheckedIn,
+        criteria: config.criteria,
+      },
       judge: {
         id: judge.id,
         name: judge.name,
