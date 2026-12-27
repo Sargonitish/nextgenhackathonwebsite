@@ -129,7 +129,7 @@ function AdminPanelContent({
     { label: 'Announcements', href: '/admin/announcements', icon: Megaphone },
     { label: 'Registrations', href: '/admin/registrations', icon: UserCheck },
     { label: 'Submissions', href: '/admin/submissions', icon: FolderGit2 },
-    { label: 'Judging', href: '/admin/judging', icon: Scale },
+    { label: 'Judging', href: '/judging-admin', icon: Scale },
     { label: 'Results', href: '/admin/results', icon: Medal },
     { label: 'Reviews', href: '/admin/reviews', icon: MessageSquare },
     { label: 'Certificates', href: '/certificates-admin', icon: Award },
@@ -192,7 +192,10 @@ function AdminPanelContent({
               item.href === '/admin' ? pathname === '/admin' : pathname.startsWith(item.href);
 
             const href =
-              selectedEventId && (item.href.startsWith('/admin') || item.href === '/certificates-admin')
+              selectedEventId &&
+              (item.href.startsWith('/admin') ||
+                item.href === '/certificates-admin' ||
+                item.href === '/judging-admin')
                 ? `${item.href}?event=${selectedEventId}`
                 : item.href;
 

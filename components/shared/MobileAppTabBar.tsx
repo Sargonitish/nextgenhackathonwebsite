@@ -11,6 +11,7 @@ const HIDDEN_PREFIXES = [
   '/organizer',
   '/checkin',
   '/certificates-admin',
+  '/judging-admin',
   '/offline',
   '/judge',
 ];

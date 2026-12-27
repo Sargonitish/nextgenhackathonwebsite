@@ -36,6 +36,7 @@ export async function middleware(request: NextRequest) {
   const isAdminPath =
     pathname.startsWith('/admin') ||
     pathname.startsWith('/certificates-admin') ||
+    pathname.startsWith('/judging-admin') ||
     pathname.startsWith('/api/admin');
   const isOrganizerPath =
     (pathname.startsWith('/organizer') && !pathname.startsWith('/organizer/login') && !pathname.startsWith('/organizer/signup')) ||
@@ -115,6 +116,8 @@ export const config = {
     '/api/admin/:path*',
     '/certificates-admin',
     '/certificates-admin/:path*',
+    '/judging-admin',
+    '/judging-admin/:path*',
     '/organizer/:path*',
     '/api/organizer/:path*',
     '/checkin',

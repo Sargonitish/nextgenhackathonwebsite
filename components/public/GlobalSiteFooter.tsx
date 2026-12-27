@@ -34,6 +34,7 @@ const EXCLUDED_PREFIXES = [
   '/organizer',
   '/checkin',
   '/certificates-admin',
+  '/judging-admin',
   '/live',
   '/judge',
 ];
