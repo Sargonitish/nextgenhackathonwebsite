@@ -9,7 +9,7 @@
 [![Edge JWT](https://img.shields.io/badge/Auth-Better_Auth_+_Jose_2FA-red?style=for-the-badge)](https://www.better-auth.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 
-**Live Production Deployment**: [https://marvelzhack.vercel.app](https://marvelzhack.vercel.app) | **Interactive Organizer Demo**: [https://marvelzhack.vercel.app/demo](https://marvelzhack.vercel.app/demo) | **Sample Certificate**: [https://marvelzhack.vercel.app/certificate?demo=1](https://marvelzhack.vercel.app/certificate?demo=1)
+**Live Production Deployment**: [https://marvelzhack.vercel.app](https://marvelzhack.vercel.app) | **Interactive Organizer Demo**: [https://marvelzhack.vercel.app/demo](https://marvelzhack.vercel.app/demo) | **Sample Certificate**: [https://marvelzhack.vercel.app/certificate?demo=1](https://marvelzhack.vercel.app/certificate?demo=1) | **Complete PDF Manual**: [docs/HackX-v2.4.0-Operations-Manual.pdf](docs/HackX-v2.4.0-Operations-Manual.pdf)
 
 ---
 
