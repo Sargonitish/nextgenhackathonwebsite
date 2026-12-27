@@ -26,6 +26,12 @@ import {
   helpTicketCreateSchema,
   normalizeDistributionCheckpoints,
 } from '../lib/venueOps';
+import {
+  canLeaderEditRoster,
+  rosterEditPayloadSchema,
+  teammatePostSchema,
+  waitlistJoinSchema,
+} from '../lib/tier3';
 import { pickPublicEventSettings, pickPublicPaymentSettings } from '../lib/publicEvent';
 import {
   getSubmissionAvailability,
@@ -916,6 +922,63 @@ async function runAuditChecks() {
       category: 'technical',
       tableNumber: 'Bay A-12',
       description: 'Need help debugging ESP32 Wi-Fi connection',
+    }).success,
+    true
+  );
+
+  console.log('6i. Testing lib/tier3.ts waitlist, roster edit & teammate finder...');
+  assert.equal(
+    waitlistJoinSchema.safeParse({
+      teamName: 'Quantum Builders',
+      track: 'AI Agents',
+      leaderName: 'Nitish S',
+      leaderPhone: '9876543210',
+      college: 'TEC',
+      memberCount: 3,
+    }).success,
+    true
+  );
+  assert.equal(
+    canLeaderEditRoster({
+      allowRosterEdits: true,
+      checkedIn: false,
+      registrationDeadline: '2099-01-01T00:00:00.000Z',
+    }).allowed,
+    true
+  );
+  assert.equal(
+    canLeaderEditRoster({
+      allowRosterEdits: true,
+      checkedIn: true,
+      registrationDeadline: '2099-01-01T00:00:00.000Z',
+    }).allowed,
+    false
+  );
+  assert.equal(
+    rosterEditPayloadSchema.safeParse({
+      members: [
+        {
+          name: 'Nitish S',
+          email: 'leader@example.com',
+          phone: '9876543210',
+          college: 'TEC',
+          department: 'CSE',
+          year: '3',
+          registerNumber: '21CS001',
+        },
+      ],
+    }).success,
+    true
+  );
+  assert.equal(
+    teammatePostSchema.safeParse({
+      authorName: 'Ananya R',
+      college: 'TEC',
+      roleType: 'looking_for_team',
+      skills: ['Frontend', 'AI / ML'],
+      preferredTrack: 'AI Agents',
+      bio: 'Building full-stack React + LLM apps, looking for a backend teammate.',
+      contactInfo: '@ananya_dev',
     }).success,
     true
   );

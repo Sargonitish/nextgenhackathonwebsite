@@ -34,6 +34,7 @@ import {
   MessageSquare,
   FolderGit2,
   Scale,
+  ListChecks,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import SelectDropdown from '@/components/shared/SelectDropdown';
@@ -128,6 +129,7 @@ function AdminPanelContent({
     { label: 'FAQs', href: '/admin/faqs', icon: HelpCircle },
     { label: 'Announcements', href: '/admin/announcements', icon: Megaphone },
     { label: 'Registrations', href: '/admin/registrations', icon: UserCheck },
+    { label: 'Waitlist', href: '/admin/waitlist', icon: ListChecks },
     { label: 'Submissions', href: '/admin/submissions', icon: FolderGit2 },
     { label: 'Judging', href: '/judging-admin', icon: Scale },
     { label: 'Results', href: '/admin/results', icon: Medal },
