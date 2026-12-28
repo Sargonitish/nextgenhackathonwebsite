@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -39,20 +39,23 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [startingTimer, setStartingTimer] = useState(false);
 
-  const fetchStats = async (silent = false) => {
-    try {
-      const url = eventId ? `/api/admin/stats?event=${eventId}` : '/api/admin/stats';
-      const res = await fetch(url, { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        setStats(data);
+  const fetchStats = useCallback(
+    async (silent = false) => {
+      try {
+        const url = eventId ? `/api/admin/stats?event=${eventId}` : '/api/admin/stats';
+        const res = await fetch(url, { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          setStats(data);
+        }
+      } catch (err) {
+        console.error('Error fetching dashboard stats:', err);
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } catch (err) {
-      console.error('Error fetching dashboard stats:', err);
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  };
+    },
+    [eventId]
+  );
 
   const { liveEnabled, toggleLive, isSyncing, updatedLabel, triggerRefresh } =
     useLiveRefresh({
@@ -62,7 +65,7 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     fetchStats(false);
-  }, [eventId]);
+  }, [fetchStats]);
 
   const handleQuickStartTimer = async () => {
     if (!stats?.eventId) return;

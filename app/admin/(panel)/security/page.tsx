@@ -59,6 +59,7 @@ export default function AdminSecurityPage() {
     setupToken: string;
   } | null>(null);
   const [verifyTotpCode, setVerifyTotpCode] = useState('');
+  const [reset2faPassword, setReset2faPassword] = useState('');
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [twoFaSuccess, setTwoFaSuccess] = useState<string | null>(null);
   const [twoFaError, setTwoFaError] = useState<string | null>(null);
@@ -243,6 +244,7 @@ export default function AdminSecurityPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          currentPassword: reset2faPassword,
           code: verifyTotpCode,
           setupToken: twoFaData.setupToken,
         }),
@@ -257,6 +259,7 @@ export default function AdminSecurityPage() {
       setTwoFaData(null);
       setTwoFaStep(1);
       setVerifyTotpCode('');
+      setReset2faPassword('');
     } catch (err: any) {
       setTwoFaError(err.message || 'Verification error');
     } finally {
@@ -422,6 +425,7 @@ export default function AdminSecurityPage() {
               <form onSubmit={handleConfirm2FAReset} className="space-y-4 text-xs font-mono">
                 <div className="flex flex-col sm:flex-row items-center gap-4 bg-slate-950 p-4 rounded-xl border border-slate-800">
                   <div className="bg-white p-2 rounded-lg">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={twoFaData.qrDataUrl}
                       alt="2FA QR Code"
@@ -457,6 +461,20 @@ export default function AdminSecurityPage() {
 
                 <div>
                   <label className="block text-slate-300 mb-1">
+                    Current Master Password (Required to Confirm):
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={reset2faPassword}
+                    onChange={(e) => setReset2faPassword(e.target.value)}
+                    placeholder="Enter current master password"
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-300 mb-1">
                     Enter 6-Digit Code from New App Profile:
                   </label>
                   <input
@@ -482,6 +500,8 @@ export default function AdminSecurityPage() {
                     onClick={() => {
                       setTwoFaStep(1);
                       setTwoFaData(null);
+                      setReset2faPassword('');
+                      setVerifyTotpCode('');
                     }}
                     className="px-3 py-2 rounded-lg bg-slate-800 text-slate-400 hover:text-slate-200"
                   >
@@ -489,7 +509,7 @@ export default function AdminSecurityPage() {
                   </button>
                   <button
                     type="submit"
-                    disabled={resetting2FA || verifyTotpCode.length !== 6}
+                    disabled={resetting2FA || verifyTotpCode.length !== 6 || !reset2faPassword}
                     className="flex-1 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-bold transition flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     {resetting2FA && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

@@ -13,21 +13,31 @@ export default function TracksPage() {
   const [eventData, setEventData] = useState<any>(null);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
     async function load() {
       try {
         const url = eventId ? `/api/admin/events/${eventId}` : '/api/admin/events';
         const res = await fetch(url);
-        if (res.ok) {
+        if (res.ok && active) {
           const data = await res.json();
-          setEventData(data.event || (data.events ? data.events[0] : null));
+          const target =
+            data.event ||
+            (data.events
+              ? data.events.find((e: any) => e.isActive) || data.events[0]
+              : null);
+          if (active) setEventData(target);
         }
       } catch (err) {
         console.error(err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
     load();
+    return () => {
+      active = false;
+    };
   }, [eventId]);
 
   const fields: FieldConfig[] = [
@@ -115,6 +125,7 @@ export default function TracksPage() {
 
   return (
     <ListEditor
+      key={eventData?._id || 'none'}
       title="Innovation Tracks"
       description="Hackathon themes and challenge categories available in the team registration dropdown."
       eventId={eventData?._id || ''}

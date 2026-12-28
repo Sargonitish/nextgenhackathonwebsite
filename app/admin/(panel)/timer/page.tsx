@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   Timer as TimerIcon,
@@ -33,13 +33,17 @@ export default function AdminTimerPage() {
   const [durationMinutes, setDurationMinutes] = useState(0);
   const [customExtendMins, setCustomExtendMins] = useState(15);
 
-  const fetchEvent = async () => {
+  const fetchEvent = useCallback(async () => {
     try {
       const url = eventId ? `/api/admin/events/${eventId}` : '/api/admin/events';
       const res = await fetch(url);
       if (res.ok) {
         const data = await res.json();
-        const target = data.event || (data.events ? data.events[0] : null);
+        const target =
+          data.event ||
+          (data.events
+            ? data.events.find((e: any) => e.isActive) || data.events[0]
+            : null);
         if (target) {
           setEventData(target);
           if (target.timer?.scheduledStart) {
@@ -59,11 +63,12 @@ export default function AdminTimerPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [eventId]);
 
   useEffect(() => {
+    setLoading(true);
     fetchEvent();
-  }, [eventId]);
+  }, [fetchEvent]);
 
   const handleAction = async (action: string, value?: number) => {
     if (['start', 'end', 'reset'].includes(action)) {

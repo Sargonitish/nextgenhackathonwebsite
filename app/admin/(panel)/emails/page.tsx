@@ -90,7 +90,12 @@ export default function AdminEmailsPage() {
 
   const [templates, setTemplates] = useState<EmailTemplateDoc[]>([]);
   const [selectedKey, setSelectedKey] = useState<string>('confirmation');
+  const selectedKeyRef = useRef<string>('confirmation');
   const [sendingReminder, setSendingReminder] = useState(false);
+
+  useEffect(() => {
+    selectedKeyRef.current = selectedKey;
+  }, [selectedKey]);
 
   const handleDispatchReminder = async (windowLabel: '24h' | '1h') => {
     try {
@@ -207,7 +212,7 @@ export default function AdminEmailsPage() {
         setSentToday(data.sentToday || 0);
         setDailyLimit(data.dailyLimit || 450);
         const initial =
-          (data.templates || []).find((t: EmailTemplateDoc) => t.key === selectedKey) ||
+          (data.templates || []).find((t: EmailTemplateDoc) => t.key === selectedKeyRef.current) ||
           data.templates?.[0] ||
           null;
         if (initial) {
@@ -220,7 +225,7 @@ export default function AdminEmailsPage() {
     } finally {
       setLoading(false);
     }
-  }, [eventId, selectedKey]);
+  }, [eventId]);
 
   const loadLogs = useCallback(async () => {
     setLogsLoading(true);
@@ -416,7 +421,7 @@ export default function AdminEmailsPage() {
         return;
       }
       toast.success(data.message || 'Test email sent');
-      loadTemplates();
+      loadLogs();
     } catch {
       toast.error('Network error sending test email');
     } finally {

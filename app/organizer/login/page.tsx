@@ -21,7 +21,7 @@ import GoogleSignInButton, {
 
 function OrganizerLoginContent() {
   const searchParams = useSearchParams();
-  const rawRedirect = searchParams.get('redirect') || '/organizer';
+  const rawRedirect = searchParams.get('redirect') || searchParams.get('next') || '/organizer';
   const redirectUrl =
     rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
       ? rawRedirect

@@ -48,16 +48,22 @@ export default function SettingsPage() {
   const [uploadingQr, setUploadingQr] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
     async function loadEvent() {
       try {
         const url = eventId
-          ? `/api/admin/events/${eventId}?fields=name,slug,settings,emailSettings`
-          : '/api/admin/events?fields=name,slug,settings,emailSettings';
+          ? `/api/admin/events/${eventId}?fields=name,slug,isActive,settings,emailSettings`
+          : '/api/admin/events?fields=name,slug,isActive,settings,emailSettings';
         const res = await fetch(url);
-        if (res.ok) {
+        if (res.ok && active) {
           const data = await res.json();
-          const target = data.event || (data.events ? data.events[0] : null);
-          if (target) {
+          const target =
+            data.event ||
+            (data.events
+              ? data.events.find((e: any) => e.isActive) || data.events[0]
+              : null);
+          if (target && active) {
             setEventData(target);
             const s = target.settings || {};
             setRegistrationOpen(s.registrationOpen ?? true);
@@ -87,7 +93,7 @@ export default function SettingsPage() {
         const tplRes = await fetch(
           eventId ? `/api/admin/emails/templates?event=${eventId}` : '/api/admin/emails/templates'
         );
-        if (tplRes.ok) {
+        if (tplRes.ok && active) {
           const tplData = await tplRes.json();
           setSmtpConfigured(Boolean(tplData.smtpConfigured));
           setSentToday(tplData.sentToday || 0);
@@ -95,10 +101,13 @@ export default function SettingsPage() {
       } catch (err) {
         console.error('Error loading settings:', err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
     loadEvent();
+    return () => {
+      active = false;
+    };
   }, [eventId]);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -452,11 +461,11 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label className="block text-neutral-400 mb-1">Daily Send Limit (Max 500)</label>
+            <label className="block text-neutral-400 mb-1">Daily Send Limit (Max 2000)</label>
             <input
               type="number"
               min={1}
-              max={500}
+              max={2000}
               value={dailyLimit}
               onChange={(e) => setDailyLimit(Number(e.target.value))}
               className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white"
@@ -563,6 +572,7 @@ export default function SettingsPage() {
 
         <div className="flex flex-wrap items-center gap-4 pt-2">
           {upiQrUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
             <img
               src={upiQrUrl}
               alt="UPI QR Preview"
@@ -608,6 +618,7 @@ export default function SettingsPage() {
       </div>
     </form>
     <DistributionCheckpointsCard
+      key={eventData?._id || eventId || 'none'}
       eventId={eventId || eventData?._id || ''}
       initialCheckpoints={eventData?.settings?.distributionCheckpoints}
     />

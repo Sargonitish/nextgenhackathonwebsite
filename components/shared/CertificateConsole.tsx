@@ -231,33 +231,58 @@ export default function CertificateConsole({
     setDispatching(true);
     let totalSent = 0;
     let totalFailed = 0;
+    const MAX_ITERATIONS = 50;
+    let iterations = 0;
+    const excludeIds = new Set<string>();
 
     try {
-      while (!cancelDispatchRef.current) {
+      while (!cancelDispatchRef.current && iterations < MAX_ITERATIONS) {
+        iterations += 1;
+        const payload: Record<string, unknown> = {
+          eventId: data.event.id,
+          mode,
+          batchSize: 10,
+        };
+        if (mode === 'failed' && excludeIds.size > 0) {
+          payload.excludeIds = Array.from(excludeIds);
+        }
+
         const res = await fetch(`${apiBase}/send-emails${querySuffix}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            eventId: data.event.id,
-            mode,
-            batchSize: 10,
-          }),
+          body: JSON.stringify(payload),
         });
         const json = await res.json();
         if (!res.ok) {
           toast.error(json.error || 'Batch email failed');
           break;
         }
-        totalSent += json.sent || 0;
-        totalFailed += json.failed || 0;
+
+        const batchIds: unknown =
+          json.attemptedIds || json.processedIds || json.failedIds;
+        if (Array.isArray(batchIds)) {
+          for (const id of batchIds) {
+            if (typeof id === 'string' && id) {
+              excludeIds.add(id);
+            }
+          }
+        }
+
+        const processed = Number(json.processed || 0);
+        const sent = Number(json.sent || 0);
+        const failed = Number(json.failed || 0);
+        const remaining = Number(json.remaining || 0);
+
+        totalSent += sent;
+        totalFailed += failed;
         setDispatchStatus({
           mode,
           sent: totalSent,
           failed: totalFailed,
-          remaining: json.remaining || 0,
+          remaining,
         });
 
-        if (json.processed === 0 || json.remaining === 0) {
+        if (processed === 0 || remaining === 0 || (sent === 0 && failed > 0)) {
           break;
         }
       }

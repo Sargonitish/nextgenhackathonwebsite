@@ -1,19 +1,30 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, Lock, Mail, Scale, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import GoogleSignInButton, {
   type GoogleVerifiedUser,
 } from '@/components/public/GoogleSignInButton';
 
-export default function JudgeLoginPage() {
+function JudgeLoginContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const googleReturn = searchParams.get('google') === '1';
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleCallbackUrl, setGoogleCallbackUrl] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setGoogleCallbackUrl(`${window.location.origin}/judge/login?google=1`);
+    }
+  }, []);
 
   const handlePasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,29 +53,41 @@ export default function JudgeLoginPage() {
     }
   };
 
-  const handleGoogleSuccess = async (gUser: GoogleVerifiedUser) => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/judge/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'google',
-          googleToken: gUser.token,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        toast.error(json.error || 'Google sign-in not authorized for judging');
-        return;
+  const exchangeGoogleSession = useCallback(
+    async (googleToken?: string) => {
+      setGoogleLoading(true);
+      try {
+        const res = await fetch('/api/judge/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            googleToken ? { mode: 'google', googleToken } : { mode: 'google' }
+          ),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          toast.error(json.error || 'Google sign-in not authorized for judging');
+          return;
+        }
+        toast.success('Signed in with Google');
+        router.replace('/judge');
+      } catch {
+        toast.error('Network error during Google sign-in');
+      } finally {
+        setGoogleLoading(false);
       }
-      toast.success('Signed in with Google');
-      router.replace('/judge');
-    } catch {
-      toast.error('Network error during Google sign-in');
-    } finally {
-      setLoading(false);
+    },
+    [router]
+  );
+
+  useEffect(() => {
+    if (googleReturn) {
+      exchangeGoogleSession();
     }
+  }, [googleReturn, exchangeGoogleSession]);
+
+  const handleGoogleSuccess = (gUser: GoogleVerifiedUser) => {
+    exchangeGoogleSession(gUser.token);
   };
 
   return (
@@ -121,7 +144,7 @@ export default function JudgeLoginPage() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || googleLoading}
             className="w-full min-h-[44px] bg-signal text-[#0A0B0F] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
@@ -137,7 +160,13 @@ export default function JudgeLoginPage() {
 
         <GoogleSignInButton
           onSuccess={handleGoogleSuccess}
-          label="Continue with Google (Approved Judges)"
+          onError={(msg) => toast.error(msg)}
+          callbackURL={googleCallbackUrl}
+          label={
+            googleLoading
+              ? 'Verifying judge authorization...'
+              : 'Continue with Google (Approved Judges)'
+          }
         />
 
         <div className="border border-rule bg-[#0A0B0F] p-3.5 space-y-2 font-mono text-[11px]">
@@ -163,5 +192,19 @@ export default function JudgeLoginPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+export default function JudgeLoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#0A0B0F] flex items-center justify-center text-signal font-mono text-xs">
+          Loading judge portal...
+        </div>
+      }
+    >
+      <JudgeLoginContent />
+    </Suspense>
   );
 }

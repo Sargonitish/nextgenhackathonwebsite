@@ -41,6 +41,7 @@ export default function EditionsPage() {
   // Form State
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
+  const [slugTouched, setSlugTouched] = useState(false);
   const [prefix, setPrefix] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -197,6 +198,7 @@ export default function EditionsPage() {
   const resetForm = () => {
     setName('');
     setSlug('');
+    setSlugTouched(false);
     setPrefix('');
     setSourceEvent(null);
   };
@@ -347,8 +349,16 @@ export default function EditionsPage() {
                   type="text"
                   value={name}
                   onChange={(e) => {
-                    setName(e.target.value);
-                    if (!slug) setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]/g, '-'));
+                    const nextName = e.target.value;
+                    setName(nextName);
+                    if (!slugTouched) {
+                      setSlug(
+                        nextName
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, '-')
+                          .replace(/(^-|-$)/g, '')
+                      );
+                    }
                   }}
                   placeholder="e.g. HackX 2027"
                   required
@@ -361,7 +371,10 @@ export default function EditionsPage() {
                 <input
                   type="text"
                   value={slug}
-                  onChange={(e) => setSlug(e.target.value)}
+                  onChange={(e) => {
+                    setSlugTouched(true);
+                    setSlug(e.target.value);
+                  }}
                   placeholder="e.g. hackx-2027"
                   required
                   className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/15 text-white focus:outline-none focus:border-primary"

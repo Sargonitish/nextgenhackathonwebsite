@@ -63,15 +63,19 @@ export default function AdminResultsPage() {
     setLoadError(null);
     try {
       const url = eventId
-        ? `/api/admin/events/${eventId}?fields=name,slug,content,tracks`
-        : '/api/admin/events?fields=name,slug,content,tracks';
+        ? `/api/admin/events/${eventId}?fields=name,slug,isActive,content,tracks`
+        : '/api/admin/events?fields=name,slug,isActive,content,tracks';
       const res = await fetch(url, { cache: 'no-store' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || 'Failed to load event results');
       }
 
-      const target = data.event || (data.events ? data.events[0] : null);
+      const target =
+        data.event ||
+        (data.events
+          ? data.events.find((e: any) => e.isActive) || data.events[0]
+          : null);
       if (!target) {
         throw new Error('No hackathon edition found');
       }

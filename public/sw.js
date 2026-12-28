@@ -10,15 +10,18 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
       )
-    )
+      .then(() => self.clients.claim())
+      .catch(() => {})
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -28,8 +31,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache auth or admin/organizer/staff API endpoints
+  // Never cache auth, authenticated user pages, PII/QR token endpoints, or staff API endpoints
   if (
+    url.pathname === '/me' ||
+    url.pathname.startsWith('/me/') ||
+    url.pathname === '/api/public/me' ||
+    url.pathname.startsWith('/api/public/me/') ||
+    url.pathname === '/api/public/team-lookup' ||
     url.pathname.startsWith('/api/auth/') ||
     url.pathname.startsWith('/api/admin/') ||
     url.pathname.startsWith('/api/organizer/') ||
@@ -40,11 +48,9 @@ self.addEventListener('fetch', (event) => {
 
   const isOfflineCriticalPage =
     url.pathname === '/offline' ||
-    url.pathname === '/me' ||
     url.pathname.startsWith('/register/success/');
 
   const isCacheablePublicApi =
-    url.pathname === '/api/public/team-lookup' ||
     url.pathname === '/api/public/site' ||
     url.pathname === '/api/public/timer';
 
@@ -60,7 +66,12 @@ self.addEventListener('fetch', (event) => {
         .then((res) => {
           if (res && res.ok) {
             const clone = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+            event.waitUntil(
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(req, clone))
+                .catch(() => {})
+            );
           }
           return res;
         })

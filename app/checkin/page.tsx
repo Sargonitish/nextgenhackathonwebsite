@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, Suspense } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import CheckinScanner from '@/components/shared/CheckinScanner';
@@ -85,7 +85,12 @@ function CheckinDeskContent() {
     });
   };
 
-  const fetchDeskContext = async () => {
+  const fetchDeskContext = useCallback(async () => {
+    const safeFrom =
+      fromParam && fromParam.startsWith('/') && !fromParam.startsWith('//')
+        ? fromParam
+        : null;
+
     try {
       // 1. Fetch Staff session context & accurate stats
       const staffRes = await fetch('/api/staff/checkin');
@@ -105,10 +110,10 @@ function CheckinDeskContent() {
         }
 
         // Determine Exit Desk destination:
-        // Priority 1: Valid 'from' parameter starting with '/'
+        // Priority 1: Valid relative 'from' parameter
         // Priority 2: Dashboard URL from API (/organizer or /admin)
-        if (fromParam && fromParam.startsWith('/')) {
-          setExitHref(fromParam);
+        if (safeFrom) {
+          setExitHref(safeFrom);
         } else if (staffData.dashboardUrl) {
           setExitHref(staffData.dashboardUrl);
         } else {
@@ -121,8 +126,8 @@ function CheckinDeskContent() {
     }
 
     // Fallback if staff endpoint didn't respond
-    if (fromParam && fromParam.startsWith('/')) {
-      setExitHref(fromParam);
+    if (safeFrom) {
+      setExitHref(safeFrom);
     } else {
       setExitHref('/organizer');
     }
@@ -135,11 +140,11 @@ function CheckinDeskContent() {
         setDeskStats((prev) => ({ ...prev, total: pData.registeredTeamsCount || 0 }));
       }
     } catch {}
-  };
+  }, [fromParam]);
 
   useEffect(() => {
     fetchDeskContext();
-  }, [fromParam]);
+  }, [fetchDeskContext]);
 
   // Handle URL query parameters (auto-lookup from camera QR scan or ?manual= link)
   useEffect(() => {
@@ -262,7 +267,8 @@ function CheckinDeskContent() {
       if (list.length === 0) {
         setLookupError(`No matching team or participant found for "${clean}".`);
       } else if (list.length === 1) {
-        applySelectedTeam(list[0], null);
+        await handleLookup(list[0].teamId);
+        return;
       } else {
         setSearchResults(list);
       }
@@ -555,7 +561,7 @@ function CheckinDeskContent() {
                     <button
                       key={item._id || item.teamId}
                       type="button"
-                      onClick={() => applySelectedTeam(item, null)}
+                      onClick={() => handleLookup(item.teamId)}
                       className="w-full text-left p-3.5 rounded-xl border border-white/10 bg-black/40 hover:border-primary transition-colors flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0">

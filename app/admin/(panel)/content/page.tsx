@@ -75,16 +75,22 @@ export default function ContentPage() {
   });
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
     async function loadEvent() {
       try {
         const url = eventId
-          ? `/api/admin/events/${eventId}?fields=name,slug,content`
-          : '/api/admin/events?fields=name,slug,content';
+          ? `/api/admin/events/${eventId}?fields=name,slug,isActive,content`
+          : '/api/admin/events?fields=name,slug,isActive,content';
         const res = await fetch(url);
-        if (res.ok) {
+        if (res.ok && active) {
           const data = await res.json();
-          const target = data.event || (data.events ? data.events[0] : null);
-          if (target) {
+          const target =
+            data.event ||
+            (data.events
+              ? data.events.find((e: any) => e.isActive) || data.events[0]
+              : null);
+          if (target && active) {
             setEventData(target);
             const c = target.content || {};
             setHeroTitle(c.heroTitle || '');
@@ -126,10 +132,13 @@ export default function ContentPage() {
       } catch (err) {
         console.error('Failed to load content:', err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
     loadEvent();
+    return () => {
+      active = false;
+    };
   }, [eventId]);
 
   const handleAddWord = () => {
