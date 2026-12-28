@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, desc, eq, or } from 'drizzle-orm';
+import { and, asc, desc, eq, or } from 'drizzle-orm';
 import { db, distributionRedemptions, helpTickets, teams, teamMembers, certificates, events } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
@@ -24,6 +24,13 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: err.message }, { status: err.status });
       }
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
+    if (!student.emailVerified) {
+      return NextResponse.json(
+        { error: 'Your Google account email is not verified.' },
+        { status: 403 }
+      );
     }
 
     const activeEvent = await getActiveEvent({ bypassCache: true });
@@ -85,7 +92,8 @@ export async function GET(request: NextRequest) {
             present: teamMembers.present,
           })
           .from(teamMembers)
-          .where(eq(teamMembers.teamRecordId, matchedTeam.id));
+          .where(eq(teamMembers.teamRecordId, matchedTeam.id))
+          .orderBy(asc(teamMembers.order));
 
         const canShowToken =
           matchedTeam.paymentStatus === 'free' || matchedTeam.paymentStatus === 'verified';
@@ -187,9 +195,10 @@ export async function GET(request: NextRequest) {
       registration,
       certificates: certRows,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    console.error('GET /api/public/me error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to load participant dashboard' },
+      { error: 'Failed to load participant dashboard' },
       { status: 500 }
     );
   }

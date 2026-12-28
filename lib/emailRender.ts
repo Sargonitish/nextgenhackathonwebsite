@@ -42,14 +42,26 @@ function escapeAttrUrl(rawUrl: string): string | null {
  * Supports only: **strong**, *em*, `code` (rendered as <strong>), and [text](https://...) links.
  */
 function renderInlineSafe(rawLine: string): string {
-  let escaped = escapeHtml(rawLine);
+  const linkPlaceholders: string[] = [];
+  const cleaned = rawLine.replace(/\u0000/g, '');
 
-  // Links: [label](https://...)
-  escaped = escaped.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label, url) => {
-    const safeUrl = escapeAttrUrl(url);
-    if (!safeUrl) return label;
-    return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#0B1F3A;font-weight:700;text-decoration:underline;">${label}</a>`;
+  // Tokenize markdown links [label](https://...) BEFORE escaping/inline formatting
+  // so '&' in URLs is escaped once and bold/italic/code regexes cannot corrupt hrefs.
+  const withPlaceholders = cleaned.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, rawLabel, rawUrl) => {
+    const safeUrl = escapeAttrUrl(rawUrl);
+    const escapedLabel = escapeHtml(rawLabel);
+    const token = `\u0000LINK${linkPlaceholders.length}\u0000`;
+    if (!safeUrl) {
+      linkPlaceholders.push(escapedLabel);
+    } else {
+      linkPlaceholders.push(
+        `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#0B1F3A;font-weight:700;text-decoration:underline;">${escapedLabel}</a>`
+      );
+    }
+    return token;
   });
+
+  let escaped = escapeHtml(withPlaceholders);
 
   // Bold **text**
   escaped = escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -63,7 +75,7 @@ function renderInlineSafe(rawLine: string): string {
     '<strong style="font-family:monospace;background:#eef2f7;padding:1px 4px;border-radius:3px;">$1</strong>'
   );
 
-  return escaped;
+  return escaped.replace(/\u0000LINK(\d+)\u0000/g, (_m, idx) => linkPlaceholders[Number(idx)] ?? '');
 }
 
 /**
@@ -264,10 +276,13 @@ export function renderEmailFromTemplate(params: RenderEmailParams): RenderedEmai
   let eventDate = event.emailSettings?.eventDateText?.trim() || '';
   if (!eventDate && event.timer?.scheduledStart) {
     try {
-      eventDate = new Date(event.timer.scheduledStart).toLocaleDateString('en-IN', {
-        dateStyle: 'medium',
-        timeZone: 'Asia/Kolkata',
-      });
+      const parsedStart = new Date(event.timer.scheduledStart);
+      if (Number.isFinite(parsedStart.getTime())) {
+        eventDate = parsedStart.toLocaleDateString('en-IN', {
+          dateStyle: 'medium',
+          timeZone: 'Asia/Kolkata',
+        });
+      }
     } catch {
       eventDate = '';
     }

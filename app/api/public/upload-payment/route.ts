@@ -70,6 +70,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!verifiedUser.emailVerified) {
+      return NextResponse.json(
+        { error: 'Your Google account email is not verified.' },
+        { status: 403 }
+      );
+    }
+
     if (!formData) {
       return NextResponse.json(
         { error: 'Invalid upload request. Expected multipart/form-data.' },
@@ -123,6 +130,13 @@ export async function POST(request: NextRequest) {
     const activeEvent = await getActiveEvent({ bypassCache: true });
     if (!activeEvent) {
       return NextResponse.json({ error: 'No active event found.' }, { status: 404 });
+    }
+
+    if (!activeEvent.settings?.payment?.isPaid) {
+      return NextResponse.json(
+        { error: 'Payment uploads are not enabled for this free event.' },
+        { status: 400 }
+      );
     }
 
     const cleanSlug = (activeEvent.slug || 'common').replace(/[^a-zA-Z0-9_-]/g, '');

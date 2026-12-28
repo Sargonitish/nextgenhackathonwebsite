@@ -3,6 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { db, teammatePosts } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
+import { unwrapPgError } from '@/lib/dbHelpers';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { teammatePostSchema } from '@/lib/tier3';
@@ -49,14 +50,38 @@ export async function GET(request: NextRequest) {
       const authHeader = request.headers.get('authorization');
       const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
       const student = await resolveVerifiedStudent(bearerToken);
-      myEmail = student.email.toLowerCase().trim();
+      if (student.emailVerified) {
+        myEmail = student.email.toLowerCase().trim();
+      }
     } catch {
       myEmail = null;
     }
 
-    const myPostRow = myEmail
-      ? rows.find((r) => r.authorEmail.toLowerCase().trim() === myEmail) || null
-      : null;
+    let myPostRow = null;
+    if (myEmail && isOpen) {
+      const [own] = await db
+        .select({
+          id: teammatePosts.id,
+          authorName: teammatePosts.authorName,
+          college: teammatePosts.college,
+          roleType: teammatePosts.roleType,
+          teamName: teammatePosts.teamName,
+          preferredTrack: teammatePosts.preferredTrack,
+          skills: teammatePosts.skills,
+          bio: teammatePosts.bio,
+          contactInfo: teammatePosts.contactInfo,
+        })
+        .from(teammatePosts)
+        .where(
+          and(
+            eq(teammatePosts.eventId, activeEvent.id),
+            eq(teammatePosts.authorEmail, myEmail),
+            eq(teammatePosts.active, true)
+          )
+        )
+        .limit(1);
+      myPostRow = own || null;
+    }
 
     return NextResponse.json({
       eventName: activeEvent.name,
@@ -133,7 +158,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (!student.emailVerified) {
-      return NextResponse.json({ error: 'Your Google email must be verified.' }, { status: 403 });
+      return NextResponse.json(
+        { error: 'Your Google account email is not verified.' },
+        { status: 403 }
+      );
     }
 
     const body = await request.json().catch(() => null);
@@ -146,36 +174,8 @@ export async function POST(request: NextRequest) {
     }
 
     const emailLower = student.email.toLowerCase().trim();
-    const [existing] = await db
-      .select({ id: teammatePosts.id })
-      .from(teammatePosts)
-      .where(
-        and(eq(teammatePosts.eventId, activeEvent.id), eq(teammatePosts.authorEmail, emailLower))
-      )
-      .limit(1);
-
-    if (existing) {
-      const [updated] = await db
-        .update(teammatePosts)
-        .set({
-          authorName: parsed.data.authorName,
-          college: parsed.data.college,
-          roleType: parsed.data.roleType,
-          teamName: parsed.data.teamName,
-          preferredTrack: parsed.data.preferredTrack,
-          skills: parsed.data.skills,
-          bio: parsed.data.bio,
-          contactInfo: parsed.data.contactInfo,
-          active: true,
-          updatedAt: new Date(),
-        })
-        .where(eq(teammatePosts.id, existing.id))
-        .returning();
-
-      return NextResponse.json({ success: true, post: updated, message: 'Card updated!' });
-    }
-
-    const [inserted] = await db
+    const now = new Date();
+    const [saved] = await db
       .insert(teammatePosts)
       .values({
         eventId: activeEvent.id,
@@ -190,11 +190,44 @@ export async function POST(request: NextRequest) {
         bio: parsed.data.bio,
         contactInfo: parsed.data.contactInfo,
         active: true,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [teammatePosts.eventId, teammatePosts.authorEmail],
+        set: {
+          googleId: student.googleId,
+          authorName: parsed.data.authorName,
+          college: parsed.data.college,
+          roleType: parsed.data.roleType,
+          teamName: parsed.data.teamName,
+          preferredTrack: parsed.data.preferredTrack,
+          skills: parsed.data.skills,
+          bio: parsed.data.bio,
+          contactInfo: parsed.data.contactInfo,
+          active: true,
+          updatedAt: now,
+        },
       })
       .returning();
 
-    return NextResponse.json({ success: true, post: inserted, message: 'Card posted!' }, { status: 201 });
+    const wasCreated =
+      saved && Math.abs(saved.createdAt.getTime() - saved.updatedAt.getTime()) < 1000;
+
+    return NextResponse.json(
+      {
+        success: true,
+        post: saved,
+        message: wasCreated ? 'Card posted!' : 'Card updated!',
+      },
+      { status: wasCreated ? 201 : 200 }
+    );
   } catch (err) {
+    if (unwrapPgError(err)?.code === '23505') {
+      return NextResponse.json(
+        { error: 'A teammate card for your account already exists. Please retry.' },
+        { status: 409 }
+      );
+    }
     console.error('POST /api/public/teammates error:', err);
     return NextResponse.json({ error: 'Failed to save teammate card' }, { status: 500 });
   }
@@ -214,6 +247,13 @@ export async function DELETE(request: NextRequest) {
       student = await resolveVerifiedStudent(bearerToken);
     } catch {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
+    if (!student.emailVerified) {
+      return NextResponse.json(
+        { error: 'Your Google account email is not verified.' },
+        { status: 403 }
+      );
     }
 
     const emailLower = student.email.toLowerCase().trim();

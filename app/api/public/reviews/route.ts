@@ -154,9 +154,9 @@ export async function GET(request: NextRequest) {
       const matched = student.emailVerified
         ? await findRegisteredParticipant(activeEvent.id, emailLower)
         : null;
-      const existing = allRows.find(
-        (r) => r.participantEmail.toLowerCase().trim() === emailLower
-      );
+      const existing = student.emailVerified
+        ? allRows.find((r) => r.participantEmail.toLowerCase().trim() === emailLower)
+        : undefined;
 
       viewer = {
         signedIn: true,

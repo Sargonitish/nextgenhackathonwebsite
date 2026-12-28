@@ -24,14 +24,10 @@ export async function compressImage(
       img.onload = () => {
         let { width, height } = img;
 
-        if (width > maxWidth || height > maxHeight) {
-          if (width > height) {
-            height = Math.round((height * maxWidth) / width);
-            width = maxWidth;
-          } else {
-            width = Math.round((width * maxHeight) / height);
-            height = maxHeight;
-          }
+        if (width > 0 && height > 0) {
+          const scale = Math.min(1, maxWidth / width, maxHeight / height);
+          width = Math.max(1, Math.round(width * scale));
+          height = Math.max(1, Math.round(height * scale));
         }
 
         const canvas = document.createElement('canvas');
@@ -50,8 +46,16 @@ export async function compressImage(
             if (!blob) {
               return resolve(file);
             }
-            const newName = file.name.replace(/\.[^.]+$/, '') + '.webp';
-            const compressed = new File([blob], newName, { type: 'image/webp' });
+            const mimeType = blob.type || 'image/webp';
+            const ext =
+              mimeType === 'image/png'
+                ? '.png'
+                : mimeType === 'image/jpeg'
+                  ? '.jpg'
+                  : '.webp';
+            const baseName = file.name.replace(/\.[^.]+$/, '') || 'image';
+            const newName = `${baseName}${ext}`;
+            const compressed = new File([blob], newName, { type: mimeType });
             resolve(compressed);
           },
           'image/webp',

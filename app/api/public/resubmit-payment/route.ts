@@ -44,6 +44,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!verifiedUser.emailVerified) {
+      return NextResponse.json(
+        { error: 'Your Google account email is not verified.' },
+        { status: 403 }
+      );
+    }
+
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
     }

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 import { db, projectSubmissions, teamMembers, teams } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
+import { unwrapPgError } from '@/lib/dbHelpers';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
 import {
@@ -233,59 +234,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const [existing] = await db
-      .select()
-      .from(projectSubmissions)
-      .where(
-        and(
-          eq(projectSubmissions.eventId, activeEvent.id),
-          eq(projectSubmissions.teamRecordId, team.id)
-        )
-      )
-      .limit(1);
-
-    if (existing?.isFinal && !config.allowEditsAfterFinal) {
-      return NextResponse.json(
-        {
-          error:
-            'Your project submission is already finalized and locked. Contact an organizer if you need it unlocked.',
-        },
-        { status: 403 }
-      );
-    }
-
     const now = new Date();
-    const submittedAt = data.isFinal ? existing?.submittedAt || now : existing?.submittedAt || null;
+    const submittedByEmail = student.email.toLowerCase().trim();
 
-    if (existing) {
-      const [updated] = await db
-        .update(projectSubmissions)
-        .set({
-          projectTitle: data.projectTitle,
-          tagline: data.tagline,
-          description: data.description,
-          track: team.track,
-          repoUrl: data.repoUrl,
-          demoUrl: data.demoUrl,
-          videoUrl: data.videoUrl,
-          deckUrl: data.deckUrl,
-          techStack: data.techStack,
-          submittedByEmail: student.email.toLowerCase().trim(),
-          isFinal: data.isFinal,
-          submittedAt,
-          updatedAt: now,
-        })
-        .where(eq(projectSubmissions.id, existing.id))
-        .returning();
-
-      return NextResponse.json({
-        success: true,
-        submission: updated,
-        message: data.isFinal ? 'Project finalized for judging.' : 'Draft saved.',
-      });
-    }
-
-    const [inserted] = await db
+    const [saved] = await db
       .insert(projectSubmissions)
       .values({
         eventId: activeEvent.id,
@@ -300,21 +252,63 @@ export async function POST(request: NextRequest) {
         videoUrl: data.videoUrl,
         deckUrl: data.deckUrl,
         techStack: data.techStack,
-        submittedByEmail: student.email.toLowerCase().trim(),
+        submittedByEmail,
         isFinal: data.isFinal,
         submittedAt: data.isFinal ? now : null,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [projectSubmissions.eventId, projectSubmissions.teamRecordId],
+        set: {
+          projectTitle: data.projectTitle,
+          tagline: data.tagline,
+          description: data.description,
+          track: team.track,
+          repoUrl: data.repoUrl,
+          demoUrl: data.demoUrl,
+          videoUrl: data.videoUrl,
+          deckUrl: data.deckUrl,
+          techStack: data.techStack,
+          submittedByEmail,
+          isFinal: data.isFinal,
+          submittedAt: data.isFinal
+            ? sql`COALESCE(${projectSubmissions.submittedAt}, ${now.toISOString()}::timestamptz)`
+            : projectSubmissions.submittedAt,
+          updatedAt: now,
+        },
+        setWhere: config.allowEditsAfterFinal
+          ? undefined
+          : eq(projectSubmissions.isFinal, false),
       })
       .returning();
+
+    if (!saved) {
+      return NextResponse.json(
+        {
+          error:
+            'Your project submission is already finalized and locked. Contact an organizer if you need it unlocked.',
+        },
+        { status: 403 }
+      );
+    }
+
+    const wasCreated = Math.abs(saved.createdAt.getTime() - saved.updatedAt.getTime()) < 1000;
 
     return NextResponse.json(
       {
         success: true,
-        submission: inserted,
+        submission: saved,
         message: data.isFinal ? 'Project finalized for judging.' : 'Draft saved.',
       },
-      { status: 201 }
+      { status: wasCreated ? 201 : 200 }
     );
   } catch (err) {
+    if (unwrapPgError(err)?.code === '23505') {
+      return NextResponse.json(
+        { error: 'A concurrent submission update occurred. Please retry.' },
+        { status: 409 }
+      );
+    }
     console.error('POST /api/public/submission error:', err);
     return NextResponse.json({ error: 'Failed to save project submission.' }, { status: 500 });
   }

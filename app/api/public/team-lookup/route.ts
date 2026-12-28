@@ -76,6 +76,7 @@ export async function GET(request: NextRequest) {
         teamName: team.teamName,
         track: team.track,
         checkedIn: team.checkedIn,
+        paymentStatus: getEffectivePaymentStatus(team),
         members: members.map((m) => ({
           name: m.name,
           college: m.college,

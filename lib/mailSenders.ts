@@ -195,7 +195,7 @@ export function classifySmtpError(error: any): SmtpErrorClassification {
     code === 'ESOCKET' ||
     code === 'ECONNRESET' ||
     code === 'EPIPE';
-  if (code === 'ETIMEDOUT' || (isTimeoutOrDrop && isPostDataCommand)) {
+  if (isTimeoutOrDrop && isPostDataCommand) {
     return {
       category: 'delivery_unknown',
       retryNextSender: false,
@@ -214,8 +214,10 @@ export function classifySmtpError(error: any): SmtpErrorClassification {
       code === 'ENOTFOUND' ||
       code === 'EDNS' ||
       code === 'ETLS' ||
+      code === 'ETIMEDOUT' ||
       code === 'ESOCKET' ||
-      code === 'ECONNRESET');
+      code === 'ECONNRESET' ||
+      code === 'EPIPE');
 
   if (isTemp4xx || isPreSendConnectErr) {
     return {
@@ -291,6 +293,7 @@ export async function executeSendWithFailover(
 
   const isForcedSingle = Boolean(deps.forceSenderEmail);
   let exhaustedCount = 0;
+  let tempErrorCount = 0;
   let brokenCount = 0;
   let lastError = 'All configured mail senders failed.';
   let lastSenderEmail: string | undefined;
@@ -375,7 +378,7 @@ export async function executeSendWithFailover(
       }
 
       if (classified.category === 'temp_error') {
-        exhaustedCount++;
+        tempErrorCount++;
         await deps.setSenderState(sender.emailLower, {
           broken: false,
           cooldownUntil: new Date(nowMs + classified.cooldownMs),
@@ -415,8 +418,9 @@ export async function executeSendWithFailover(
     }
   }
 
-  // Every candidate was skipped or failed with failover
-  if (exhaustedCount > 0 && exhaustedCount + brokenCount >= candidates.length) {
+  // Every candidate was skipped or failed with failover.
+  // Only report DAILY_LIMIT when at least one sender hit a daily quota/limit, not purely temp errors.
+  if (exhaustedCount > 0 && exhaustedCount + brokenCount + tempErrorCount >= candidates.length) {
     return {
       ok: false,
       reason: 'DAILY_LIMIT',
@@ -428,6 +432,7 @@ export async function executeSendWithFailover(
   return {
     ok: false,
     reason: 'SMTP_ERROR',
+    ...(tempErrorCount > 0 ? { category: 'temp_error' as const } : {}),
     senderEmail: lastSenderEmail,
     error: lastError,
   };

@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, certificates } from '@/db';
 import { normalizeEmail, verifyDownloadProof } from '@/lib/certificate';
+import { checkRateLimit } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,18 @@ export async function POST(request: NextRequest) {
 
     const certId = parsed.data.certId.trim().toUpperCase();
     const email = normalizeEmail(parsed.data.email);
+
+    const ip =
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      request.headers.get('x-real-ip')?.trim() ||
+      '127.0.0.1';
+    const rl = await checkRateLimit(`cert-download:${ip}:${certId}`, 5, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: 'Too many download requests for this certificate. Please try again later.' },
+        { status: 429 }
+      );
+    }
 
     if (!verifyDownloadProof(certId, email, parsed.data.downloadProof)) {
       return NextResponse.json({ error: 'Invalid or expired download proof' }, { status: 403 });

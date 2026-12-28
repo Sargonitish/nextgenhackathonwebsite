@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, notInArray, or, sql } from 'drizzle-orm';
 import {
   db,
   certificateAuditLogs,
@@ -371,10 +371,15 @@ export async function sendCertificateEmailChunk(
   options: {
     mode: 'unsent' | 'failed' | 'selected';
     certificateIds?: string[];
+    excludeIds?: string[];
     batchSize?: number;
   },
   ip: string
 ) {
+  if (options.mode === 'selected' && (!options.certificateIds || options.certificateIds.length === 0)) {
+    return { processed: 0, sent: 0, failed: 0, remaining: 0, processedIds: [] as string[] };
+  }
+
   await syncEligibleCertificates(eventId);
 
   const eventRows = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
@@ -396,8 +401,18 @@ export async function sendCertificateEmailChunk(
   const template = tplRows[0];
   if (!template) throw new Error('TEMPLATE_NOT_FOUND');
 
-  const batchSize = Math.min(Math.max(Number(options.batchSize) || 10, 1), 25);
+  const batchSize =
+    options.mode === 'selected'
+      ? Math.min(options.certificateIds!.length, 25)
+      : Math.min(Math.max(Number(options.batchSize) || 10, 1), 25);
   const staleBefore = new Date(Date.now() - 5 * 60 * 1000);
+  const excludeIds = Array.from(
+    new Set(
+      (options.excludeIds || [])
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter(Boolean)
+    )
+  );
 
   let statusFilter;
   if (options.mode === 'failed') {
@@ -405,9 +420,9 @@ export async function sendCertificateEmailChunk(
       eq(certificates.emailStatus, 'failed'),
       and(eq(certificates.emailStatus, 'sending'), lt(certificates.emailClaimedAt, staleBefore))
     );
-  } else if (options.mode === 'selected' && options.certificateIds?.length) {
+  } else if (options.mode === 'selected') {
     statusFilter = and(
-      inArray(certificates.id, options.certificateIds),
+      inArray(certificates.id, options.certificateIds!),
       or(
         eq(certificates.emailStatus, 'not_sent'),
         eq(certificates.emailStatus, 'sent'),
@@ -429,13 +444,14 @@ export async function sendCertificateEmailChunk(
       and(
         eq(certificates.eventId, eventId),
         eq(certificates.revoked, false),
-        statusFilter
+        statusFilter,
+        excludeIds.length > 0 ? notInArray(certificates.id, excludeIds) : undefined
       )
     )
     .limit(batchSize);
 
   if (candidates.length === 0) {
-    return { processed: 0, sent: 0, failed: 0, remaining: 0 };
+    return { processed: 0, sent: 0, failed: 0, remaining: 0, processedIds: [] as string[] };
   }
 
   const candidateIds = candidates.map((c) => c.id);
@@ -525,6 +541,9 @@ export async function sendCertificateEmailChunk(
     }
   }
 
+  const processedIds = claimed.map((c) => c.id);
+  const allExcludedIds = Array.from(new Set([...excludeIds, ...processedIds]));
+
   const remainingRows =
     options.mode === 'selected'
       ? []
@@ -537,7 +556,12 @@ export async function sendCertificateEmailChunk(
               eq(certificates.revoked, false),
               options.mode === 'failed'
                 ? eq(certificates.emailStatus, 'failed')
-                : eq(certificates.emailStatus, 'not_sent')
+                : eq(certificates.emailStatus, 'not_sent'),
+              options.mode === 'failed' && allExcludedIds.length > 0
+                ? notInArray(certificates.id, allExcludedIds)
+                : excludeIds.length > 0
+                  ? notInArray(certificates.id, excludeIds)
+                  : undefined
             )
           );
 
@@ -565,6 +589,7 @@ export async function sendCertificateEmailChunk(
     sent,
     failed,
     remaining: remainingRows.length,
+    processedIds,
   };
 }
 

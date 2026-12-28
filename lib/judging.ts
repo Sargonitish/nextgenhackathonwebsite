@@ -115,7 +115,7 @@ export const judgeSignupSchema = z
     confirmPassword: z.string().optional(),
     signupCode: z.string().trim().max(80).optional().default(''),
   })
-  .refine((data) => !data.confirmPassword || data.password === data.confirmPassword, {
+  .refine((data) => data.confirmPassword === undefined || data.password === data.confirmPassword, {
     message: 'Passwords do not match',
     path: ['confirmPassword'],
   });
@@ -152,6 +152,8 @@ export function computeWeightedTotalBps(
   let weightedSum = 0;
 
   for (const criterion of criteria) {
+    if (!Number.isFinite(criterion.maxScore) || criterion.maxScore <= 0) continue;
+    if (!Number.isFinite(criterion.weight) || criterion.weight <= 0) continue;
     const rawVal = Number(scores[criterion.id] ?? 0);
     const clamped = Math.max(0, Math.min(criterion.maxScore, Number.isFinite(rawVal) ? rawVal : 0));
     const ratio = clamped / criterion.maxScore;

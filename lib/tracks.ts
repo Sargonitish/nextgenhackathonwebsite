@@ -87,7 +87,12 @@ export function findTrackBySlug(
   tracks: TrackItem[],
   slug: string
 ): { track: TrackItem; index: number } | null {
-  const normalizedSlug = decodeURIComponent(slug).toLowerCase().trim();
+  let normalizedSlug: string;
+  try {
+    normalizedSlug = decodeURIComponent(slug).toLowerCase().trim();
+  } catch {
+    return null;
+  }
   const idx = tracks.findIndex(
     (t) =>
       slugifyTrackTitle(t.title) === normalizedSlug ||

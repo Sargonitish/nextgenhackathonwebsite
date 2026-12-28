@@ -20,8 +20,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
-    const { leaderEmail, phone, googleToken } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+    }
+    const { leaderEmail, phone, googleToken } = body as {
+      leaderEmail?: unknown;
+      phone?: unknown;
+      googleToken?: unknown;
+    };
+    const rawGoogleToken = typeof googleToken === 'string' ? googleToken.trim() : '';
 
     const activeEvents = await db
       .select({ id: events.id })
@@ -36,10 +44,10 @@ export async function POST(request: NextRequest) {
 
     let team: typeof teams.$inferSelect | null = null;
 
-    if (googleToken || (!leaderEmail && !phone)) {
+    if (rawGoogleToken || (!leaderEmail && !phone)) {
       let verifiedUser;
       try {
-        verifiedUser = await resolveVerifiedStudent(googleToken);
+        verifiedUser = await resolveVerifiedStudent(rawGoogleToken || null);
       } catch (err: any) {
         if (err instanceof GoogleTokenError) {
           return NextResponse.json(
@@ -48,6 +56,13 @@ export async function POST(request: NextRequest) {
           );
         }
         throw err;
+      }
+
+      if (!verifiedUser.emailVerified) {
+        return NextResponse.json(
+          { error: 'Your Google account email is not verified.' },
+          { status: 403 }
+        );
       }
 
       const memberMatches = await db
@@ -93,6 +108,7 @@ export async function POST(request: NextRequest) {
           .where(
             and(
               eq(teamMembers.teamRecordId, candidate.id),
+              eq(teamMembers.isLeader, true),
               eq(teamMembers.phone, cleanPhone)
             )
           )

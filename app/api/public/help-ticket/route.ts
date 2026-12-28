@@ -1,14 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, desc, eq, inArray, or } from 'drizzle-orm';
-import { db, helpTickets, teamMembers, teams } from '@/db';
+import { db, getPoolDb, helpTickets, teamMembers, teams } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
+import { unwrapPgError } from '@/lib/dbHelpers';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { helpTicketCreateSchema } from '@/lib/venueOps';
 import { dispatchOpsWebhookInBackground } from '@/lib/opsWebhook';
 
 export const dynamic = 'force-dynamic';
+
+class HelpTicketError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
 
 async function findStudentTeam(eventId: string, student: { googleId: string; email: string }) {
   const emailLower = student.email.toLowerCase().trim();
@@ -126,28 +135,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const [activeTicket] = await db
-      .select({ id: helpTickets.id })
-      .from(helpTickets)
-      .where(
-        and(
-          eq(helpTickets.eventId, activeEvent.id),
-          eq(helpTickets.teamRecordId, team.id),
-          inArray(helpTickets.status, ['open', 'claimed'])
-        )
-      )
-      .limit(1);
-
-    if (activeTicket) {
-      return NextResponse.json(
-        {
-          error:
-            'Your team already has an active help request in the queue. Wait until it is resolved before opening another.',
-        },
-        { status: 409 }
-      );
-    }
-
     const body = await request.json().catch(() => null);
     const parsed = helpTicketCreateSchema.safeParse(body);
     if (!parsed.success) {
@@ -157,21 +144,58 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const resolvedTable = parsed.data.tableNumber.trim() || team.tableNumber || '';
+    const poolDb = getPoolDb();
+    const { inserted, resolvedTable } = await poolDb.transaction(async (tx) => {
+      // Lock the team row so concurrent help ticket submissions serialize cleanly
+      const [lockedTeam] = await tx
+        .select()
+        .from(teams)
+        .where(eq(teams.id, team.id))
+        .for('update');
 
-    const [inserted] = await db
-      .insert(helpTickets)
-      .values({
-        eventId: activeEvent.id,
-        teamRecordId: team.id,
-        teamId: team.teamId,
-        teamName: team.teamName,
-        tableNumber: resolvedTable,
-        category: parsed.data.category,
-        description: parsed.data.description,
-        status: 'open',
-      })
-      .returning();
+      if (!lockedTeam || !lockedTeam.checkedIn) {
+        throw new HelpTicketError(
+          403,
+          'Your team must complete desk check-in before requesting table support.'
+        );
+      }
+
+      const [activeTicket] = await tx
+        .select({ id: helpTickets.id })
+        .from(helpTickets)
+        .where(
+          and(
+            eq(helpTickets.eventId, activeEvent.id),
+            eq(helpTickets.teamRecordId, lockedTeam.id),
+            inArray(helpTickets.status, ['open', 'claimed'])
+          )
+        )
+        .limit(1);
+
+      if (activeTicket) {
+        throw new HelpTicketError(
+          409,
+          'Your team already has an active help request in the queue. Wait until it is resolved before opening another.'
+        );
+      }
+
+      const table = parsed.data.tableNumber.trim() || lockedTeam.tableNumber || '';
+      const [created] = await tx
+        .insert(helpTickets)
+        .values({
+          eventId: activeEvent.id,
+          teamRecordId: lockedTeam.id,
+          teamId: lockedTeam.teamId,
+          teamName: lockedTeam.teamName,
+          tableNumber: table,
+          category: parsed.data.category,
+          description: parsed.data.description,
+          status: 'open',
+        })
+        .returning();
+
+      return { inserted: created, resolvedTable: table };
+    });
 
     dispatchOpsWebhookInBackground(activeEvent.settings?.opsWebhook, 'helpTicketOpened', {
       eventName: activeEvent.name,
@@ -194,6 +218,18 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
+    if (err instanceof HelpTicketError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    if (unwrapPgError(err)?.code === '23505') {
+      return NextResponse.json(
+        {
+          error:
+            'Your team already has an active help request in the queue. Wait until it is resolved before opening another.',
+        },
+        { status: 409 }
+      );
+    }
     console.error('POST /api/public/help-ticket error:', err);
     return NextResponse.json({ error: 'Failed to submit help request' }, { status: 500 });
   }
