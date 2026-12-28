@@ -37,12 +37,18 @@ export function computeTimerView(
     };
   }
 
-  const durationMs = timer.durationMs || 86400000;
-  const totalPausedMs = timer.totalPausedMs || 0;
+  const durationMs =
+    typeof timer.durationMs === 'number' && Number.isFinite(timer.durationMs) && timer.durationMs > 0
+      ? timer.durationMs
+      : 86400000;
+  const totalPausedMs =
+    typeof timer.totalPausedMs === 'number' && Number.isFinite(timer.totalPausedMs)
+      ? Math.max(0, timer.totalPausedMs)
+      : 0;
 
   // 1. Not Started State (or scheduled future start overriding stale ended status)
   const scheduledMs = timer.scheduledStart ? new Date(timer.scheduledStart).getTime() : NaN;
-  const hasValidSchedule = !Number.isNaN(scheduledMs);
+  const hasValidSchedule = Number.isFinite(scheduledMs);
 
   if (timer.status === 'not_started' || (timer.status === 'ended' && hasValidSchedule && scheduledMs > nowTimestamp)) {
     if (hasValidSchedule) {
@@ -115,8 +121,8 @@ export function computeTimerView(
 
   // 3. Paused State
   if (timer.status === 'paused') {
-    const startedAt = timer.startedAt ? new Date(timer.startedAt).getTime() : nowTimestamp;
-    const pausedAt = timer.pausedAt ? new Date(timer.pausedAt).getTime() : nowTimestamp;
+    const startedAt = parseTimestampOrFallback(timer.startedAt, nowTimestamp);
+    const pausedAt = parseTimestampOrFallback(timer.pausedAt, nowTimestamp);
     const elapsedBeforePause = Math.max(0, pausedAt - startedAt - totalPausedMs);
     const remaining = Math.max(0, durationMs - elapsedBeforePause);
 
@@ -131,7 +137,7 @@ export function computeTimerView(
   }
 
   // 4. Running State
-  const startedAt = timer.startedAt ? new Date(timer.startedAt).getTime() : nowTimestamp;
+  const startedAt = parseTimestampOrFallback(timer.startedAt, nowTimestamp);
   const elapsed = Math.max(0, nowTimestamp - startedAt - totalPausedMs);
   const remaining = durationMs - elapsed;
 
@@ -157,6 +163,15 @@ export function computeTimerView(
     status: 'running',
     remainingMs: remaining,
   };
+}
+
+function parseTimestampOrFallback(
+  value: Date | string | null | undefined,
+  fallback: number
+): number {
+  if (!value) return fallback;
+  const ts = new Date(value).getTime();
+  return Number.isFinite(ts) ? ts : fallback;
 }
 
 function breakdownMs(ms: number) {

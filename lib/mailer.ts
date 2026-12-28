@@ -5,7 +5,6 @@ import { db, emailLogs, emailTemplates, events, mailSenderState } from '@/db';
 import { EmailTemplateKey, ensureDefaultTemplates } from './dbHelpers';
 import { renderEmailFromTemplate, escapeHtml } from './emailRender';
 import { getSiteUrl } from './siteUrl';
-import { checkRateLimit } from './rateLimit';
 import { scheduleActivityLogBackup } from './googleFormBackup';
 import { dispatchOpsWebhookInBackground } from './opsWebhook';
 import {
@@ -19,20 +18,6 @@ import {
 declare global {
   // eslint-disable-next-line no-var
   var _smtpTransporters: Map<string, Transporter> | undefined;
-  // eslint-disable-next-line no-var
-  var _adminDigestQueue:
-    | {
-        items: {
-          name: string;
-          email: string;
-          phone: string;
-          duty: string;
-          college: string;
-          department: string;
-          note: string;
-        }[];
-      }
-    | undefined;
 }
 
 export function getConfiguredMailSenders(): ConfiguredMailSender[] {
@@ -485,6 +470,7 @@ export async function sendTeamTemplateEmail(params: {
     : undefined;
 
   let lastResult: SendMailResult = { ok: false, reason: 'SMTP_ERROR', error: 'No emails sent' };
+  let firstFailure: SendMailResult | null = null;
 
   for (const member of targetMembers) {
     const rendered = renderEmailFromTemplate({
@@ -517,23 +503,28 @@ export async function sendTeamTemplateEmail(params: {
       },
     });
 
-    if (!lastResult.ok && lastResult.reason === 'DAILY_LIMIT') {
-      dispatchOpsWebhookInBackground(event.settings?.opsWebhook, 'lowSmtpQuota', {
-        eventName: event.name || 'HackX',
-        title: 'SMTP Daily Sending Limit Reached',
-        summary: `All configured SMTP senders have reached their rolling 24h limit while emailing team ${team.teamId}.`,
-        severity: 'warning',
-        fields: [
-          { name: 'Template', value: templateKey },
-          { name: 'Team ID', value: team.teamId },
-          { name: 'Action', value: 'Add another SMTP sender or wait for 24h window reset' },
-        ],
-      });
-      return lastResult;
+    if (!lastResult.ok) {
+      if (!firstFailure) {
+        firstFailure = lastResult;
+      }
+      if (lastResult.reason === 'DAILY_LIMIT') {
+        dispatchOpsWebhookInBackground(event.settings?.opsWebhook, 'lowSmtpQuota', {
+          eventName: event.name || 'HackX',
+          title: 'SMTP Daily Sending Limit Reached',
+          summary: `All configured SMTP senders have reached their rolling 24h limit while emailing team ${team.teamId}.`,
+          severity: 'warning',
+          fields: [
+            { name: 'Template', value: templateKey },
+            { name: 'Team ID', value: team.teamId },
+            { name: 'Action', value: 'Add another SMTP sender or wait for 24h window reset' },
+          ],
+        });
+        return lastResult;
+      }
     }
   }
 
-  return lastResult;
+  return firstFailure ?? lastResult;
 }
 
 export interface OrganizerSignupAlertData {
@@ -547,8 +538,9 @@ export interface OrganizerSignupAlertData {
 }
 
 /**
- * Throttled admin alert: sends at most 1 email per 5 minutes,
- * batching any additional organizer signups into a single digest email.
+ * Sends an admin notification email for each organizer signup request.
+ * The signup endpoint itself is rate-limited, so sending directly avoids
+ * losing queued alerts across stateless serverless instances.
  */
 export async function sendOrganizerSignupAlert(
   signup: OrganizerSignupAlertData,
@@ -565,56 +557,26 @@ export async function sendOrganizerSignupAlert(
   }
 
   try {
-    const windowMs = 5 * 60 * 1000;
-    const throttleKey = 'admin-alert:organizer-signup:5m';
-
-    if (!global._adminDigestQueue) {
-      global._adminDigestQueue = { items: [] };
-    }
-    global._adminDigestQueue.items.push(signup);
-
-    const rl = await checkRateLimit(throttleKey, 1, windowMs);
-    if (!rl.allowed) {
-      return;
-    }
-
-    const batch = global._adminDigestQueue.items.splice(0);
-    const itemsToRender = batch.length > 0 ? batch : [signup];
-    const isDigest = itemsToRender.length > 1;
     const reviewUrl = `${siteUrl}/admin/organizers`;
-
-    const subject = isDigest
-      ? `[HackX Alert] ${itemsToRender.length} New Organizer Requests`
-      : `[HackX Alert] New Organizer Request: ${itemsToRender[0].name}`;
-
-    const rowsHtml = itemsToRender
-      .map(
-        (item) => `
-        <div style="margin-bottom:14px;padding:12px;border:1px solid #cbd5e1;background:#f8fafc;">
-          <p style="margin:0 0 4px;"><strong>Name:</strong> ${escapeHtml(item.name)}</p>
-          <p style="margin:0 0 4px;"><strong>Email:</strong> ${escapeHtml(item.email)}</p>
-          <p style="margin:0 0 4px;"><strong>Phone:</strong> ${escapeHtml(item.phone)}</p>
-          <p style="margin:0 0 4px;"><strong>Duty:</strong> ${escapeHtml(item.duty)}</p>
-          <p style="margin:0 0 4px;"><strong>College/Dept:</strong> ${escapeHtml(item.college)} - ${escapeHtml(item.department)}</p>
-          <p style="margin:0;"><strong>Note:</strong> ${escapeHtml(item.note || 'None')}</p>
-        </div>`
-      )
-      .join('');
+    const subject = `[HackX Alert] New Organizer Request: ${signup.name}`;
 
     const html = `
       <div style="font-family:sans-serif;max-width:600px;color:#0f172a;">
-        <h3 style="margin:0 0 12px;">${isDigest ? `${itemsToRender.length} New Organizer Access Requests` : 'New Organizer Access Request'}</h3>
-        ${rowsHtml}
+        <h3 style="margin:0 0 12px;">New Organizer Access Request</h3>
+        <div style="margin-bottom:14px;padding:12px;border:1px solid #cbd5e1;background:#f8fafc;">
+          <p style="margin:0 0 4px;"><strong>Name:</strong> ${escapeHtml(signup.name)}</p>
+          <p style="margin:0 0 4px;"><strong>Email:</strong> ${escapeHtml(signup.email)}</p>
+          <p style="margin:0 0 4px;"><strong>Phone:</strong> ${escapeHtml(signup.phone)}</p>
+          <p style="margin:0 0 4px;"><strong>Duty:</strong> ${escapeHtml(signup.duty)}</p>
+          <p style="margin:0 0 4px;"><strong>College/Dept:</strong> ${escapeHtml(signup.college)} - ${escapeHtml(signup.department)}</p>
+          <p style="margin:0;"><strong>Note:</strong> ${escapeHtml(signup.note || 'None')}</p>
+        </div>
         <p><a href="${escapeHtml(reviewUrl)}">Review in Admin Panel</a></p>
       </div>`;
 
-    const text = itemsToRender
-      .map(
-        (item) =>
-          `Name: ${item.name}\nEmail: ${item.email}\nPhone: ${item.phone}\nDuty: ${item.duty}\nCollege/Dept: ${item.college} - ${item.department}\nNote: ${item.note || 'None'}`
-      )
-      .join('\n---\n')
-      .concat(`\n\nReview in Admin Panel: ${reviewUrl}`);
+    const text =
+      `Name: ${signup.name}\nEmail: ${signup.email}\nPhone: ${signup.phone}\nDuty: ${signup.duty}\nCollege/Dept: ${signup.college} - ${signup.department}\nNote: ${signup.note || 'None'}` +
+      `\n\nReview in Admin Panel: ${reviewUrl}`;
 
     await sendMail({
       to: adminEmail,

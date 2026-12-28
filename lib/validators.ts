@@ -52,17 +52,18 @@ export const changePasswordSchema = z.object({
 
 export const organizerSignupSchema = z
   .object({
-    name: z.string().min(2, 'Full name must be at least 2 characters'),
-    email: z.string().email('Please enter a valid email address'),
-    phone: z.string().regex(/^[6-9]\d{9}$/, 'Please enter a valid 10-digit Indian phone number'),
-    college: z.string().min(2, 'College name is required'),
-    department: z.string().min(2, 'Department is required'),
-    yearOrDesignation: z.string().min(1, 'Year or designation is required'),
+    name: z.string().trim().min(2, 'Full name must be at least 2 characters'),
+    email: z.string().trim().email('Please enter a valid email address'),
+    phone: z.string().trim().regex(/^[6-9]\d{9}$/, 'Please enter a valid 10-digit Indian phone number'),
+    college: z.string().trim().min(2, 'College name is required'),
+    department: z.string().trim().min(2, 'Department is required'),
+    yearOrDesignation: z.string().trim().min(1, 'Year or designation is required'),
     type: z.enum(['faculty', 'student']),
     duty: z.enum(['registration_desk', 'tech_support', 'hospitality', 'logistics', 'finance_verification', 'other']),
     note: z.string().optional(),
     username: z
       .string()
+      .trim()
       .min(3, 'Username must be at least 3 characters')
       .max(30, 'Username must be at most 30 characters')
       .regex(/^[a-zA-Z0-9_]+$/, 'Username can only contain letters, numbers, and underscores'),
@@ -71,7 +72,7 @@ export const organizerSignupSchema = z
     signupCode: z.string().optional(),
     hpField: z.string().max(0, 'Spam detected').optional(), // honeypot
   })
-  .refine((data) => !data.confirmPassword || data.password === data.confirmPassword, {
+  .refine((data) => data.confirmPassword === undefined || data.password === data.confirmPassword, {
     message: 'Passwords do not match',
     path: ['confirmPassword'],
   });
@@ -123,25 +124,26 @@ export const organizerDecisionSchema = z.object({
 // ================= Team Registration Validation Schemas =================
 
 export const teamMemberSchema = z.object({
-  name: z.string().min(2, 'Full name must be at least 2 characters'),
-  email: z.string().email('Please enter a valid email address'),
-  phone: z.string().regex(/^[6-9]\d{9}$/, 'Must be a valid 10-digit mobile number'),
-  college: z.string().min(2, 'College name is required'),
-  department: z.string().min(2, 'Department is required'),
+  name: z.string().trim().min(2, 'Full name must be at least 2 characters'),
+  email: z.string().trim().email('Please enter a valid email address'),
+  phone: z.string().trim().regex(/^[6-9]\d{9}$/, 'Must be a valid 10-digit mobile number'),
+  college: z.string().trim().min(2, 'College name is required'),
+  department: z.string().trim().min(2, 'Department is required'),
   year: z.union([
     z.string().trim().min(1, 'Year is required'),
     z.number().refine((val) => Number.isFinite(val) && val > 0, 'Year is required'),
   ]),
-  registerNumber: z.string().min(1, 'College Register / Roll Number is required').max(40, 'Register number is too long'),
+  registerNumber: z.string().trim().min(1, 'College Register / Roll Number is required').max(40, 'Register number is too long'),
 });
 
 export const teamRegistrationSchema = z
   .object({
     teamName: z
       .string()
+      .trim()
       .min(3, 'Team name must be at least 3 characters')
       .max(50, 'Team name cannot exceed 50 characters'),
-    track: z.string().min(1, 'Please select an innovation track'),
+    track: z.string().trim().min(1, 'Please select an innovation track'),
     members: z
       .array(teamMemberSchema)
       .min(1, 'A team must have at least 1 member')
@@ -169,10 +171,10 @@ export const teamRegistrationSchema = z
   );
 
 export const resubmitPaymentSchema = z.object({
-  teamId: z.string().min(1, 'Team ID is required'),
+  teamId: z.string().trim().min(1, 'Team ID is required'),
   googleToken: z.string().optional(),
-  paymentRef: z.string().min(8, 'UTR / Transaction ID must be 8-24 alphanumeric characters'),
-  paymentScreenshotId: z.string().min(1, 'Payment screenshot is required'),
+  paymentRef: z.string().trim().min(8, 'UTR / Transaction ID must be 8-24 alphanumeric characters'),
+  paymentScreenshotId: z.string().trim().min(1, 'Payment screenshot is required'),
 });
 
 // ================= Event & Timer Schemas =================
@@ -212,10 +214,14 @@ export const settingsSectionSchema = z
     maxTeamSize: z.number().int().min(1).max(10, 'Maximum team size cannot exceed 10'),
     organizerSignupOpen: z.boolean().optional().default(true),
     organizerSignupCode: z.string().max(100).nullable().optional(),
+    allowRosterEdits: z.boolean().optional().default(true),
     payment: z
       .object({
         isPaid: z.boolean(),
-        amount: z.number().min(0, 'Payment amount cannot be negative'),
+        amount: z
+          .number()
+          .int('Payment amount must be a whole number')
+          .min(0, 'Payment amount cannot be negative'),
         feeMode: z.enum(['per_team', 'per_member']),
         upiId: z.string().max(120).optional(),
         upiQrUrl: z.string().max(500).optional(),

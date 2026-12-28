@@ -20,13 +20,31 @@ export function zodSafeResolver<T extends FieldValues>(
     const errors: Record<string, any> = {};
     for (const issue of result.error.issues) {
       const path = issue.path;
-      if (!path || path.length === 0) continue;
+      if (!path || path.length === 0) {
+        if (!errors.root) {
+          errors.root = {
+            type: issue.code || 'validation',
+            message: issue.message,
+          };
+        }
+        continue;
+      }
 
       let cursor = errors;
       for (let i = 0; i < path.length - 1; i++) {
         const key = String(path[i]);
+        const nextIsIndex = typeof path[i + 1] === 'number';
         if (!cursor[key] || typeof cursor[key] !== 'object') {
-          cursor[key] = typeof path[i + 1] === 'number' ? [] : {};
+          cursor[key] = nextIsIndex ? [] : {};
+        } else if (nextIsIndex && !Array.isArray(cursor[key])) {
+          const existing = cursor[key];
+          const arr: any = [];
+          if (existing.message) {
+            arr.type = existing.type;
+            arr.message = existing.message;
+            arr.root = existing.root || { type: existing.type, message: existing.message };
+          }
+          cursor[key] = arr;
         }
         cursor = cursor[key];
       }
@@ -37,6 +55,15 @@ export function zodSafeResolver<T extends FieldValues>(
           type: issue.code || 'validation',
           message: issue.message,
         };
+      } else if (typeof cursor[lastKey] === 'object' && !cursor[lastKey].message) {
+        cursor[lastKey].type = issue.code || 'validation';
+        cursor[lastKey].message = issue.message;
+        if (!cursor[lastKey].root) {
+          cursor[lastKey].root = {
+            type: issue.code || 'validation',
+            message: issue.message,
+          };
+        }
       }
     }
 

@@ -78,7 +78,7 @@ export function normalizeGoogleFormActionUrl(rawUrl: string): UrlValidationResul
   }
 
   const match = parsed.pathname.match(
-    /^\/forms\/d\/e\/([A-Za-z0-9_-]{10,})\/(viewform|formResponse)\/?$/
+    /^\/forms(?:\/u\/\d+)?\/d\/e\/([A-Za-z0-9_-]{10,})\/(viewform|formResponse)\/?$/
   );
   if (!match) {
     return {

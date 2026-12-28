@@ -9,6 +9,7 @@ import { checkRateLimit } from '@/lib/rateLimit';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
+import { runInBackground } from '@/lib/background';
 import { scheduleRegistrationBackup } from '@/lib/googleFormBackup';
 import { dispatchOpsWebhookInBackground } from '@/lib/opsWebhook';
 import {
@@ -68,6 +69,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'Failed to verify Google authentication.', code: 'INVALID_TOKEN' },
         { status: 401 }
+      );
+    }
+
+    if (!verifiedUser.emailVerified) {
+      return NextResponse.json(
+        { error: 'Your Google account email is not verified.' },
+        { status: 403 }
       );
     }
 
@@ -474,37 +482,53 @@ export async function POST(request: NextRequest) {
       event.emailSettings?.enabled &&
       event.emailSettings?.confirmationMode === 'auto'
     ) {
-      try {
-        const emailRes = await Promise.race([
-          sendTeamTemplateEmail({
+      await db
+        .update(teams)
+        .set({ emailStatus: 'queued', emailLastError: null, updatedAt: new Date() })
+        .where(eq(teams.id, createdTeam.id))
+        .catch(() => {});
+
+      runInBackground(`auto-confirm-email:${createdTeam.teamId}`, async () => {
+        try {
+          const emailRes = await sendTeamTemplateEmail({
             event,
             team: createdTeam,
             templateKey: 'confirmation',
             triggeredBy: { type: 'auto', id: 'system', name: 'Auto Confirmation' },
-          }),
-          new Promise<{ ok: false; error: string }>((resolve) =>
-            setTimeout(() => resolve({ ok: false, error: 'Email send timed out (8s)' }), 8000)
-          ),
-        ]);
+          });
 
-        await db
-          .update(teams)
-          .set(
-            emailRes.ok
-              ? {
-                  emailStatus: 'sent',
-                  emailSentAt: new Date(),
-                  emailLastError: null,
-                  emailSendCount: sql`${teams.emailSendCount} + 1`,
-                }
-              : {
-                  emailStatus: 'failed',
-                  emailLastError: emailRes.error || 'Failed to send confirmation email',
-                }
-          )
-          .where(eq(teams.id, createdTeam.id))
-          .catch(() => {});
-      } catch {}
+          await db
+            .update(teams)
+            .set(
+              emailRes.ok
+                ? {
+                    emailStatus: 'sent',
+                    emailSentAt: new Date(),
+                    emailLastError: null,
+                    emailSendCount: sql`${teams.emailSendCount} + 1`,
+                    updatedAt: new Date(),
+                  }
+                : {
+                    emailStatus: 'failed',
+                    emailLastError: emailRes.error || 'Failed to send confirmation email',
+                    updatedAt: new Date(),
+                  }
+            )
+            .where(eq(teams.id, createdTeam.id));
+        } catch (emailErr) {
+          const errMsg =
+            emailErr instanceof Error ? emailErr.message : 'Failed to send confirmation email';
+          await db
+            .update(teams)
+            .set({
+              emailStatus: 'failed',
+              emailLastError: errMsg,
+              updatedAt: new Date(),
+            })
+            .where(eq(teams.id, createdTeam.id))
+            .catch(() => {});
+        }
+      });
     }
 
     scheduleRegistrationBackup(event, createdTeam);

@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { formatFeeLabel, type PaymentSettings } from '@/lib/payment';
+import { formatFeeLabel, type PaymentSettings } from '@/lib/paymentFormat';
 
 interface RuleItem {
   title: string;

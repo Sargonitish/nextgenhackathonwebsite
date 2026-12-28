@@ -57,11 +57,24 @@ export const emailTemplatePatchSchema = z
   })
   .optional();
 
-export const sendEmailsBodySchema = z.object({
-  mode: z.enum(['unsent', 'failed', 'selected']).default('unsent'),
-  certificateIds: z.array(z.string().min(1)).max(50).optional(),
-  batchSize: z.number().int().min(1).max(25).default(10),
-});
+export const sendEmailsBodySchema = z
+  .object({
+    mode: z.enum(['unsent', 'failed', 'selected']).default('unsent'),
+    certificateIds: z.array(z.string().min(1)).max(25).optional(),
+    excludeIds: z.array(z.string()).max(500).optional(),
+    batchSize: z.number().int().min(1).max(25).default(10),
+  })
+  .refine(
+    (data) =>
+      data.mode !== 'selected' ||
+      (Array.isArray(data.certificateIds) &&
+        data.certificateIds.length >= 1 &&
+        data.certificateIds.length <= 25),
+    {
+      message: 'Select between 1 and 25 certificates when mode is selected.',
+      path: ['certificateIds'],
+    }
+  );
 
 export const revokeBodySchema = z.object({
   revoked: z.boolean(),

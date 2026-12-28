@@ -101,7 +101,7 @@ export function deriveEventStatus(
 
   let countdownSummary: string;
   if (phase === 'live') {
-    countdownSummary = `Live now: ${view.hours}h ${view.minutes}m left`;
+    countdownSummary = `Live now: ${view.days > 0 ? `${view.days}d ` : ''}${view.hours}h ${view.minutes}m left`;
   } else if (phase === 'paused') {
     countdownSummary = 'Timer paused';
   } else if (phase === 'concluded') {

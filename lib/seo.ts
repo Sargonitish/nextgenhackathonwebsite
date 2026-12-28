@@ -120,12 +120,21 @@ export function generateEventJsonLd(event: EventDataForSeo | null) {
     ? event.content.aboutText.slice(0, 200)
     : DEFAULT_SEO.description;
 
-  const startDate = event?.timer?.scheduledStart
-    ? new Date(event.timer.scheduledStart).toISOString()
-    : '2026-03-20T09:00:00+05:30';
+  const fallbackStartIso = '2026-03-20T09:00:00+05:30';
+  const parsedStart = event?.timer?.scheduledStart
+    ? new Date(event.timer.scheduledStart)
+    : null;
+  const hasValidStart = Boolean(parsedStart && Number.isFinite(parsedStart.getTime()));
+  const startDate = hasValidStart ? parsedStart!.toISOString() : fallbackStartIso;
 
-  const durationMs = event?.timer?.durationMs || 86400000;
-  const endDate = new Date(new Date(startDate).getTime() + durationMs).toISOString();
+  const durationMs =
+    typeof event?.timer?.durationMs === 'number' &&
+    Number.isFinite(event.timer.durationMs) &&
+    event.timer.durationMs > 0
+      ? event.timer.durationMs
+      : 86400000;
+  const startMs = hasValidStart ? parsedStart!.getTime() : new Date(fallbackStartIso).getTime();
+  const endDate = new Date(startMs + durationMs).toISOString();
 
   const venueName = event?.content?.venueName || 'Campus Grand Convention Center & Tech Hub';
   const venueAddress =
