@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Megaphone, Send, Trash2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,7 +14,7 @@ export default function AnnouncementsAdminPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchAnnouncements = async () => {
+  const fetchAnnouncements = useCallback(async () => {
     try {
       const url = eventId ? `/api/admin/announcements?event=${eventId}` : '/api/admin/announcements';
       const res = await fetch(url);
@@ -27,11 +27,11 @@ export default function AnnouncementsAdminPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [eventId]);
 
   useEffect(() => {
     fetchAnnouncements();
-  }, [eventId]);
+  }, [fetchAnnouncements]);
 
   const handlePost = async (e: React.FormEvent) => {
     e.preventDefault();

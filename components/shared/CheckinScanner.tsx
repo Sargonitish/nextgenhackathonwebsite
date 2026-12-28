@@ -2,92 +2,154 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
-import { Camera, SwitchCamera, RefreshCw } from 'lucide-react';
+import { SwitchCamera } from 'lucide-react';
 
 interface CheckinScannerProps {
   onScan: (decodedText: string) => void;
   isActive: boolean;
 }
 
+const SCAN_COOLDOWN_MS = 1500;
+
 export default function CheckinScanner({ onScan, isActive }: CheckinScannerProps) {
   const [cameras, setCameras] = useState<any[]>([]);
   const [currentCameraIndex, setCurrentCameraIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const onScanRef = useRef(onScan);
+  const opChainRef = useRef<Promise<void>>(Promise.resolve());
+  const lastScanRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
   const scannerContainerId = 'qr-reader-container';
 
   useEffect(() => {
+    onScanRef.current = onScan;
+  }, [onScan]);
+
+  useEffect(() => {
+    let mounted = true;
     async function initCameras() {
       try {
         const devices = await Html5Qrcode.getCameras();
+        if (!mounted) return;
         if (devices && devices.length > 0) {
           setCameras(devices);
-          // Try to select back camera by default
-          const backIndex = devices.findIndex((d) =>
-            d.label.toLowerCase().includes('back') || d.label.toLowerCase().includes('rear')
+          const backIndex = devices.findIndex(
+            (d) =>
+              d.label.toLowerCase().includes('back') ||
+              d.label.toLowerCase().includes('rear')
           );
           setCurrentCameraIndex(backIndex !== -1 ? backIndex : 0);
         } else {
           setError('No camera detected on this device.');
         }
-      } catch (err) {
-        setError('Camera permission denied or camera not accessible.');
+      } catch {
+        if (mounted) {
+          setError('Camera permission denied or camera not accessible.');
+        }
       }
     }
     initCameras();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   useEffect(() => {
+    const stopActiveInstance = async () => {
+      const current = scannerRef.current;
+      scannerRef.current = null;
+      if (!current) return;
+      try {
+        if (current.isScanning) {
+          await current.stop();
+        }
+      } catch {}
+      try {
+        current.clear();
+      } catch {}
+    };
+
     if (!isActive || cameras.length === 0) {
-      stopScanner();
+      opChainRef.current = opChainRef.current.then(stopActiveInstance).catch(() => {});
       return;
     }
 
     const cameraId = cameras[currentCameraIndex]?.id;
     if (!cameraId) return;
 
-    const html5QrCode = new Html5Qrcode(scannerContainerId, {
-      formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
-      verbose: false,
-    });
-    scannerRef.current = html5QrCode;
+    let cancelled = false;
 
-    html5QrCode
-      .start(
-        cameraId,
-        {
-          fps: 10,
-          qrbox: { width: 250, height: 250 },
-          aspectRatio: 1.0,
-        },
-        (decodedText) => {
-          onScan(decodedText);
-        },
-        () => {
-          // Frame scan error (normal during searching for QR)
-        }
-      )
-      .catch((err) => {
-        console.error('Html5Qrcode start error:', err);
+    const startInstance = async () => {
+      await stopActiveInstance();
+      if (cancelled) return;
+
+      const html5QrCode = new Html5Qrcode(scannerContainerId, {
+        formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+        verbose: false,
       });
+      scannerRef.current = html5QrCode;
+
+      try {
+        await html5QrCode.start(
+          cameraId,
+          {
+            fps: 10,
+            qrbox: { width: 250, height: 250 },
+            aspectRatio: 1.0,
+          },
+          (decodedText) => {
+            if (cancelled) return;
+            const now = Date.now();
+            if (
+              now - lastScanRef.current.at < SCAN_COOLDOWN_MS &&
+              (lastScanRef.current.text === decodedText || now - lastScanRef.current.at < 800)
+            ) {
+              return;
+            }
+            lastScanRef.current = { text: decodedText, at: now };
+            onScanRef.current(decodedText);
+          },
+          () => {
+            // Frame scan error (normal during searching for QR)
+          }
+        );
+
+        if (cancelled) {
+          try {
+            if (html5QrCode.isScanning) {
+              await html5QrCode.stop();
+            }
+          } catch {}
+          try {
+            html5QrCode.clear();
+          } catch {}
+          if (scannerRef.current === html5QrCode) {
+            scannerRef.current = null;
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.error('Html5Qrcode start error:', err);
+        }
+        try {
+          html5QrCode.clear();
+        } catch {}
+        if (scannerRef.current === html5QrCode) {
+          scannerRef.current = null;
+        }
+      }
+    };
+
+    opChainRef.current = opChainRef.current.then(startInstance).catch(() => {});
 
     return () => {
-      stopScanner();
+      cancelled = true;
+      opChainRef.current = opChainRef.current.then(stopActiveInstance).catch(() => {});
     };
   }, [isActive, currentCameraIndex, cameras]);
 
-  const stopScanner = async () => {
-    if (scannerRef.current && scannerRef.current.isScanning) {
-      try {
-        await scannerRef.current.stop();
-        scannerRef.current.clear();
-      } catch {}
-    }
-  };
-
   const handleSwitchCamera = () => {
     if (cameras.length > 1) {
-      stopScanner();
       setCurrentCameraIndex((prev) => (prev + 1) % cameras.length);
     }
   };

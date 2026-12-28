@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -70,73 +70,82 @@ export default function RegistrationsPage() {
 
   const prevTotalRef = useRef<number | null>(null);
   const bulkCancelledRef = useRef(false);
+  const searchRef = useRef(search);
 
-  const fetchTeams = async (
-    targetPage = page,
-    opts?: { silent?: boolean }
-  ) => {
-    const silent = Boolean(opts?.silent);
-    if (!silent) setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (eventId) params.set('event', eventId);
-      params.set('page', String(targetPage));
-      params.set('limit', '15');
-      if (search.trim()) params.set('search', search.trim());
-      if (track) params.set('track', track);
-      if (checkedIn) params.set('checkedIn', checkedIn);
-      if (emailStatusFilter) params.set('emailStatus', emailStatusFilter);
-      if (paymentStatusFilter) params.set('paymentStatus', paymentStatusFilter);
+  useEffect(() => {
+    searchRef.current = search;
+  }, [search]);
 
-      const res = await fetch(`/api/admin/teams?${params.toString()}`, {
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const nextTeams = data.teams || [];
-        const nextTotal = data.total || 0;
+  const fetchTeams = useCallback(
+    async (
+      targetPage = 1,
+      opts?: { silent?: boolean; searchQuery?: string }
+    ) => {
+      const silent = Boolean(opts?.silent);
+      const activeSearch = (opts?.searchQuery ?? searchRef.current).trim();
+      if (!silent) setLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (eventId) params.set('event', eventId);
+        params.set('page', String(targetPage));
+        params.set('limit', '15');
+        if (activeSearch) params.set('search', activeSearch);
+        if (track) params.set('track', track);
+        if (checkedIn) params.set('checkedIn', checkedIn);
+        if (emailStatusFilter) params.set('emailStatus', emailStatusFilter);
+        if (paymentStatusFilter) params.set('paymentStatus', paymentStatusFilter);
 
-        if (
-          silent &&
-          prevTotalRef.current !== null &&
-          nextTotal > prevTotalRef.current &&
-          !search.trim() &&
-          !track &&
-          !checkedIn &&
-          !emailStatusFilter &&
-          !paymentStatusFilter
-        ) {
-          const diff = nextTotal - prevTotalRef.current;
-          toast.info(
-            `${diff} new team registration${diff === 1 ? '' : 's'} received`
-          );
-        }
-        if (
-          !search.trim() &&
-          !track &&
-          !checkedIn &&
-          !emailStatusFilter &&
-          !paymentStatusFilter
-        ) {
-          prevTotalRef.current = nextTotal;
-        }
-
-        setTeams(nextTeams);
-        setTotal(nextTotal);
-        setPage(data.page || 1);
-        setPages(data.pages || 1);
-        setSelectedTeam((prev: any) => {
-          if (!prev) return null;
-          const updated = nextTeams.find((t: any) => t._id === prev._id);
-          return updated || prev;
+        const res = await fetch(`/api/admin/teams?${params.toString()}`, {
+          cache: 'no-store',
         });
+        if (res.ok) {
+          const data = await res.json();
+          const nextTeams = data.teams || [];
+          const nextTotal = data.total || 0;
+
+          if (
+            silent &&
+            prevTotalRef.current !== null &&
+            nextTotal > prevTotalRef.current &&
+            !activeSearch &&
+            !track &&
+            !checkedIn &&
+            !emailStatusFilter &&
+            !paymentStatusFilter
+          ) {
+            const diff = nextTotal - prevTotalRef.current;
+            toast.info(
+              `${diff} new team registration${diff === 1 ? '' : 's'} received`
+            );
+          }
+          if (
+            !activeSearch &&
+            !track &&
+            !checkedIn &&
+            !emailStatusFilter &&
+            !paymentStatusFilter
+          ) {
+            prevTotalRef.current = nextTotal;
+          }
+
+          setTeams(nextTeams);
+          setTotal(nextTotal);
+          setPage(data.page || 1);
+          setPages(data.pages || 1);
+          setSelectedTeam((prev: any) => {
+            if (!prev) return null;
+            const updated = nextTeams.find((t: any) => t._id === prev._id);
+            return updated || prev;
+          });
+        }
+      } catch {
+        if (!silent) toast.error('Failed to load teams');
+      } finally {
+        if (!silent) setLoading(false);
       }
-    } catch {
-      if (!silent) toast.error('Failed to load teams');
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  };
+    },
+    [eventId, track, checkedIn, emailStatusFilter, paymentStatusFilter]
+  );
 
   const { liveEnabled, toggleLive, isSyncing, updatedLabel, triggerRefresh } =
     useLiveRefresh({
@@ -146,7 +155,7 @@ export default function RegistrationsPage() {
 
   useEffect(() => {
     fetchTeams(1);
-  }, [eventId, track, checkedIn, emailStatusFilter, paymentStatusFilter]);
+  }, [fetchTeams]);
 
   const toggleSelectTeam = (teamId: string) => {
     setSelectedTeamIds((prev) =>
@@ -280,7 +289,7 @@ export default function RegistrationsPage() {
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchTeams(1);
+    fetchTeams(1, { searchQuery: search });
   };
 
   const handleExportCsv = () => {
@@ -791,7 +800,11 @@ export default function RegistrationsPage() {
                           <span>{t.emailStatus === 'sent' ? 'Resend' : 'Send'}</span>
                         </button>
                         <button
-                          onClick={() => setSelectedTeam(t)}
+                          onClick={() => {
+                            setSelectedTeam(t);
+                            setScreenshotUrl(null);
+                            setRejectReason(t.paymentRejectionReason || '');
+                          }}
                           className="p-1.5 rounded border border-white/10 text-neutral-300 hover:text-white hover:bg-white/10"
                           title="View Members Roster"
                         >
@@ -913,6 +926,7 @@ export default function RegistrationsPage() {
 
                 {screenshotUrl && (
                   <div className="space-y-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={screenshotUrl}
                       alt="Payment Screenshot"

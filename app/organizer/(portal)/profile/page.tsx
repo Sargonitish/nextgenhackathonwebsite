@@ -216,6 +216,7 @@ export default function OrganizerProfilePage() {
           <div className="relative group">
             <div className="w-20 h-20 rounded-full overflow-hidden bg-slate-900 border-2 border-cyan-500/40 flex items-center justify-center">
               {photoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={photoUrl}
                   alt="Avatar"

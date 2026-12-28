@@ -103,7 +103,11 @@ export default function MailSendersPanel({ eventId }: { eventId?: string }) {
       const res = await fetch('/api/admin/emails/senders', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'clear_state', senderEmail }),
+        body: JSON.stringify({
+          action: 'clear_state',
+          eventId: eventId || undefined,
+          senderEmail,
+        }),
       });
       const json = await res.json();
       if (!res.ok) {

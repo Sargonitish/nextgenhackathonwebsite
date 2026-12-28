@@ -387,7 +387,7 @@ export default function JudgingConsole({ eventIdParam = '' }: { eventIdParam?: s
         <div className="space-y-3">
           {criteria.map((c, idx) => (
             <div
-              key={`${c.id}-${idx}`}
+              key={idx}
               className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-3 rounded-lg border border-white/10 bg-black/30 items-end"
             >
               <div className="sm:col-span-3">

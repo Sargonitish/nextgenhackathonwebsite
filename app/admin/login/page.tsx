@@ -9,7 +9,8 @@ import { Terminal, Shield, Lock, User, ArrowRight, RefreshCw, KeyRound } from 'l
 function AdminLoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextUrl = searchParams.get('next') || '/admin';
+  const rawNext = searchParams.get('next') || '/admin';
+  const nextUrl = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/admin';
 
   const [stage, setStage] = useState<'credentials' | 'totp'>('credentials');
   const [loading, setLoading] = useState(false);

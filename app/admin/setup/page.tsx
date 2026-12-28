@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { toast } from 'sonner';
@@ -19,6 +19,10 @@ export default function AdminSetupPage() {
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [secretBase32, setSecretBase32] = useState('');
   const [code, setCode] = useState('');
+  const [needsSetupKey, setNeedsSetupKey] = useState(false);
+  const [setupKey, setSetupKey] = useState('');
+  const [setupKeyError, setSetupKeyError] = useState<string | null>(null);
+  const [verifyingKey, setVerifyingKey] = useState(false);
 
   // Password Strength
   const hasMinLength = password.length >= 10;
@@ -28,26 +32,64 @@ export default function AdminSetupPage() {
   const hasSpecial = /[^A-Za-z0-9]/.test(password);
   const strengthScore = [hasMinLength, hasUpper, hasLower, hasNumber, hasSpecial].filter(Boolean).length;
 
-  useEffect(() => {
-    async function checkSetup() {
+  const checkSetup = useCallback(
+    async (providedKey?: string) => {
       try {
-        const res = await fetch('/api/admin/auth/setup');
-        const data = await res.json();
-        if (data.setupDone) {
+        const res = await fetch('/api/admin/auth/setup', {
+          headers: providedKey ? { 'x-setup-key': providedKey } : undefined,
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (res.status === 404 || data.setupDone) {
           toast.info('Admin is already set up. Please log in.');
           router.replace('/admin/login');
-        } else {
-          setQrDataUrl(data.qrDataUrl || '');
-          setSecretBase32(data.secretBase32 || '');
-          setLoading(false);
+          return;
         }
+
+        if (res.status === 403) {
+          setNeedsSetupKey(true);
+          if (providedKey) {
+            setSetupKeyError(data.error || 'Invalid setup key. Please try again.');
+          }
+          setLoading(false);
+          return;
+        }
+
+        if (!res.ok) {
+          toast.error(data.error || 'Failed to communicate with setup service.');
+          setLoading(false);
+          return;
+        }
+
+        setNeedsSetupKey(false);
+        setSetupKeyError(null);
+        setQrDataUrl(data.qrDataUrl || '');
+        setSecretBase32(data.secretBase32 || '');
+        setLoading(false);
       } catch {
         toast.error('Failed to communicate with setup service.');
         setLoading(false);
       }
-    }
+    },
+    [router]
+  );
+
+  useEffect(() => {
     checkSetup();
-  }, [router]);
+  }, [checkSetup]);
+
+  const handleSetupKeySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = setupKey.trim();
+    if (!trimmed) {
+      setSetupKeyError('Please enter the setup key.');
+      return;
+    }
+    setVerifyingKey(true);
+    setSetupKeyError(null);
+    await checkSetup(trimmed);
+    setVerifyingKey(false);
+  };
 
   const copySecret = () => {
     if (!secretBase32) return;
@@ -79,9 +121,13 @@ export default function AdminSetupPage() {
 
     setSubmitting(true);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (setupKey.trim()) {
+        headers['x-setup-key'] = setupKey.trim();
+      }
       const res = await fetch('/api/admin/auth/setup', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ username, password, code }),
       });
       const data = await res.json();
@@ -105,6 +151,67 @@ export default function AdminSetupPage() {
       <div className="min-h-screen flex items-center justify-center bg-[#0a0a0f] text-neutral-400">
         <RefreshCw className="w-6 h-6 animate-spin text-primary mr-2" />
         <span className="font-mono text-sm">Verifying security state...</span>
+      </div>
+    );
+  }
+
+  if (needsSetupKey) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-[#0a0a0f] text-white">
+        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#12121a]/90 backdrop-blur-xl p-8 shadow-2xl space-y-6">
+          <div className="text-center">
+            <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 border border-primary/30 text-primary mb-3">
+              <Key className="w-6 h-6" />
+            </div>
+            <h1 className="font-mono text-xl font-bold tracking-tight text-white">
+              Setup Key Required
+            </h1>
+            <p className="text-xs text-neutral-400 mt-1 font-mono">
+              Enter your configured ADMIN_SETUP_KEY to unlock initial administrator enrollment.
+            </p>
+          </div>
+
+          {setupKeyError && (
+            <div className="p-3 rounded-lg border border-red-500/30 bg-red-500/10 text-red-300 font-mono text-xs">
+              {setupKeyError}
+            </div>
+          )}
+
+          <form onSubmit={handleSetupKeySubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-mono text-neutral-300 uppercase tracking-wider mb-2">
+                Admin Setup Key
+              </label>
+              <input
+                type="password"
+                value={setupKey}
+                onChange={(e) => setSetupKey(e.target.value)}
+                placeholder="Enter setup key"
+                required
+                autoFocus
+                className="w-full px-4 py-2.5 rounded-lg bg-black/40 border border-white/15 text-white placeholder-neutral-500 focus:outline-none focus:border-primary font-mono text-sm transition-colors"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={verifyingKey || !setupKey.trim()}
+              className="w-full py-3 rounded-lg bg-primary text-black font-semibold text-sm flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-40 transition-all"
+            >
+              {verifyingKey ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  Verifying Key...
+                </>
+              ) : (
+                <>
+                  Continue
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          </form>
+        </div>
       </div>
     );
   }

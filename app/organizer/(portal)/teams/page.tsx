@@ -105,15 +105,15 @@ function OrganizerTeamsContent() {
 
   useEffect(() => {
     const paramPay = searchParams.get('paymentStatus');
-    if (paramPay && ['all', 'pending', 'verified', 'rejected', 'free'].includes(paramPay)) {
-      setPaymentFilter(paramPay as any);
-      setPage(1);
-    }
+    const nextPay =
+      paramPay && ['all', 'pending', 'verified', 'rejected', 'free'].includes(paramPay)
+        ? (paramPay as 'all' | 'pending' | 'verified' | 'rejected' | 'free')
+        : 'all';
+    setPaymentFilter(nextPay);
+
     const paramTrack = searchParams.get('track');
-    if (paramTrack) {
-      setSelectedTrack(paramTrack);
-      setPage(1);
-    }
+    setSelectedTrack(paramTrack || 'all');
+    setPage(1);
   }, [searchParams]);
 
   const prevOverallCountRef = useRef<number | null>(null);
@@ -416,6 +416,7 @@ function OrganizerTeamsContent() {
                       onClick={() => setZoomedShotUrl(shotUrl)}
                       className="relative group rounded-xl overflow-hidden border border-white/15 bg-black cursor-zoom-in"
                     >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={shotUrl}
                         alt="Payment Screenshot"
@@ -840,6 +841,7 @@ function OrganizerTeamsContent() {
           >
             <X className="w-5 h-5" />
           </button>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={zoomedShotUrl}
             alt="Zoomed Payment Screenshot"

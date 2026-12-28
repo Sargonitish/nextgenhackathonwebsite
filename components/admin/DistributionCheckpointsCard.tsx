@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Plus, Save, Trash2, UtensilsCrossed } from 'lucide-react';
 import { toast } from 'sonner';
 import type { DistributionCheckpoint } from '@/db/schema';
@@ -17,6 +17,10 @@ export default function DistributionCheckpointsCard({
     normalizeDistributionCheckpoints(initialCheckpoints)
   );
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setCheckpoints(normalizeDistributionCheckpoints(initialCheckpoints));
+  }, [eventId, initialCheckpoints]);
 
   const handleAdd = () => {
     const idx = checkpoints.length + 1;
@@ -82,7 +86,7 @@ export default function DistributionCheckpointsCard({
       <div className="space-y-2.5">
         {checkpoints.map((cp, idx) => (
           <div
-            key={`${cp.key}-${idx}`}
+            key={idx}
             className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-3 rounded-xl border border-white/10 bg-black/30 items-center"
           >
             <div className="sm:col-span-3">

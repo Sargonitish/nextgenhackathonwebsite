@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   DndContext,
   closestCenter,
@@ -147,6 +147,13 @@ export default function ListEditor({
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [formData, setFormData] = useState<Record<string, any>>({});
 
+  useEffect(() => {
+    setItems(initialItems || []);
+    setModalOpen(false);
+    setEditingIndex(null);
+    setFormData({});
+  }, [eventId, initialItems]);
+
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, {
@@ -200,7 +207,11 @@ export default function ListEditor({
   const handleModalSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     for (const field of fields) {
-      if (field.type === 'select' && field.required && !formData[field.name]) {
+      if (
+        (field.type === 'select' || field.type === 'image') &&
+        field.required &&
+        !formData[field.name]
+      ) {
         toast.error(`${field.label} is required`);
         return;
       }

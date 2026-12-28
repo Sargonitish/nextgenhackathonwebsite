@@ -27,10 +27,12 @@ function StandaloneJudgingAdminContent() {
 
   useEffect(() => {
     let active = true;
+    let redirecting = false;
     fetch('/api/admin/context')
       .then((res) => {
-        if (res.status === 401) {
-          router.push('/admin/login');
+        if (res.status === 401 || res.status === 403) {
+          redirecting = true;
+          router.replace('/admin/login');
           return null;
         }
         return res.json();
@@ -50,7 +52,7 @@ function StandaloneJudgingAdminContent() {
         toast.error('Failed to load admin context');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active && !redirecting) setLoading(false);
       });
     return () => {
       active = false;
