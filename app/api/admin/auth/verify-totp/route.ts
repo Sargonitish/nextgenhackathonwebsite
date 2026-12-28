@@ -1,17 +1,29 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, admins, loginLogs } from '@/db';
 import { verifyPreAuth, signSession } from '@/lib/auth';
 import { verifyTotpCode } from '@/lib/totp';
 import { verifyTotpSchema } from '@/lib/validators';
 import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
+import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp, isSecureRequest } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const userAgent = request.headers.get('user-agent') || 'Unknown';
+    const isHttps = isSecureRequest(request);
+
+    const ipRateCheck = await checkRateLimit(`totp:ip:${ip}`, 10, 5 * 60 * 1000);
+    if (!ipRateCheck.allowed) {
+      return NextResponse.json(
+        { error: 'Too many verification attempts. Please wait a few minutes.' },
+        { status: 429 }
+      );
+    }
 
     const preAuthCookie = request.cookies.get('pre_auth')?.value;
     if (!preAuthCookie) {
@@ -29,7 +41,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
+    const adminRateCheck = await checkRateLimit(
+      `totp:admin:${preAuth.adminId}`,
+      10,
+      5 * 60 * 1000
+    );
+    if (!adminRateCheck.allowed) {
+      return NextResponse.json(
+        { error: 'Too many verification attempts. Please wait a few minutes.' },
+        { status: 429 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
     const validation = verifyTotpSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json(
@@ -56,11 +80,14 @@ export async function POST(request: NextRequest) {
 
     const isValid = verifyTotpCode(code, admin.totpSecret);
     if (!isValid) {
-      const nextFailed = (admin.failedAttempts || 0) + 1;
-      const nextLock = nextFailed >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+      const lockUntilTime = new Date(Date.now() + 15 * 60 * 1000);
       await db
         .update(admins)
-        .set({ failedAttempts: nextFailed, lockUntil: nextLock, updatedAt: new Date() })
+        .set({
+          failedAttempts: sql`${admins.failedAttempts} + 1`,
+          lockUntil: sql`CASE WHEN ${admins.failedAttempts} + 1 >= 5 THEN ${lockUntilTime} ELSE ${admins.lockUntil} END`,
+          updatedAt: new Date(),
+        })
         .where(eq(admins.id, admin.id));
 
       await db.insert(loginLogs).values({
@@ -78,13 +105,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await db
+    const preAuthTokenHash = crypto.createHash('sha256').update(preAuthCookie).digest('hex');
+    const replayCheck = await checkRateLimit(`pre-auth-used:${preAuthTokenHash}`, 1, 6 * 60 * 1000);
+    if (!replayCheck.allowed) {
+      const replayRes = NextResponse.json(
+        { error: '2FA authorization token has already been used. Please log in again.' },
+        { status: 401 }
+      );
+      replayRes.cookies.set('pre_auth', '', {
+        httpOnly: true,
+        secure: isHttps,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 0,
+      });
+      return replayRes;
+    }
+
+    const [updatedAdmin] = await db
       .update(admins)
       .set({ failedAttempts: 0, lockUntil: null, updatedAt: new Date() })
-      .where(eq(admins.id, admin.id));
+      .where(eq(admins.id, admin.id))
+      .returning();
+
+    const activeAdmin = updatedAdmin || admin;
 
     await db.insert(loginLogs).values({
-      username: admin.username,
+      username: activeAdmin.username,
       role: 'admin',
       ip,
       userAgent,
@@ -95,7 +142,7 @@ export async function POST(request: NextRequest) {
     scheduleActivityLogBackup(null, {
       category: 'logins',
       action: 'admin_totp_verified',
-      actor: admin.username,
+      actor: activeAdmin.username,
       target: 'admin_panel',
       status: 'success',
       details: `Admin login verified from IP ${ip}`,
@@ -103,10 +150,10 @@ export async function POST(request: NextRequest) {
 
     const sessionToken = await signSession(
       {
-        sub: admin.id,
+        sub: activeAdmin.id,
         role: 'admin',
-        name: admin.username,
-        ver: admin.sessionVersion ?? 1,
+        name: activeAdmin.username,
+        ver: activeAdmin.sessionVersion ?? 1,
       },
       '8h'
     );
@@ -116,9 +163,13 @@ export async function POST(request: NextRequest) {
       message: 'Authenticated successfully',
     });
 
-    const isHttps = request.url.startsWith('https://');
-
-    response.cookies.delete('pre_auth');
+    response.cookies.set('pre_auth', '', {
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 0,
+    });
     response.cookies.set('session', sessionToken, {
       httpOnly: true,
       secure: isHttps,

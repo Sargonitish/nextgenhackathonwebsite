@@ -7,12 +7,13 @@ import { serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
 import { toOrganizerTeamView } from '@/lib/permissions';
 import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
+import { getTrustedClientIp } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 10;
 
 function getRequestMeta(request: NextRequest) {
-  const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+  const ip = getTrustedClientIp(request);
   const userAgent = request.headers.get('user-agent') || '';
   return { ip, userAgent };
 }

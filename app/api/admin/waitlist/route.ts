@@ -5,6 +5,7 @@ import { db, events, waitlistEntries } from '@/db';
 import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { getSiteUrl } from '@/lib/siteUrl';
 import { sendMail } from '@/lib/mailer';
+import { escapeHtml } from '@/lib/emailRender';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,6 +75,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Waitlist entry not found' }, { status: 404 });
     }
 
+    if (entry.status === 'converted') {
+      return NextResponse.json(
+        { error: 'This waitlist entry has already been converted to a registered team.' },
+        { status: 409 }
+      );
+    }
+
     const [event] = await db
       .select()
       .from(events)
@@ -99,10 +107,14 @@ export async function POST(request: NextRequest) {
     let emailError: string | null = null;
 
     if (event?.emailSettings?.enabled) {
+      const safeLeaderName = escapeHtml(entry.leaderName);
+      const safeTeamName = escapeHtml(entry.teamName);
+      const safeEventName = escapeHtml(event.name);
+      const safeInviteUrl = escapeHtml(inviteUrl);
       const mailRes = await sendMail({
         to: entry.leaderEmail,
         subject: `[${event.name}] Your Waitlist Spot Is Open!`,
-        html: `<p>Hi ${entry.leaderName},</p><p>A team slot has opened for <strong>${entry.teamName}</strong> at <strong>${event.name}</strong>.</p><p>Complete your registration within 24 hours using your personal invite link:</p><p><a href="${inviteUrl}">${inviteUrl}</a></p>`,
+        html: `<p>Hi ${safeLeaderName},</p><p>A team slot has opened for <strong>${safeTeamName}</strong> at <strong>${safeEventName}</strong>.</p><p>Complete your registration within 24 hours using your personal invite link:</p><p><a href="${safeInviteUrl}">${safeInviteUrl}</a></p>`,
         text: `Hi ${entry.leaderName}, a team slot has opened for ${entry.teamName} at ${event.name}. Register within 24 hours: ${inviteUrl}`,
         senderName: event.emailSettings.senderName,
         replyTo: event.emailSettings.replyTo,

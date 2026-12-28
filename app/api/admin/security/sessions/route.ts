@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { desc, eq, sql } from 'drizzle-orm';
 import { admins, db, loginLogs, session, user } from '@/db';
 import { getAuthErrorStatus, requireRole, signSession } from '@/lib/auth';
+import { getTrustedClientIp, isSecureRequest } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,7 +11,8 @@ export async function GET(request: NextRequest) {
     await requireRole('admin');
 
     const { searchParams } = new URL(request.url);
-    const limit = Math.min(100, Math.max(10, parseInt(searchParams.get('limit') || '50', 10)));
+    const rawLimit = parseInt(searchParams.get('limit') || '50', 10);
+    const limit = Math.min(100, Math.max(10, Number.isFinite(rawLimit) ? rawLimit : 50));
 
     const rows = await db
       .select({
@@ -34,9 +36,9 @@ export async function GET(request: NextRequest) {
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
-    const message = error instanceof Error ? error.message : 'Failed to fetch OAuth sessions';
+    console.error('GET /api/admin/security/sessions error:', error);
     return NextResponse.json(
-      { error: message || 'Failed to fetch OAuth sessions' },
+      { error: 'Failed to fetch OAuth sessions' },
       { status: 500 }
     );
   }
@@ -60,7 +62,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Admin account not found' }, { status: 404 });
     }
 
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const userAgent = request.headers.get('user-agent') || 'Unknown';
     await db
       .insert(loginLogs)
@@ -90,7 +92,7 @@ export async function POST(request: NextRequest) {
       message: 'All other admin sessions have been revoked.',
     });
 
-    const isHttps = request.url.startsWith('https://');
+    const isHttps = isSecureRequest(request);
     response.cookies.set('session', sessionToken, {
       httpOnly: true,
       secure: isHttps,
@@ -105,9 +107,9 @@ export async function POST(request: NextRequest) {
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
-    const message = error instanceof Error ? error.message : 'Failed to revoke admin sessions';
+    console.error('POST /api/admin/security/sessions error:', error);
     return NextResponse.json(
-      { error: message || 'Failed to revoke admin sessions' },
+      { error: 'Failed to revoke admin sessions' },
       { status: 500 }
     );
   }
@@ -128,9 +130,9 @@ export async function DELETE(request: NextRequest) {
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
-    const message = error instanceof Error ? error.message : 'Failed to revoke session';
+    console.error('DELETE /api/admin/security/sessions error:', error);
     return NextResponse.json(
-      { error: message || 'Failed to revoke session' },
+      { error: 'Failed to revoke session' },
       { status: 500 }
     );
   }

@@ -29,7 +29,10 @@ export async function POST(request: NextRequest) {
 
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
-    const eventSlug = (formData.get('eventSlug') as string) || 'common';
+    const rawSlug = formData.get('eventSlug');
+    const sanitizedSlug =
+      typeof rawSlug === 'string' ? rawSlug.replace(/[^a-zA-Z0-9_-]/g, '') : '';
+    const safeSlug = sanitizedSlug || 'common';
 
     if (!file) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 });
@@ -71,7 +74,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const folder = `hackathon/${eventSlug.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const folder = `hackathon/${safeSlug}`;
     const result = await uploadStreamToCloudinary(buffer, folder);
 
     return NextResponse.json({
@@ -84,9 +87,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
     console.error('Admin Upload Error:', error);
-    const message = error instanceof Error ? error.message : 'Failed to upload image';
     return NextResponse.json(
-      { error: message || 'Failed to upload image' },
+      { error: 'Failed to upload image' },
       { status: 500 }
     );
   }

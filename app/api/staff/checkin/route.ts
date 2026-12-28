@@ -11,6 +11,7 @@ import {
   computeCheckpointEntitlement,
   normalizeDistributionCheckpoints,
 } from '@/lib/venueOps';
+import { getTrustedClientIp } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,8 +31,19 @@ export async function GET() {
   try {
     const user = await requireRole('staff');
 
+    if (user.role === 'organizer' && !user.organizerDoc?.permissions?.checkin) {
+      return NextResponse.json(
+        {
+          authenticated: true,
+          error: 'Forbidden: Check-in scanner access not granted by administrator.',
+          dashboardUrl: '/organizer',
+        },
+        { status: 403 }
+      );
+    }
+
     const activeRows = await db
-      .select({ id: events.id, settings: events.settings })
+      .select({ id: events.id, name: events.name, settings: events.settings })
       .from(events)
       .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
       .limit(1);
@@ -136,7 +148,7 @@ export async function POST(request: NextRequest) {
       body;
 
     const activeRows = await db
-      .select({ id: events.id, settings: events.settings })
+      .select({ id: events.id, name: events.name, settings: events.settings })
       .from(events)
       .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
       .limit(1);
@@ -323,8 +335,7 @@ export async function POST(request: NextRequest) {
           );
         }
 
-        const ip =
-          request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+        const ip = getTrustedClientIp(request);
         const userAgent = request.headers.get('user-agent') || '';
         await db
           .insert(loginLogs)
@@ -365,18 +376,11 @@ export async function POST(request: NextRequest) {
         transitionedToCheckedIn = firstCheckinRows.length > 0;
       }
 
-      if (!transitionedToCheckedIn) {
+      if (team.checkedIn) {
         await db
           .update(teams)
           .set({
-            checkedIn: true,
             tableNumber: cleanTable ?? null,
-            checkedInAt: team.checkedInAt || now,
-            checkedInBy: {
-              id: user.id,
-              name: user.name,
-              role: user.role,
-            },
             updatedAt: now,
           })
           .where(eq(teams.id, team.id));

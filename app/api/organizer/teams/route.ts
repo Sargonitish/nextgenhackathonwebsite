@@ -30,8 +30,10 @@ export async function GET(request: NextRequest) {
     const track = searchParams.get('track')?.trim() || '';
     const status = searchParams.get('status')?.trim() || 'all';
     const paymentStatus = searchParams.get('paymentStatus')?.trim() || 'all';
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
-    const limit = Math.min(50, Math.max(1, parseInt(searchParams.get('limit') || '20', 10)));
+    const rawPage = parseInt(searchParams.get('page') || '1', 10);
+    const rawLimit = parseInt(searchParams.get('limit') || '20', 10);
+    const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
+    const limit = Math.min(50, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 20));
     const offset = (page - 1) * limit;
 
     const conditions = [eq(teams.eventId, event.id)];
@@ -184,9 +186,9 @@ export async function GET(request: NextRequest) {
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
-    const message = error instanceof Error ? error.message : 'Internal Server Error';
+    console.error('GET /api/organizer/teams error:', error);
     return NextResponse.json(
-      { error: message || 'Internal Server Error' },
+      { error: 'Failed to load teams' },
       { status: 500 }
     );
   }

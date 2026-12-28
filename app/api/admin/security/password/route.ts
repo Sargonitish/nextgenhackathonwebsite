@@ -10,6 +10,7 @@ import {
 } from '@/lib/auth';
 import { verifyTotpCode } from '@/lib/totp';
 import { changePasswordSchema } from '@/lib/validators';
+import { getTrustedClientIp, isSecureRequest } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,7 +63,7 @@ export async function POST(request: NextRequest) {
       .returning();
     const updatedAdmin = updatedRows[0];
 
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const userAgent = request.headers.get('user-agent') || 'Unknown';
     await db
       .insert(loginLogs)
@@ -91,7 +92,7 @@ export async function POST(request: NextRequest) {
       message: 'Admin master password updated successfully',
     });
 
-    const isHttps = request.url.startsWith('https://');
+    const isHttps = isSecureRequest(request);
     response.cookies.set('session', sessionToken, {
       httpOnly: true,
       secure: isHttps,
@@ -106,9 +107,9 @@ export async function POST(request: NextRequest) {
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
-    const message = error instanceof Error ? error.message : 'Failed to update master password';
+    console.error('Admin password update error:', error);
     return NextResponse.json(
-      { error: message || 'Failed to update master password' },
+      { error: 'Failed to update master password' },
       { status: 500 }
     );
   }

@@ -1,4 +1,5 @@
 import { headers } from 'next/headers';
+import { and, eq } from 'drizzle-orm';
 import { betterAuth } from 'better-auth';
 import { dash } from '@better-auth/infra';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
@@ -98,16 +99,33 @@ export async function resolveVerifiedStudent(
       headers: headers(),
     });
     if (baSession?.user?.email) {
+      if (!baSession.user.emailVerified) {
+        throw new GoogleTokenError(
+          'Your Google account email is not verified.',
+          'INVALID_TOKEN',
+          401
+        );
+      }
+
+      const [googleAccount] = await db
+        .select({ accountId: account.accountId })
+        .from(account)
+        .where(and(eq(account.userId, baSession.user.id), eq(account.providerId, 'google')))
+        .limit(1);
+
       return {
-        googleId: baSession.user.id,
+        googleId: googleAccount?.accountId || baSession.user.id,
         email: baSession.user.email.trim().toLowerCase(),
         name: baSession.user.name || '',
         avatar: baSession.user.image || '',
-        emailVerified: Boolean(baSession.user.emailVerified),
+        emailVerified: true,
         source: 'better_auth',
       };
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof GoogleTokenError) {
+      throw err;
+    }
     // Fall through to fallbackGoogleToken
   }
 

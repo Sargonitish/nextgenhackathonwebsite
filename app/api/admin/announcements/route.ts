@@ -106,6 +106,10 @@ export async function DELETE(request: NextRequest) {
 
     await db.delete(announcements).where(eq(announcements.id, id));
 
+    try {
+      revalidatePath('/');
+    } catch {}
+
     return NextResponse.json({ success: true, message: 'Announcement deleted' });
   } catch (error: any) {
     const authErr = getAuthErrorStatus(error);

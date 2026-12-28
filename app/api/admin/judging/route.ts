@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { db, events, judges, judgeScores } from '@/db';
 import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { invalidateActiveEventCache } from '@/lib/activeEvent';
+import { unwrapPgError } from '@/lib/dbHelpers';
 import { getSiteUrl } from '@/lib/siteUrl';
 import {
   createJudgeSchema,
@@ -152,6 +153,13 @@ export async function POST(request: NextRequest) {
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
+    const pgErr = unwrapPgError(error);
+    if (pgErr.code === '23505') {
+      return NextResponse.json(
+        { error: 'A judge with this email already exists for this edition.' },
+        { status: 409 }
+      );
+    }
     console.error('POST /api/admin/judging error:', error);
     return NextResponse.json({ error: 'Failed to create judge' }, { status: 500 });
   }
@@ -210,6 +218,12 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (body.action === 'decideJudge' && typeof body.judgeId === 'string') {
+      if (body.decision !== 'approve' && body.decision !== 'reject') {
+        return NextResponse.json(
+          { error: 'Invalid decision. Expected "approve" or "reject".' },
+          { status: 400 }
+        );
+      }
       const decision = body.decision === 'approve' ? 'approved' : 'rejected';
       const [updated] = await db
         .update(judges)
@@ -232,7 +246,7 @@ export async function PATCH(request: NextRequest) {
       const tokenHash = hashJudgeToken(rawToken);
       const [updated] = await db
         .update(judges)
-        .set({ tokenHash, active: true, updatedAt: new Date() })
+        .set({ tokenHash, status: 'approved', active: true, updatedAt: new Date() })
         .where(eq(judges.id, body.judgeId))
         .returning({ id: judges.id });
 

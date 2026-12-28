@@ -35,6 +35,11 @@ export async function GET() {
 export async function PATCH(request: NextRequest) {
   try {
     const user = await requireRole('staff');
+    const activeEvent = await getActiveEvent({ bypassCache: true });
+    if (!activeEvent) {
+      return NextResponse.json({ error: 'No active event found' }, { status: 404 });
+    }
+
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object' || typeof body.ticketId !== 'string') {
       return NextResponse.json({ error: 'Ticket ID is required' }, { status: 400 });
@@ -53,7 +58,13 @@ export async function PATCH(request: NextRequest) {
           claimedAt: now,
           updatedAt: now,
         })
-        .where(and(eq(helpTickets.id, body.ticketId), eq(helpTickets.status, 'open')))
+        .where(
+          and(
+            eq(helpTickets.id, body.ticketId),
+            eq(helpTickets.eventId, activeEvent.id),
+            eq(helpTickets.status, 'open')
+          )
+        )
         .returning();
 
       if (!updated) {
@@ -78,6 +89,7 @@ export async function PATCH(request: NextRequest) {
         .where(
           and(
             eq(helpTickets.id, body.ticketId),
+            eq(helpTickets.eventId, activeEvent.id),
             inArray(helpTickets.status, ['open', 'claimed'])
           )
         )
@@ -100,7 +112,12 @@ export async function PATCH(request: NextRequest) {
           resolvedAt: null,
           updatedAt: now,
         })
-        .where(eq(helpTickets.id, body.ticketId))
+        .where(
+          and(
+            eq(helpTickets.id, body.ticketId),
+            eq(helpTickets.eventId, activeEvent.id)
+          )
+        )
         .returning();
 
       if (!updated) {

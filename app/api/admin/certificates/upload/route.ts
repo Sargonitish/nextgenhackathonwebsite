@@ -10,7 +10,10 @@ export async function POST(request: NextRequest) {
     await requireRole('admin');
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
-    const eventSlug = (formData.get('eventSlug') as string) || 'common';
+    const rawSlug = formData.get('eventSlug');
+    const sanitizedSlug =
+      typeof rawSlug === 'string' ? rawSlug.replace(/[^a-zA-Z0-9_-]/g, '') : '';
+    const safeSlug = sanitizedSlug || 'common';
 
     if (!file) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 });
@@ -27,7 +30,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const folder = `hackathon/${eventSlug.replace(/[^a-zA-Z0-9_-]/g, '')}/certificates`;
+    const folder = `hackathon/${safeSlug}/certificates`;
     const result = await uploadStreamToCloudinary(buffer, folder);
     return NextResponse.json({ url: result.url, publicId: result.publicId });
   } catch (error: any) {

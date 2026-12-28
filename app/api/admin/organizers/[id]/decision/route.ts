@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import crypto from 'crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, organizers } from '@/db';
 import { requireRole, hashPassword, getAuthErrorStatus } from '@/lib/auth';
 import { organizerDecisionSchema } from '@/lib/validators';
@@ -86,7 +86,9 @@ export async function POST(
           .update(organizers)
           .set({
             passwordHash: await hashPassword(tempPassword),
-            sessionVersion: (organizer.sessionVersion || 0) + 1,
+            sessionVersion: sql`${organizers.sessionVersion} + 1`,
+            failedAttempts: 0,
+            lockUntil: null,
             updatedAt: new Date(),
           })
           .where(eq(organizers.id, organizer.id));
@@ -120,10 +122,17 @@ export async function POST(
       console.warn('Cache revalidation warning:', e);
     }
 
+    const {
+      passwordHash: _ph,
+      submittedIp: _ip,
+      sessionVersion: _sv,
+      ...safeOrganizer
+    } = updatedRows[0];
+
     return NextResponse.json({
       success: true,
       message: `Organizer action "${action}" completed successfully.`,
-      organizer: withId(updatedRows[0]),
+      organizer: withId(safeOrganizer),
     });
   } catch (error: any) {
     const authErr = getAuthErrorStatus(error);

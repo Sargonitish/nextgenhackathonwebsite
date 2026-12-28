@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, judges } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { verifyPassword } from '@/lib/auth';
@@ -7,6 +7,7 @@ import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { hashJudgeToken, judgeLoginSchema, signJudgeSession } from '@/lib/judging';
+import { getTrustedClientIp, isSecureRequest } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +27,7 @@ function buildSuccessSessionResponse(
     },
   });
 
-  const isHttps = request.url.startsWith('https://');
+  const isHttps = isSecureRequest(request);
   response.cookies.set('judge_session', sessionJwt, {
     httpOnly: true,
     secure: isHttps,
@@ -72,10 +73,7 @@ function checkJudgeEligibility(judge: typeof judges.$inferSelect | undefined): {
 
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      request.headers.get('x-real-ip')?.trim() ||
-      '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const rl = await checkRateLimit(`judge-auth:ip:${ip}`, 30, 10 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(
@@ -132,11 +130,14 @@ export async function POST(request: NextRequest) {
 
       const match = await verifyPassword(parsed.data.password, judge.passwordHash);
       if (!match) {
-        const nextFailed = (judge.failedAttempts || 0) + 1;
-        const nextLock = nextFailed >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+        const lockUntilTime = new Date(Date.now() + 15 * 60 * 1000);
         await db
           .update(judges)
-          .set({ failedAttempts: nextFailed, lockUntil: nextLock, updatedAt: new Date() })
+          .set({
+            failedAttempts: sql`${judges.failedAttempts} + 1`,
+            lockUntil: sql`CASE WHEN ${judges.failedAttempts} + 1 >= 5 THEN ${lockUntilTime} ELSE ${judges.lockUntil} END`,
+            updatedAt: new Date(),
+          })
           .where(eq(judges.id, judge.id));
         return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 });
       }
@@ -229,11 +230,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Valid judge access token is required.' }, { status: 400 });
     }
 
+    const activeEvent = await getActiveEvent({ bypassCache: true });
+    if (!activeEvent) {
+      return NextResponse.json({ error: 'No active hackathon edition found.' }, { status: 404 });
+    }
+
     const tokenHash = hashJudgeToken(rawToken);
     const [judge] = await db
       .select()
       .from(judges)
-      .where(eq(judges.tokenHash, tokenHash))
+      .where(and(eq(judges.eventId, activeEvent.id), eq(judges.tokenHash, tokenHash)))
       .limit(1);
 
     if (!judge) {

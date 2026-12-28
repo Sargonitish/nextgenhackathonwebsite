@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
-import { db, judgeScores, teams } from '@/db';
+import { db, judgeScores, projectSubmissions, teams } from '@/db';
 import { resolveActiveJudge } from '@/lib/judgeAuth';
 import { computeWeightedTotalBps, normalizeJudgingConfig } from '@/lib/judging';
 
@@ -37,6 +37,40 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Team not found in this event' }, { status: 404 });
     }
 
+    if (team.paymentStatus !== 'free' && team.paymentStatus !== 'verified') {
+      return NextResponse.json(
+        { error: 'This team is not eligible for judging because payment is not verified.' },
+        { status: 403 }
+      );
+    }
+
+    if (config.requireCheckedIn && !team.checkedIn) {
+      return NextResponse.json(
+        { error: 'This team must be checked in before it can be scored.' },
+        { status: 403 }
+      );
+    }
+
+    if (config.requireSubmission) {
+      const [sub] = await db
+        .select({ id: projectSubmissions.id, isFinal: projectSubmissions.isFinal })
+        .from(projectSubmissions)
+        .where(
+          and(
+            eq(projectSubmissions.eventId, event.id),
+            eq(projectSubmissions.teamRecordId, team.id)
+          )
+        )
+        .limit(1);
+
+      if (!sub || !sub.isFinal) {
+        return NextResponse.json(
+          { error: 'This team has not submitted a final project yet.' },
+          { status: 403 }
+        );
+      }
+    }
+
     const allowedTracks = Array.isArray(judge.assignedTracks)
       ? judge.assignedTracks.map((t) => t.trim().toLowerCase()).filter(Boolean)
       : [];
@@ -68,29 +102,7 @@ export async function POST(request: NextRequest) {
     const weightedTotal = isConflict ? 0 : computeWeightedTotalBps(config.criteria, cleanScores);
     const now = new Date();
 
-    const [existing] = await db
-      .select()
-      .from(judgeScores)
-      .where(and(eq(judgeScores.judgeId, judge.id), eq(judgeScores.teamRecordId, team.id)))
-      .limit(1);
-
-    if (existing) {
-      const [updated] = await db
-        .update(judgeScores)
-        .set({
-          criteriaScores: cleanScores,
-          weightedTotal,
-          remarks,
-          isConflictOfInterest: isConflict,
-          updatedAt: now,
-        })
-        .where(eq(judgeScores.id, existing.id))
-        .returning();
-
-      return NextResponse.json({ success: true, score: updated });
-    }
-
-    const [inserted] = await db
+    const [saved] = await db
       .insert(judgeScores)
       .values({
         eventId: event.id,
@@ -103,9 +115,19 @@ export async function POST(request: NextRequest) {
         submittedAt: now,
         updatedAt: now,
       })
+      .onConflictDoUpdate({
+        target: [judgeScores.judgeId, judgeScores.teamRecordId],
+        set: {
+          criteriaScores: cleanScores,
+          weightedTotal,
+          remarks,
+          isConflictOfInterest: isConflict,
+          updatedAt: now,
+        },
+      })
       .returning();
 
-    return NextResponse.json({ success: true, score: inserted }, { status: 201 });
+    return NextResponse.json({ success: true, score: saved });
   } catch (err) {
     console.error('POST /api/judge/score error:', err);
     return NextResponse.json({ error: 'Failed to save score' }, { status: 500 });

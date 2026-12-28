@@ -3,12 +3,14 @@ import { eq, sql } from 'drizzle-orm';
 import { db, admins, loginLogs } from '@/db';
 import {
   requireRole,
+  comparePassword,
   signSetupTotp,
   verifySetupTotp,
   signSession,
   getAuthErrorStatus,
 } from '@/lib/auth';
 import { generateTotpSecret, getTotpKeyUri, generateQrDataUrl, verifyTotpCode } from '@/lib/totp';
+import { getTrustedClientIp, isSecureRequest } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,20 +41,44 @@ export async function POST(request: NextRequest) {
   try {
     const user = await requireRole('admin');
 
-    const body = await request.json();
-    const { code, setupToken } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid JSON request body' }, { status: 400 });
+    }
+    const { code, setupToken, currentPassword } = body as Record<string, unknown>;
 
-    if (!code || !setupToken) {
+    if (typeof currentPassword !== 'string' || !currentPassword) {
+      return NextResponse.json(
+        { error: 'Current password is required to reset 2FA' },
+        { status: 400 }
+      );
+    }
+
+    if (typeof code !== 'string' || !code || typeof setupToken !== 'string' || !setupToken) {
       return NextResponse.json(
         { error: 'Verification code and setup token are required' },
         { status: 400 }
       );
     }
 
-    const payload = await verifySetupTotp(setupToken);
-    if (!payload || !payload.secret) {
+    const adminRows = await db.select().from(admins).where(eq(admins.id, user.id)).limit(1);
+    const admin = adminRows[0];
+    if (!admin) {
+      return NextResponse.json({ error: 'Admin account not found' }, { status: 404 });
+    }
+
+    const isPasswordValid = await comparePassword(currentPassword, admin.passwordHash);
+    if (!isPasswordValid) {
       return NextResponse.json(
-        { error: 'Setup session expired. Please regenerate QR code.' },
+        { error: 'Current password is incorrect' },
+        { status: 400 }
+      );
+    }
+
+    const payload = await verifySetupTotp(setupToken);
+    if (!payload || !payload.secret || payload.username !== user.name) {
+      return NextResponse.json(
+        { error: 'Setup session expired or invalid. Please regenerate QR code.' },
         { status: 400 }
       );
     }
@@ -81,7 +107,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Admin account not found' }, { status: 404 });
     }
 
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const userAgent = request.headers.get('user-agent') || 'Unknown';
     await db
       .insert(loginLogs)
@@ -110,7 +136,7 @@ export async function POST(request: NextRequest) {
       message: '2FA Authenticator reset successfully! Use your new app profile for future logins.',
     });
 
-    const isHttps = request.url.startsWith('https://');
+    const isHttps = isSecureRequest(request);
     response.cookies.set('session', sessionToken, {
       httpOnly: true,
       secure: isHttps,

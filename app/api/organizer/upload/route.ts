@@ -54,9 +54,9 @@ export async function POST(request: NextRequest) {
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
-    const message = error instanceof Error ? error.message : 'Upload failed';
+    console.error('Organizer Upload Error:', error);
     return NextResponse.json(
-      { error: message || 'Upload failed' },
+      { error: 'Upload failed' },
       { status: 500 }
     );
   }

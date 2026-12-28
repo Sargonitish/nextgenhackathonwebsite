@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, asc, count, eq, gte, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gte, lt, ne, or, sql } from 'drizzle-orm';
 import { db, emailLogs, loginLogs, teamMembers, teams } from '@/db';
 import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { getMidnightIstDate, serializeTeamWithMembers } from '@/lib/dbHelpers';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
 import { isTicketAllowed } from '@/lib/payment';
+import { getTrustedClientIp } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 10;
@@ -45,7 +46,7 @@ export async function POST(
     }
 
     const existingRows = await db
-      .select({ emailStatus: teams.emailStatus })
+      .select({ emailStatus: teams.emailStatus, emailSendCount: teams.emailSendCount })
       .from(teams)
       .where(and(eq(teams.id, params.id), eq(teams.eventId, event.id)))
       .limit(1);
@@ -54,8 +55,14 @@ export async function POST(
       return NextResponse.json({ error: 'Team not found' }, { status: 404 });
     }
 
-    const restoreStatus = existingRows[0].emailStatus || 'not_sent';
+    const restoreStatus: 'not_sent' | 'sent' | 'failed' =
+      existingRows[0].emailStatus === 'queued'
+        ? existingRows[0].emailSendCount > 0
+          ? 'sent'
+          : 'not_sent'
+        : existingRows[0].emailStatus || 'not_sent';
 
+    const staleBefore = new Date(Date.now() - 2 * 60 * 1000);
     const lockedRows = await db
       .update(teams)
       .set({ emailStatus: 'queued', updatedAt: new Date() })
@@ -63,7 +70,10 @@ export async function POST(
         and(
           eq(teams.id, params.id),
           eq(teams.eventId, event.id),
-          ne(teams.emailStatus, 'queued')
+          or(
+            ne(teams.emailStatus, 'queued'),
+            and(eq(teams.emailStatus, 'queued'), lt(teams.updatedAt, staleBefore))
+          )
         )
       )
       .returning();
@@ -137,7 +147,7 @@ export async function POST(
           })
           .where(eq(teams.id, lockedTeam.id));
 
-        const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+        const ip = getTrustedClientIp(request);
         const userAgent = request.headers.get('user-agent') || '';
         await db
           .insert(loginLogs)

@@ -43,7 +43,11 @@ export async function GET(request: NextRequest) {
             .orderBy(desc(organizers.createdAt))
         : await db.select().from(organizers).orderBy(desc(organizers.createdAt));
 
-    return NextResponse.json({ organizers: withIds(rows) });
+    const safeRows = rows.map(
+      ({ passwordHash: _ph, submittedIp: _ip, sessionVersion: _sv, ...safe }) => safe
+    );
+
+    return NextResponse.json({ organizers: withIds(safeRows) });
   } catch (error: any) {
     const authErr = getAuthErrorStatus(error);
     if (authErr) {

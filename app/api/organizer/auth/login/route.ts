@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { eq, or } from 'drizzle-orm';
+import { eq, or, sql } from 'drizzle-orm';
 import { db, loginLogs, organizers } from '@/db';
 import { verifyPassword, signSession } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
+import { getTrustedClientIp, isSecureRequest } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const userAgent = request.headers.get('user-agent') || 'Unknown';
 
     const rateCheck = await checkRateLimit(`org-login:${ip}`, 30, 5 * 60 * 1000);
@@ -20,10 +21,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
-    const { usernameOrEmail, password } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json(
+        { error: 'Please enter your username/email and password' },
+        { status: 400 }
+      );
+    }
+    const { usernameOrEmail, password } = body as Record<string, unknown>;
 
-    if (!usernameOrEmail || !password) {
+    if (
+      typeof usernameOrEmail !== 'string' ||
+      !usernameOrEmail.trim() ||
+      typeof password !== 'string' ||
+      !password
+    ) {
       return NextResponse.json(
         { error: 'Please enter your username/email and password' },
         { status: 400 }
@@ -62,11 +74,14 @@ export async function POST(request: NextRequest) {
 
     const isMatch = await verifyPassword(password, organizer.passwordHash);
     if (!isMatch) {
-      const nextFailed = (organizer.failedAttempts || 0) + 1;
-      const nextLock = nextFailed >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+      const lockUntilTime = new Date(Date.now() + 15 * 60 * 1000);
       await db
         .update(organizers)
-        .set({ failedAttempts: nextFailed, lockUntil: nextLock, updatedAt: new Date() })
+        .set({
+          failedAttempts: sql`${organizers.failedAttempts} + 1`,
+          lockUntil: sql`CASE WHEN ${organizers.failedAttempts} + 1 >= 5 THEN ${lockUntilTime} ELSE ${organizers.lockUntil} END`,
+          updatedAt: new Date(),
+        })
         .where(eq(organizers.id, organizer.id));
 
       await db.insert(loginLogs).values({
@@ -149,7 +164,7 @@ export async function POST(request: NextRequest) {
       message: 'Welcome back! Redirecting to Organizer Portal...',
     });
 
-    const isHttps = request.url.startsWith('https://');
+    const isHttps = isSecureRequest(request);
 
     response.cookies.set('session', sessionToken, {
       httpOnly: true,
