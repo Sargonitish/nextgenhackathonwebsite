@@ -5,15 +5,14 @@ import { getActiveEvent } from '@/lib/activeEvent';
 import { hashPassword } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { judgeSignupSchema, normalizeJudgingConfig } from '@/lib/judging';
+import { unwrapPgError } from '@/lib/dbHelpers';
+import { getTrustedClientIp } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      request.headers.get('x-real-ip')?.trim() ||
-      '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const rl = await checkRateLimit(`judge-signup:ip:${ip}`, 15, 10 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(
@@ -105,6 +104,13 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
+    const pgErr = unwrapPgError(err);
+    if (pgErr.code === '23505') {
+      return NextResponse.json(
+        { error: 'A judge account with this email already exists. Please sign in at /judge/login.' },
+        { status: 409 }
+      );
+    }
     console.error('POST /api/judge/signup error:', err);
     return NextResponse.json({ error: 'Failed to register judge account' }, { status: 500 });
   }

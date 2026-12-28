@@ -11,7 +11,8 @@ export async function GET(request: NextRequest) {
     await requireRole('admin');
 
     const { searchParams } = new URL(request.url);
-    const limit = Math.min(100, Math.max(10, parseInt(searchParams.get('limit') || '50', 10)));
+    const rawLimit = parseInt(searchParams.get('limit') || '50', 10);
+    const limit = Math.min(100, Math.max(10, Number.isFinite(rawLimit) ? rawLimit : 50));
 
     const logs = await db
       .select()
@@ -25,8 +26,9 @@ export async function GET(request: NextRequest) {
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
+    console.error('GET /api/admin/security/logs error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to fetch security logs' },
+      { error: 'Failed to fetch security logs' },
       { status: 500 }
     );
   }

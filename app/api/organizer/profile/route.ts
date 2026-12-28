@@ -9,8 +9,36 @@ import {
   getAuthErrorStatus,
 } from '@/lib/auth';
 import { organizerChangePasswordSchema } from '@/lib/validators';
+import { isSecureRequest } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
+
+function validatePhotoUrl(
+  raw: unknown
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === null || raw === '') {
+    return { ok: true, value: null };
+  }
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'Photo URL must be a string or null' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, value: null };
+  }
+  if (trimmed.length > 1000) {
+    return { ok: false, error: 'Photo URL is too long' };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') {
+      return { ok: false, error: 'Photo URL must use https://' };
+    }
+    return { ok: true, value: trimmed };
+  } catch {
+    return { ok: false, error: 'Photo URL must be a valid https:// URL' };
+  }
+}
 
 export async function GET() {
   try {
@@ -46,8 +74,8 @@ export async function GET() {
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
-    const message = error instanceof Error ? error.message : 'Server error';
-    return NextResponse.json({ error: message || 'Server error' }, { status: 500 });
+    console.error('GET /api/organizer/profile error:', error);
+    return NextResponse.json({ error: 'Failed to load profile' }, { status: 500 });
   }
 }
 
@@ -56,8 +84,11 @@ export async function PATCH(request: NextRequest) {
     const user = await requireRole('organizer');
     const organizer = user.organizerDoc!;
 
-    const body = await request.json();
-    const { name, phone, photoUrl, currentPassword, newPassword } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid JSON request body' }, { status: 400 });
+    }
+    const { name, phone, photoUrl, currentPassword, newPassword } = body as Record<string, unknown>;
 
     const rows = await db
       .select()
@@ -73,21 +104,35 @@ export async function PATCH(request: NextRequest) {
       updatedAt: new Date(),
     };
 
-    if (name && typeof name === 'string' && name.trim()) {
-      updates.name = name.trim();
-    }
-    if (phone && typeof phone === 'string' && phone.trim()) {
-      const cleanPhone = phone.trim().replace(/\D/g, '');
-      if (cleanPhone.length !== 10) {
-        return NextResponse.json(
-          { error: 'Phone must be a valid 10-digit number' },
-          { status: 400 }
-        );
+    if (name !== undefined) {
+      if (typeof name !== 'string') {
+        return NextResponse.json({ error: 'Name must be a string' }, { status: 400 });
       }
-      updates.phone = cleanPhone;
+      if (name.trim()) {
+        updates.name = name.trim();
+      }
+    }
+    if (phone !== undefined) {
+      if (typeof phone !== 'string') {
+        return NextResponse.json({ error: 'Phone must be a string' }, { status: 400 });
+      }
+      if (phone.trim()) {
+        const cleanPhone = phone.trim().replace(/\D/g, '');
+        if (cleanPhone.length !== 10) {
+          return NextResponse.json(
+            { error: 'Phone must be a valid 10-digit number' },
+            { status: 400 }
+          );
+        }
+        updates.phone = cleanPhone;
+      }
     }
     if (photoUrl !== undefined) {
-      updates.photoUrl = photoUrl;
+      const checkedPhoto = validatePhotoUrl(photoUrl);
+      if (!checkedPhoto.ok) {
+        return NextResponse.json({ error: checkedPhoto.error }, { status: 400 });
+      }
+      updates.photoUrl = checkedPhoto.value;
     }
 
     let passwordUpdated = false;
@@ -154,7 +199,7 @@ export async function PATCH(request: NextRequest) {
         },
         '12h'
       );
-      const isHttps = request.url.startsWith('https://');
+      const isHttps = isSecureRequest(request);
       response.cookies.set('session', sessionToken, {
         httpOnly: true,
         secure: isHttps,
@@ -170,7 +215,7 @@ export async function PATCH(request: NextRequest) {
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
     }
-    const message = error instanceof Error ? error.message : 'Server error';
-    return NextResponse.json({ error: message || 'Server error' }, { status: 500 });
+    console.error('PATCH /api/organizer/profile error:', error);
+    return NextResponse.json({ error: 'Failed to update profile' }, { status: 500 });
   }
 }

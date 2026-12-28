@@ -1,14 +1,37 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, sql } from 'drizzle-orm';
 import { db, admins, events } from '@/db';
 import { generateTotpSecret, getTotpKeyUri, generateQrDataUrl, verifyTotpCode } from '@/lib/totp';
 import { hashPassword, signSetupTotp, verifySetupTotp, signSession } from '@/lib/auth';
 import { adminSetupSchema } from '@/lib/validators';
+import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp, isSecureRequest } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
+function isValidSetupKey(provided: string | null, expected: string): boolean {
+  if (!provided) return false;
+  const providedBuf = Buffer.from(provided, 'utf8');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  if (providedBuf.length !== expectedBuf.length) {
+    crypto.timingSafeEqual(expectedBuf, expectedBuf);
+    return false;
+  }
+  return crypto.timingSafeEqual(providedBuf, expectedBuf);
+}
+
 export async function GET(request: NextRequest) {
   try {
+    const ip = getTrustedClientIp(request);
+    const rateCheck = await checkRateLimit(`admin-setup:${ip}`, 10, 15 * 60 * 1000);
+    if (!rateCheck.allowed) {
+      return NextResponse.json(
+        { error: 'Too many setup attempts. Please wait before trying again.' },
+        { status: 429 }
+      );
+    }
+
     const countRows = await db.select({ value: count() }).from(admins);
     if (Number(countRows[0]?.value ?? 0) > 0) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -16,9 +39,8 @@ export async function GET(request: NextRequest) {
 
     const requiredKey = process.env.ADMIN_SETUP_KEY;
     if (requiredKey) {
-      const providedKey =
-        request.headers.get('x-setup-key') || new URL(request.url).searchParams.get('key');
-      if (providedKey !== requiredKey) {
+      const providedKey = request.headers.get('x-setup-key');
+      if (!isValidSetupKey(providedKey, requiredKey)) {
         return NextResponse.json({ error: 'Setup key required' }, { status: 403 });
       }
     }
@@ -42,7 +64,7 @@ export async function GET(request: NextRequest) {
       secretBase32: secret,
     });
 
-    const isHttps = request.url.startsWith('https://');
+    const isHttps = isSecureRequest(request);
 
     response.cookies.set('setup_totp', setupToken, {
       httpOnly: true,
@@ -61,18 +83,31 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const ip = getTrustedClientIp(request);
+    const rateCheck = await checkRateLimit(`admin-setup:${ip}`, 10, 15 * 60 * 1000);
+    if (!rateCheck.allowed) {
+      return NextResponse.json(
+        { error: 'Too many setup attempts. Please wait before trying again.' },
+        { status: 429 }
+      );
+    }
+
     const countRows = await db.select({ value: count() }).from(admins);
     if (Number(countRows[0]?.value ?? 0) > 0) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
-    const body = await request.json();
     const requiredKey = process.env.ADMIN_SETUP_KEY;
     if (requiredKey) {
-      const providedKey = request.headers.get('x-setup-key') || body.setupKey;
-      if (providedKey !== requiredKey) {
+      const providedKey = request.headers.get('x-setup-key');
+      if (!isValidSetupKey(providedKey, requiredKey)) {
         return NextResponse.json({ error: 'Invalid or missing ADMIN_SETUP_KEY' }, { status: 403 });
       }
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid JSON request body' }, { status: 400 });
     }
 
     const validation = adminSetupSchema.safeParse(body);
@@ -111,17 +146,28 @@ export async function POST(request: NextRequest) {
 
     const passwordHash = await hashPassword(password);
 
-    const inserted = await db
-      .insert(admins)
-      .values({
-        username: username.toLowerCase().trim(),
-        passwordHash,
-        totpSecret: setupPayload.secret,
-        totpEnabled: true,
-        failedAttempts: 0,
-      })
-      .returning();
-    const newAdmin = inserted[0];
+    const newAdmin = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(739184621)`);
+      const lockedCountRows = await tx.select({ value: count() }).from(admins);
+      if (Number(lockedCountRows[0]?.value ?? 0) > 0) {
+        return null;
+      }
+      const inserted = await tx
+        .insert(admins)
+        .values({
+          username: username.toLowerCase().trim(),
+          passwordHash,
+          totpSecret: setupPayload.secret,
+          totpEnabled: true,
+          failedAttempts: 0,
+        })
+        .returning();
+      return inserted[0] ?? null;
+    });
+
+    if (!newAdmin) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
 
     const sessionToken = await signSession(
       {
@@ -138,9 +184,15 @@ export async function POST(request: NextRequest) {
       message: 'Admin account created successfully.',
     });
 
-    const isHttps = request.url.startsWith('https://');
+    const isHttps = isSecureRequest(request);
 
-    response.cookies.delete('setup_totp');
+    response.cookies.set('setup_totp', '', {
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 0,
+    });
     response.cookies.set('session', sessionToken, {
       httpOnly: true,
       secure: isHttps,

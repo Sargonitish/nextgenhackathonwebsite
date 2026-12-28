@@ -6,15 +6,13 @@ import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp, isSecureRequest } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get('x-vercel-forwarded-for')?.split(',')[0].trim() ||
-      request.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
-      '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const userAgent = request.headers.get('user-agent') || 'Unknown';
 
     const rateCheck = await checkRateLimit(`org-google-login:${ip}`, 30, 5 * 60 * 1000);
@@ -181,7 +179,7 @@ export async function POST(request: NextRequest) {
       message: 'Welcome back! Redirecting to Organizer Portal...',
     });
 
-    const isHttps = request.url.startsWith('https://');
+    const isHttps = isSecureRequest(request);
     response.cookies.set('session', sessionToken, {
       httpOnly: true,
       secure: isHttps,

@@ -38,10 +38,18 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/certificates-admin') ||
     pathname.startsWith('/judging-admin') ||
     pathname.startsWith('/api/admin');
+  const isStaffPath =
+    pathname === '/checkin' ||
+    pathname.startsWith('/checkin/') ||
+    pathname.startsWith('/api/staff') ||
+    pathname === '/api/organizer/help-tickets' ||
+    pathname.startsWith('/api/organizer/help-tickets/');
   const isOrganizerPath =
-    (pathname.startsWith('/organizer') && !pathname.startsWith('/organizer/login') && !pathname.startsWith('/organizer/signup')) ||
-    pathname.startsWith('/api/organizer');
-  const isStaffPath = pathname === '/checkin' || pathname.startsWith('/checkin/') || pathname.startsWith('/api/staff');
+    !isStaffPath &&
+    ((pathname.startsWith('/organizer') &&
+      !pathname.startsWith('/organizer/login') &&
+      !pathname.startsWith('/organizer/signup')) ||
+      pathname.startsWith('/api/organizer'));
 
   if (!isAdminPath && !isOrganizerPath && !isStaffPath) {
     return NextResponse.next();
@@ -73,20 +81,20 @@ export async function middleware(request: NextRequest) {
       return NextResponse.next();
     }
 
-    if (isOrganizerPath) {
-      if (session.role !== 'organizer') {
+    if (isStaffPath) {
+      if (session.role !== 'admin' && session.role !== 'organizer') {
         if (pathname.startsWith('/api/')) {
-          return NextResponse.json({ error: 'Forbidden: Organizer access required' }, { status: 403 });
+          return NextResponse.json({ error: 'Forbidden: Staff access required' }, { status: 403 });
         }
         return NextResponse.redirect(new URL(`/organizer/login?next=${encodeURIComponent(pathname)}`, request.url));
       }
       return NextResponse.next();
     }
 
-    if (isStaffPath) {
-      if (session.role !== 'admin' && session.role !== 'organizer') {
+    if (isOrganizerPath) {
+      if (session.role !== 'organizer') {
         if (pathname.startsWith('/api/')) {
-          return NextResponse.json({ error: 'Forbidden: Staff access required' }, { status: 403 });
+          return NextResponse.json({ error: 'Forbidden: Organizer access required' }, { status: 403 });
         }
         return NextResponse.redirect(new URL(`/organizer/login?next=${encodeURIComponent(pathname)}`, request.url));
       }

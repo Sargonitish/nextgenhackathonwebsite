@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, or } from 'drizzle-orm';
 import { db, events, judges } from '@/db';
-import { requireRole } from './auth';
+import { getAuthErrorStatus, requireRole } from './auth';
 import { getActiveEvent } from './activeEvent';
 import { verifyJudgeSession } from './judging';
 
@@ -52,8 +52,18 @@ export async function resolveActiveJudge(
   }
 
   // 2. Fallback: approved Organizer with judgeProjects permission
+  let orgUser;
   try {
-    const orgUser = await requireRole('organizer');
+    orgUser = await requireRole('organizer');
+  } catch (error) {
+    const authErr = getAuthErrorStatus(error);
+    if (authErr && authErr.status !== 401) {
+      return { ok: false, status: authErr.status, error: authErr.message };
+    }
+    return { ok: false, status: 401, error: 'Judge authentication required.' };
+  }
+
+  try {
     const organizer = orgUser.organizerDoc;
     if (!organizer || organizer.status !== 'approved') {
       return { ok: false, status: 403, error: 'Organizer account is not approved.' };
@@ -78,6 +88,9 @@ export async function resolveActiveJudge(
       .limit(1);
 
     if (existingOrgJudge) {
+      if (!existingOrgJudge.active || existingOrgJudge.status !== 'approved') {
+        return { ok: false, status: 403, error: 'Judge access is pending or revoked.' };
+      }
       return {
         ok: true,
         actor: { authMode: 'organizer', judge: existingOrgJudge, event: activeEvent },
@@ -94,6 +107,18 @@ export async function resolveActiveJudge(
       : [];
 
     if (existingByEmail) {
+      if (
+        existingByEmail.status === 'rejected' ||
+        existingByEmail.status === 'suspended' ||
+        !existingByEmail.active
+      ) {
+        return {
+          ok: false,
+          status: 403,
+          error: 'Judge access for this email has been revoked or suspended.',
+        };
+      }
+
       const [linked] = await db
         .update(judges)
         .set({
@@ -125,13 +150,42 @@ export async function resolveActiveJudge(
         status: 'approved',
         active: true,
       })
+      .onConflictDoNothing()
       .returning();
+
+    if (provisioned) {
+      return {
+        ok: true,
+        actor: { authMode: 'organizer', judge: provisioned, event: activeEvent },
+      };
+    }
+
+    const [reselected] = await db
+      .select()
+      .from(judges)
+      .where(
+        and(
+          eq(judges.eventId, activeEvent.id),
+          normalizedEmail
+            ? or(eq(judges.organizerId, organizer.id), eq(judges.email, normalizedEmail))
+            : eq(judges.organizerId, organizer.id)
+        )
+      )
+      .limit(1);
+
+    if (!reselected) {
+      return { ok: false, status: 500, error: 'Failed to provision judge profile.' };
+    }
+    if (!reselected.active || reselected.status !== 'approved') {
+      return { ok: false, status: 403, error: 'Judge access is pending or revoked.' };
+    }
 
     return {
       ok: true,
-      actor: { authMode: 'organizer', judge: provisioned, event: activeEvent },
+      actor: { authMode: 'organizer', judge: reselected, event: activeEvent },
     };
-  } catch {
-    return { ok: false, status: 401, error: 'Judge authentication required.' };
+  } catch (err) {
+    console.error('resolveActiveJudge organizer fallback error:', err);
+    return { ok: false, status: 500, error: 'Failed to verify judge access.' };
   }
 }

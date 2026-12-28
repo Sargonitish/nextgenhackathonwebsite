@@ -6,12 +6,14 @@ import { hashPassword } from '@/lib/auth';
 import { organizerSignupSchema } from '@/lib/validators';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { sendOrganizerSignupAlert } from '@/lib/mailer';
+import { unwrapPgError } from '@/lib/dbHelpers';
+import { getTrustedClientIp } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ip = getTrustedClientIp(request);
 
     const rateCheck = await checkRateLimit(`org-signup:${ip}`, 5, 60 * 60 * 1000);
     if (!rateCheck.allowed) {
@@ -142,10 +144,17 @@ export async function POST(request: NextRequest) {
       success: true,
       message: 'Request submitted! You can log in once the admin approves your request.',
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const pgErr = unwrapPgError(error);
+    if (pgErr.code === '23505') {
+      return NextResponse.json(
+        { error: 'An organizer account with this username or email already exists.' },
+        { status: 409 }
+      );
+    }
     console.error('Organizer signup error:', error);
     return NextResponse.json(
-      { error: error?.message || 'Failed to submit organizer application' },
+      { error: 'Failed to submit organizer application' },
       { status: 500 }
     );
   }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { db, events, teamMembers, teams } from '@/db';
 import { requireRole, getAuthErrorStatus } from '@/lib/auth';
@@ -226,6 +227,11 @@ export async function DELETE(
     if (!team) {
       return NextResponse.json({ error: 'Team not found' }, { status: 404 });
     }
+
+    try {
+      revalidatePath('/');
+      revalidatePath('/certificate');
+    } catch {}
 
     return NextResponse.json({
       success: true,

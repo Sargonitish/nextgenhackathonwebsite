@@ -97,7 +97,14 @@ export async function POST(request: NextRequest) {
 
       case 'schedule':
         if (scheduledStart) {
-          timer.scheduledStart = new Date(scheduledStart).toISOString();
+          const parsedDate = new Date(scheduledStart);
+          if (Number.isNaN(parsedDate.getTime())) {
+            return NextResponse.json(
+              { error: 'Invalid scheduledStart date format.' },
+              { status: 400 }
+            );
+          }
+          timer.scheduledStart = parsedDate.toISOString();
         }
         if (value && value > 0) {
           timer.durationMs = value;

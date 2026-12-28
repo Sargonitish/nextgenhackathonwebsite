@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, admins, loginLogs } from '@/db';
 import { verifyPassword, signPreAuth } from '@/lib/auth';
 import { adminLoginSchema } from '@/lib/validators';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp, isSecureRequest } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const userAgent = request.headers.get('user-agent') || 'Unknown';
 
     const rateCheck = await checkRateLimit(`login:ip:${ip}`, 10, 5 * 60 * 1000);
@@ -55,11 +56,14 @@ export async function POST(request: NextRequest) {
 
     const isPasswordValid = await verifyPassword(password, admin.passwordHash);
     if (!isPasswordValid) {
-      const nextFailed = (admin.failedAttempts || 0) + 1;
-      const nextLock = nextFailed >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+      const lockUntilTime = new Date(Date.now() + 15 * 60 * 1000);
       await db
         .update(admins)
-        .set({ failedAttempts: nextFailed, lockUntil: nextLock, updatedAt: new Date() })
+        .set({
+          failedAttempts: sql`${admins.failedAttempts} + 1`,
+          lockUntil: sql`CASE WHEN ${admins.failedAttempts} + 1 >= 5 THEN ${lockUntilTime} ELSE ${admins.lockUntil} END`,
+          updatedAt: new Date(),
+        })
         .where(eq(admins.id, admin.id));
 
       await db.insert(loginLogs).values({
@@ -82,7 +86,7 @@ export async function POST(request: NextRequest) {
       message: 'Password accepted. Enter your 2FA code.',
     });
 
-    const isHttps = request.url.startsWith('https://');
+    const isHttps = isSecureRequest(request);
 
     response.cookies.set('pre_auth', preAuthToken, {
       httpOnly: true,

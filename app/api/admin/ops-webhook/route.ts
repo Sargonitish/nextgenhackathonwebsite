@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 import { db, events } from '@/db';
 import { getAuthErrorStatus, requireRole } from '@/lib/auth';
+import { invalidateActiveEventCache } from '@/lib/activeEvent';
 import {
   normalizeOpsWebhookConfig,
   postOpsWebhook,
@@ -77,6 +78,8 @@ export async function PATCH(request: NextRequest) {
       .update(events)
       .set({ settings: nextSettings, updatedAt: new Date() })
       .where(eq(events.id, event.id));
+
+    invalidateActiveEventCache();
 
     return NextResponse.json({ success: true, config: nextConfig });
   } catch (error: unknown) {
