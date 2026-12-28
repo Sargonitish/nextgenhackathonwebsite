@@ -477,11 +477,15 @@ function RegisterSuccessContent() {
     setLiveEnabled(shouldPollPending);
   }, [shouldPollPending, setLiveEnabled]);
 
-  const copyTeamId = () => {
-    navigator.clipboard.writeText(teamId);
-    setCopied(true);
-    toast.success('Team ID copied to clipboard');
-    setTimeout(() => setCopied(false), 2000);
+  const copyTeamId = async () => {
+    try {
+      await navigator.clipboard.writeText(teamId);
+      setCopied(true);
+      toast.success('Team ID copied to clipboard');
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error('Failed to copy Team ID');
+    }
   };
 
   const downloadQr = () => {

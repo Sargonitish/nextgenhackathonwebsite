@@ -96,6 +96,7 @@ export default function MemberCard({
       <div className="px-5 py-4 flex items-center justify-between gap-3 border-b border-line/80">
         <div className="flex items-center gap-3.5 min-w-0">
           {isLeader && verifiedLeader?.avatar ? (
+            /* eslint-disable-next-line @next/next/no-img-element -- external Google avatar URL */
             <img
               src={verifiedLeader.avatar}
               alt=""

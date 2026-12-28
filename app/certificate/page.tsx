@@ -20,7 +20,13 @@ import GoogleSignInButton, {
 import CertificateCanvas from '@/components/shared/CertificateCanvas';
 import { useStudentAuth } from '@/context/StudentAuthContext';
 
-export const dynamic = 'force-dynamic';
+function extractVerifyToken(verifyUrl: string): string {
+  try {
+    return new URL(verifyUrl).searchParams.get('token') || '';
+  } catch {
+    return '';
+  }
+}
 
 interface PublicCertEvent {
   id: string;
@@ -594,7 +600,7 @@ function CertificatePortalContent() {
                     ) : (
                       <Link
                         href={`/verify/${encodeURIComponent(result.certificate.certId)}?token=${encodeURIComponent(
-                          new URL(result.verifyUrl).searchParams.get('token') || ''
+                          extractVerifyToken(result.verifyUrl)
                         )}`}
                         target="_blank"
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-rule font-mono text-[11px] text-offwhite hover:border-signal"

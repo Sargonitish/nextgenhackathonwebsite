@@ -38,6 +38,13 @@ export default function GoogleSignInButton({
   const [gsiReady, setGsiReady] = useState(false);
   const [useBetterAuth, setUseBetterAuth] = useState(false);
   const buttonContainerRef = useRef<HTMLDivElement>(null);
+  const onSuccessRef = useRef(onSuccess);
+  const onErrorRef = useRef(onError);
+
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+    onErrorRef.current = onError;
+  }, [onSuccess, onError]);
 
   useEffect(() => {
     let active = true;
@@ -77,7 +84,7 @@ export default function GoogleSignInButton({
             if (!token) {
               const err = 'No credentials received from Google';
               setErrorMessage(err);
-              onError?.(err);
+              onErrorRef.current?.(err);
               return;
             }
 
@@ -98,7 +105,7 @@ export default function GoogleSignInButton({
                 throw new Error(data.error || 'Failed to verify Google token');
               }
 
-              onSuccess({
+              onSuccessRef.current({
                 googleId: data.user.googleId,
                 email: data.user.email,
                 name: data.user.name,
@@ -108,7 +115,7 @@ export default function GoogleSignInButton({
             } catch (err: any) {
               const msg = err.message || 'Google verification failed';
               setErrorMessage(msg);
-              onError?.(msg);
+              onErrorRef.current?.(msg);
             } finally {
               setLoading(false);
             }
@@ -141,26 +148,38 @@ export default function GoogleSignInButton({
       script.src = 'https://accounts.google.com/gsi/client';
       script.async = true;
       script.defer = true;
-      script.onload = initializeGsi;
+      script.addEventListener('load', initializeGsi);
       document.body.appendChild(script);
     } else if (window.google?.accounts?.id) {
       initializeGsi();
+    } else {
+      script.addEventListener('load', initializeGsi);
     }
-  }, [clientId, onSuccess, onError]);
+
+    return () => {
+      script?.removeEventListener('load', initializeGsi);
+    };
+  }, [clientId]);
 
   const handleBetterAuthSignIn = async () => {
     setLoading(true);
     setErrorMessage(null);
     try {
-      await authClient.signIn.social({
+      const res = await authClient.signIn.social({
         provider: 'google',
         callbackURL: callbackURL || window.location.href,
         errorCallbackURL: '/auth/error',
       });
+      if (res?.error) {
+        const msg = res.error.message || 'Google sign-in failed.';
+        setErrorMessage(msg);
+        onErrorRef.current?.(msg);
+        setLoading(false);
+      }
     } catch (err: any) {
       const msg = err?.message || 'Google sign-in failed.';
       setErrorMessage(msg);
-      if (onError) onError(msg);
+      onErrorRef.current?.(msg);
       setLoading(false);
     }
   };
@@ -193,7 +212,7 @@ export default function GoogleSignInButton({
       </div>
 
       {/* Notice if Google Client ID is missing */}
-      {isConfigured === false && (
+      {!useBetterAuth && isConfigured === false && (
         <div className="p-3 border border-yellow/30 bg-yellow/5 font-mono text-[11px] text-offwhite/80 flex items-start gap-2">
           <span className="text-yellow font-bold">[INFO]</span>
           <div>

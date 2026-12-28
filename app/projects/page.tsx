@@ -1,14 +1,16 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  AlertTriangle,
   Clock,
   FileText,
   FolderGit2,
   Globe,
   Home,
   Loader2,
+  RefreshCw,
   Search,
   Trophy,
   Video,
@@ -24,17 +26,35 @@ interface ProjectsResponse {
 
 export default function PublicProjectsShowcasePage() {
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [data, setData] = useState<ProjectsResponse | null>(null);
   const [selectedTrack, setSelectedTrack] = useState('all');
   const [search, setSearch] = useState('');
 
-  useEffect(() => {
-    fetch('/api/public/projects', { cache: 'no-store' })
-      .then((res) => res.json())
-      .then((json: ProjectsResponse) => setData(json))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+  const loadProjects = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await fetch('/api/public/projects', { cache: 'no-store' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setLoadError(
+          (typeof json?.error === 'string' && json.error) ||
+            `Failed to load project gallery (HTTP ${res.status})`
+        );
+        return;
+      }
+      setData(json as ProjectsResponse);
+    } catch {
+      setLoadError('Network error while loading the project gallery. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadProjects();
+  }, [loadProjects]);
 
   const filteredProjects = useMemo(() => {
     const items = data?.projects || [];
@@ -92,6 +112,29 @@ export default function PublicProjectsShowcasePage() {
             <Loader2 className="w-4 h-4 animate-spin text-signal" aria-hidden="true" />
             <span>Loading project gallery...</span>
           </div>
+        ) : loadError ? (
+          <section
+            role="alert"
+            className="border border-red-500/40 bg-red-500/10 p-8 text-center space-y-4"
+          >
+            <div className="w-12 h-12 mx-auto border border-red-500/40 bg-red-500/10 flex items-center justify-center text-red-300">
+              <AlertTriangle className="w-6 h-6" aria-hidden="true" />
+            </div>
+            <h2 className="font-display text-2xl font-bold text-offwhite">
+              Could Not Load Project Gallery
+            </h2>
+            <p className="font-mono text-xs text-offwhite/80 max-w-md mx-auto">{loadError}</p>
+            <div className="flex justify-center pt-2">
+              <button
+                type="button"
+                onClick={loadProjects}
+                className="min-h-[42px] px-5 bg-signal text-[#0A0B0F] font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Retry</span>
+              </button>
+            </div>
+          </section>
         ) : !data?.published ? (
           <section className="border border-rule bg-[#12141C] p-10 text-center space-y-4">
             <div className="w-12 h-12 mx-auto border border-signal/40 bg-signal/10 flex items-center justify-center text-signal">

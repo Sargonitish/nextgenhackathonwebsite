@@ -50,23 +50,22 @@ export function SwissSponsorsGallery({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 border-t border-l border-rule">
               {sortedSponsors.map((sponsor, idx) => {
-                const href = sponsor.websiteUrl || sponsor.website || '#';
-                return (
-                  <a
-                    key={sponsor._id || idx}
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group flex flex-col justify-between gap-5 p-6 sm:p-8 border-r border-b border-rule bg-paper-2/50 hover:bg-paper-2 transition-colors motion-reduce:transition-none min-h-[168px]"
-                  >
+                const rawHref = (sponsor.websiteUrl || sponsor.website || '').trim();
+                const href = rawHref && rawHref !== '#' ? rawHref : '';
+                const cardClass =
+                  'group flex flex-col justify-between gap-5 p-6 sm:p-8 border-r border-b border-rule bg-paper-2/50 hover:bg-paper-2 transition-colors motion-reduce:transition-none min-h-[168px]';
+                const content = (
+                  <>
                     <div className="flex items-center justify-between gap-4">
                       <span className="font-sans text-sm font-medium text-signal">
                         {sponsor.tier || 'Partner'}
                       </span>
-                      <ArrowUpRight
-                        className="w-5 h-5 text-muted group-hover:text-signal motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5 transition-transform motion-reduce:transition-none shrink-0"
-                        aria-hidden="true"
-                      />
+                      {href ? (
+                        <ArrowUpRight
+                          className="w-5 h-5 text-muted group-hover:text-signal motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5 transition-transform motion-reduce:transition-none shrink-0"
+                          aria-hidden="true"
+                        />
+                      ) : null}
                     </div>
 
                     <div className="flex items-center gap-4">
@@ -86,7 +85,23 @@ export function SwissSponsorsGallery({
                         {sponsor.name}
                       </span>
                     </div>
+                  </>
+                );
+
+                return href ? (
+                  <a
+                    key={sponsor._id || idx}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cardClass}
+                  >
+                    {content}
                   </a>
+                ) : (
+                  <div key={sponsor._id || idx} className={cardClass}>
+                    {content}
+                  </div>
                 );
               })}
             </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Clock, Home, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -21,6 +21,7 @@ export default function PriorityWaitlistPage() {
   const [memberCount, setMemberCount] = useState(2);
   const [submitting, setSubmitting] = useState(false);
   const [joined, setJoined] = useState(false);
+  const prefilledLeaderNameRef = useRef(false);
 
   useEffect(() => {
     fetch('/api/public/site', { cache: 'no-store' })
@@ -35,12 +36,18 @@ export default function PriorityWaitlistPage() {
   }, []);
 
   useEffect(() => {
-    if (user?.name && !leaderName) setLeaderName(user.name);
-  }, [user?.name, leaderName]);
+    if (user?.name && !prefilledLeaderNameRef.current) {
+      prefilledLeaderNameRef.current = true;
+      setLeaderName((prev) => prev || user.name);
+    }
+  }, [user?.name]);
 
   const handleGoogleSuccess = async (gUser: GoogleVerifiedUser) => {
     await login(gUser);
-    if (gUser.name && !leaderName) setLeaderName(gUser.name);
+    if (gUser.name && !prefilledLeaderNameRef.current) {
+      prefilledLeaderNameRef.current = true;
+      setLeaderName((prev) => prev || gUser.name);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

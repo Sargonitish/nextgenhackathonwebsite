@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { computeTimerView, TimerState, TimerView } from '@/lib/timer';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -94,7 +94,7 @@ export default function FlipCountdown({
   );
 
   // Fetch updated timer from server
-  const fetchTimer = async () => {
+  const fetchTimer = useCallback(async () => {
     try {
       const url = eventId ? `/api/public/timer?event=${eventId}` : '/api/public/timer';
       const res = await fetch(url);
@@ -110,7 +110,7 @@ export default function FlipCountdown({
     } catch (err) {
       console.error('Failed to sync timer:', err);
     }
-  };
+  }, [eventId]);
 
   useEffect(() => {
     fetchTimer();
@@ -126,7 +126,7 @@ export default function FlipCountdown({
       clearInterval(pollInterval);
       window.removeEventListener('focus', handleFocus);
     };
-  }, [eventId]);
+  }, [fetchTimer]);
 
   useEffect(() => {
     if (initialTimer) {

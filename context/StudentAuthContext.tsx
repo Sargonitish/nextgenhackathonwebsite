@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { authClient } from '@/lib/betterAuthClient';
 
 export interface StudentUser {
@@ -187,15 +187,18 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
     }
   }, [betterSession, checkTicketForUser]);
 
-  const login = async (userData: StudentUser): Promise<StudentTicket | null> => {
-    setAuthExpired(false);
-    setUser(userData);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(userData));
-    const t = await checkTicketForUser(userData);
-    return t;
-  };
+  const login = useCallback(
+    async (userData: StudentUser): Promise<StudentTicket | null> => {
+      setAuthExpired(false);
+      setUser(userData);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(userData));
+      const t = await checkTicketForUser(userData);
+      return t;
+    },
+    [checkTicketForUser]
+  );
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     setAuthExpired(false);
     setUser(null);
     setTicket(null);
@@ -207,12 +210,12 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
     } catch {
       // Ignore network errors during sign-out cleanup
     }
-  };
+  }, []);
 
-  const refreshTicket = async (): Promise<StudentTicket | null> => {
+  const refreshTicket = useCallback(async (): Promise<StudentTicket | null> => {
     if (!user && !betterSession?.user) return null;
     return await checkTicketForUser(user, ticket);
-  };
+  }, [user, betterSession?.user, ticket, checkTicketForUser]);
 
   const markAuthExpired = useCallback(() => {
     setAuthExpired(true);
@@ -224,22 +227,37 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
 
   const loading = !storageLoaded || (betterAuthPending && !user);
 
+  const value = useMemo<StudentAuthContextType>(
+    () => ({
+      user,
+      ticket,
+      hasRegistration,
+      checkingRegistration,
+      loading,
+      authExpired,
+      login,
+      logout,
+      refreshTicket,
+      markAuthExpired,
+      clearAuthExpired,
+    }),
+    [
+      user,
+      ticket,
+      hasRegistration,
+      checkingRegistration,
+      loading,
+      authExpired,
+      login,
+      logout,
+      refreshTicket,
+      markAuthExpired,
+      clearAuthExpired,
+    ]
+  );
+
   return (
-    <StudentAuthContext.Provider
-      value={{
-        user,
-        ticket,
-        hasRegistration,
-        checkingRegistration,
-        loading,
-        authExpired,
-        login,
-        logout,
-        refreshTicket,
-        markAuthExpired,
-        clearAuthExpired,
-      }}
-    >
+    <StudentAuthContext.Provider value={value}>
       {children}
     </StudentAuthContext.Provider>
   );

@@ -230,6 +230,7 @@ export default function Navbar({
                 >
                   {/* Google Avatar or Icon */}
                   {user.avatar ? (
+                    /* eslint-disable-next-line @next/next/no-img-element -- external Google avatar URL */
                     <img
                       src={user.avatar}
                       alt={user.name || 'User'}
@@ -280,6 +281,7 @@ export default function Navbar({
                     <div className="p-3.5 border-b border-line bg-[#0c223f]">
                       <div className="flex items-center gap-2.5 mb-1">
                         {user.avatar && (
+                          /* eslint-disable-next-line @next/next/no-img-element -- external Google avatar URL */
                           <img
                             src={user.avatar}
                             alt={user.name || 'User profile'}
@@ -409,6 +411,7 @@ export default function Navbar({
               <div className="p-4 border border-yellow bg-[#0c223f] space-y-3">
                 <div className="flex items-center gap-3">
                   {user.avatar ? (
+                    /* eslint-disable-next-line @next/next/no-img-element -- external Google avatar URL */
                     <img
                       src={user.avatar}
                       alt={user.name || 'User profile'}
@@ -457,7 +460,7 @@ export default function Navbar({
                   Logout Session
                 </button>
               </div>
-            ) : (
+            ) : registrationOpen ? (
               <Link
                 href="/register"
                 onClick={() => setMobileMenuOpen(false)}
@@ -465,6 +468,10 @@ export default function Navbar({
               >
                 Register Your Team
               </Link>
+            ) : (
+              <span className="w-full py-4 text-center bg-line text-offwhite/60 font-mono text-sm uppercase cursor-not-allowed block">
+                Registrations Closed
+              </span>
             )}
           </div>
         </div>

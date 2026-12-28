@@ -23,7 +23,6 @@ export default function FindRegistrationPage() {
     user,
     authExpired,
     login,
-    refreshTicket,
     markAuthExpired,
     clearAuthExpired,
   } = useStudentAuth();
@@ -85,7 +84,6 @@ export default function FindRegistrationPage() {
       }
 
       clearAuthExpired();
-      refreshTicket().catch(() => {});
       navigateWithResult(data, true);
     } catch {
       toast.error('Network error during Google lookup');
@@ -95,8 +93,18 @@ export default function FindRegistrationPage() {
 
   const handleGoogleSuccess = async (gUser: GoogleVerifiedUser) => {
     clearAuthExpired();
-    await login(gUser);
-    await handleGoogleLookup(gUser.token);
+    setLoading(true);
+    try {
+      const existingTicket = await login(gUser);
+      if (existingTicket) {
+        navigateWithResult(existingTicket, true);
+        return;
+      }
+      await handleGoogleLookup(gUser.token);
+    } catch {
+      toast.error('Network error during Google lookup');
+      setLoading(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

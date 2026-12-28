@@ -49,6 +49,8 @@ export default function WarpGame({
 }: WarpGameProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<WarpEngine | null>(null);
+  const motionEnabledRef = useRef(motionEnabled);
+  const startLoopRef = useRef<(() => void) | null>(null);
   const [bestLy, setBestLy] = useState<number>(0);
   const [isNewBest, setIsNewBest] = useState(false);
   const [hud, setHud] = useState<HudSnapshot>({
@@ -77,11 +79,12 @@ export default function WarpGame({
     if (!engine) return;
     setIsNewBest(false);
     engine.targetLy = targetLy;
-    engine.motionEnabled = motionEnabled;
+    engine.motionEnabled = motionEnabledRef.current;
     engine.reset(debugEvent);
     setHud(engine.getHud());
     playWarpStart();
-  }, [debugEvent, motionEnabled, targetLy]);
+    startLoopRef.current?.();
+  }, [debugEvent, targetLy]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -108,8 +111,14 @@ export default function WarpGame({
       },
       targetLy
     );
-    engine.motionEnabled = motionEnabled;
+    engine.motionEnabled = motionEnabledRef.current;
     engineRef.current = engine;
+
+    let rafId = 0;
+    let running = false;
+    let lastTime = performance.now();
+    let hudTick = 0;
+    let paused = document.hidden;
 
     const handleResize = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -121,6 +130,9 @@ export default function WarpGame({
       canvas.style.height = `${h}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       engine.resize(w, h);
+      if (!running) {
+        engine.render(ctx);
+      }
     };
 
     handleResize();
@@ -146,11 +158,6 @@ export default function WarpGame({
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
-    let rafId = 0;
-    let lastTime = performance.now();
-    let hudTick = 0;
-    let paused = document.hidden;
-
     const onVisibilityChange = () => {
       paused = document.hidden;
       if (!paused) {
@@ -160,8 +167,11 @@ export default function WarpGame({
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     const frame = (now: number) => {
-      rafId = requestAnimationFrame(frame);
-      if (paused) return;
+      if (!running) return;
+      if (paused) {
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
 
       const dt = (now - lastTime) / 1000;
       lastTime = now;
@@ -171,25 +181,46 @@ export default function WarpGame({
       }
       engine.render(ctx);
 
+      if (engine.status !== 'playing') {
+        running = false;
+        rafId = 0;
+        setHud(engine.getHud());
+        return;
+      }
+
       hudTick += dt;
-      if (hudTick >= 0.08 || engine.status !== 'playing') {
+      if (hudTick >= 0.08) {
         hudTick = 0;
         setHud(engine.getHud());
       }
+
+      rafId = requestAnimationFrame(frame);
     };
 
-    rafId = requestAnimationFrame(frame);
+    const startLoop = () => {
+      if (running) return;
+      running = true;
+      lastTime = performance.now();
+      hudTick = 0;
+      rafId = requestAnimationFrame(frame);
+    };
+
+    startLoopRef.current = startLoop;
+    startLoop();
 
     return () => {
+      running = false;
+      startLoopRef.current = null;
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [debugEvent, targetLy, motionEnabled]);
+  }, [debugEvent, targetLy]);
 
   useEffect(() => {
+    motionEnabledRef.current = motionEnabled;
     if (engineRef.current) {
       engineRef.current.motionEnabled = motionEnabled;
     }
