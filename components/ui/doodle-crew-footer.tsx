@@ -968,7 +968,7 @@ export default function DoodleCrewFooter({
       onPointerDown={onPointerMove}
       onPointerLeave={onPointerLeave}
     >
-      <style>{CSS}</style>
+      <style dangerouslySetInnerHTML={{ __html: CSS }} />
 
       <div className="dcf-top dcf-rise" style={{ "--d": "0ms" } as React.CSSProperties}>
         <div className="dcf-brand">

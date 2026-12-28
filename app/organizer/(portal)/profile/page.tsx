@@ -16,6 +16,7 @@ import {
   Check,
 } from 'lucide-react';
 import { compressImage } from '@/lib/compressImage';
+import { PortalPageHeader } from '@/components/portal/PortalPrimitives';
 
 interface OrganizerProfile {
   id: string;
@@ -186,32 +187,28 @@ export default function OrganizerProfilePage() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold font-mono tracking-tight text-white flex items-center gap-2">
-          <User className="w-6 h-6 text-cyan-400" />
-          My Organizer Account
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-400">
-          Manage your credentials, contact phone, and desk preferences
-        </p>
-      </div>
+      <PortalPageHeader
+        eyebrow="Organizer Account"
+        title="My Account"
+        description="Manage your profile photo, contact phone, and password."
+      />
 
       {successMsg && (
-        <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs sm:text-sm p-4 rounded-xl flex items-center gap-3">
-          <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
+        <div className="bg-emerald-500/10 border border-emerald-500/30 text-[var(--portal-success)] text-sm p-4 rounded-2xl flex items-center gap-3">
+          <CheckCircle2 className="w-5 h-5 shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs sm:text-sm p-4 rounded-xl flex items-center gap-3">
-          <AlertCircle className="w-5 h-5 flex-shrink-0" />
+        <div className="bg-red-500/10 border border-red-500/30 text-[var(--portal-danger)] text-sm p-4 rounded-2xl flex items-center gap-3">
+          <AlertCircle className="w-5 h-5 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {/* Profile Overview Card */}
-      <div className="bg-[#0b101d] border border-slate-800 rounded-xl p-5 space-y-4">
+      <div className="bg-[var(--portal-surface)] border border-[var(--portal-hairline)] rounded-2xl p-6 space-y-4">
         <div className="flex flex-col sm:flex-row items-center gap-4">
           <div className="relative group">
             <div className="w-20 h-20 rounded-full overflow-hidden bg-slate-900 border-2 border-cyan-500/40 flex items-center justify-center">

@@ -192,32 +192,19 @@ function AdminLoginContent() {
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-[#0a0a0f] text-white">
       {/* Background neon ambient */}
-      <div className="fixed inset-0 -z-10 bg-[radial-gradient(ellipse_at_top,rgba(0,255,157,0.06)_0%,transparent_60%)]" />
-
-      <div className="w-full max-w-md rounded-2xl border border-rule bg-[#12141C] p-8 shadow-2xl relative overflow-hidden">
-        {/* Terminal Header Bar */}
-        <div className="flex items-center justify-between pb-4 mb-6 border-b border-white/10 font-mono text-xs text-neutral-400">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-500/80" />
-            <span className="w-2.5 h-2.5 rounded-full bg-yellow-500/80" />
-            <span className="w-2.5 h-2.5 rounded-full bg-green-500/80" />
-            <span className="ml-2 text-neutral-300">hackx://admin.auth</span>
-          </div>
-          <span className="text-primary font-mono text-[10px]">SECURE-TTY</span>
-        </div>
-
+      <div className="portal-shell w-full max-w-md rounded-2xl border border-[var(--portal-hairline-strong)] bg-[var(--portal-surface)] p-7 sm:p-8 shadow-2xl relative overflow-hidden">
         {/* Title */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 border border-primary/30 text-primary mb-3">
-            {stage === 'credentials' ? <Terminal className="w-6 h-6" /> : <KeyRound className="w-6 h-6" />}
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#EA580C]/15 border border-[#EA580C]/35 text-[var(--portal-accent-text)] mb-3.5">
+            {stage === 'credentials' ? <Terminal className="w-5 h-5" /> : <KeyRound className="w-5 h-5" />}
           </div>
-          <h1 className="font-mono text-2xl font-bold tracking-tight text-white">
-            {stage === 'credentials' ? 'Admin Portal Authentication' : 'Two-Factor Challenge'}
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--portal-label)]">
+            {stage === 'credentials' ? 'Super Admin Sign In' : 'Two-Factor Verification'}
           </h1>
-          <p className="text-xs text-neutral-400 mt-1 font-mono">
+          <p className="text-sm text-[var(--portal-label-2)] mt-1.5">
             {stage === 'credentials'
-              ? 'Authorized personnel only. Password + TOTP required.'
-              : 'Enter the 6-digit dynamic token from your Authenticator app.'}
+              ? 'Sign in with your administrator username and password.'
+              : 'Enter or paste the 6-digit code from your authenticator app.'}
           </p>
         </div>
 
@@ -225,11 +212,11 @@ function AdminLoginContent() {
         {stage === 'credentials' && (
           <form onSubmit={handleCredentialsSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-mono text-neutral-300 uppercase tracking-wider mb-2">
-                Administrator Username
+              <label className="block text-[13px] font-medium text-[var(--portal-label)] mb-1.5">
+                Username
               </label>
               <div className="relative">
-                <User className="absolute left-3.5 top-3 w-4 h-4 text-neutral-500" />
+                <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--portal-label-2)]" />
                 <input
                   type="text"
                   value={username}
@@ -237,24 +224,24 @@ function AdminLoginContent() {
                   placeholder="admin"
                   required
                   autoFocus
-                  className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-black/40 border border-white/15 text-white placeholder-neutral-500 focus:outline-none focus:border-primary font-mono text-sm transition-colors"
+                  className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl bg-[var(--portal-elevated)] border border-[var(--portal-hairline-strong)] text-[var(--portal-label)] placeholder:text-[var(--portal-label-2)] focus:outline-none focus:border-[#EA580C] text-sm transition-colors"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-mono text-neutral-300 uppercase tracking-wider mb-2">
+              <label className="block text-[13px] font-medium text-[var(--portal-label)] mb-1.5">
                 Password
               </label>
               <div className="relative">
-                <Lock className="absolute left-3.5 top-3 w-4 h-4 text-neutral-500" />
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--portal-label-2)]" />
                 <input
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
+                  placeholder="Enter your password"
                   required
-                  className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-black/40 border border-white/15 text-white placeholder-neutral-500 focus:outline-none focus:border-primary font-mono text-sm transition-colors"
+                  className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl bg-[var(--portal-elevated)] border border-[var(--portal-hairline-strong)] text-[var(--portal-label)] placeholder:text-[var(--portal-label-2)] focus:outline-none focus:border-[#EA580C] text-sm transition-colors"
                 />
               </div>
             </div>

@@ -29,6 +29,7 @@ import HoldToConfirmButton from '@/components/shared/HoldToConfirmButton';
 import ScrollFadeList from '@/components/shared/ScrollFadeList';
 import SelectDropdown from '@/components/shared/SelectDropdown';
 import { generateTableTentsPdf } from '@/lib/tableTentsPdf';
+import { PortalPageHeader } from '@/components/portal/PortalPrimitives';
 
 export default function RegistrationsPage() {
   const searchParams = useSearchParams();
@@ -443,84 +444,81 @@ export default function RegistrationsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto font-mono text-xs">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
-        <div>
-          <h1 className="text-xl font-bold text-white flex items-center gap-2">
-            <UserCheck className="w-5 h-5 text-primary" />
-            Registered Teams ({total})
-          </h1>
-          <p className="text-xs text-neutral-400 mt-0.5">
-            Full participant database, member contact rosters, and attendance audits.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={toggleLive}
-            className={`px-3 py-2 rounded-lg border font-mono text-xs flex items-center gap-2 transition-all cursor-pointer ${
-              liveEnabled
-                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                : 'border-white/15 bg-white/5 text-neutral-400 hover:text-white'
-            }`}
-            title={liveEnabled ? 'Click to pause auto-refresh' : 'Click to resume auto-refresh'}
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                liveEnabled ? 'bg-emerald-400 motion-safe:animate-pulse' : 'bg-neutral-500'
+    <div className="space-y-6 max-w-7xl mx-auto">
+      <PortalPageHeader
+        eyebrow="Live Operations"
+        title={`Registered Teams (${total})`}
+        description="Participant database, payment approvals, member rosters, and printable table tents."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={toggleLive}
+              className={`min-h-[38px] px-3.5 rounded-xl border text-[13px] font-medium inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                liveEnabled
+                  ? 'border-emerald-500/35 bg-emerald-500/12 text-[var(--portal-success)]'
+                  : 'border-[var(--portal-hairline-strong)] bg-[var(--portal-elevated)] text-[var(--portal-label-2)] hover:text-[var(--portal-label)]'
               }`}
-            />
-            <span>{liveEnabled ? `Live (${updatedLabel})` : 'Auto-refresh paused'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => triggerRefresh()}
-            disabled={isSyncing}
-            className="p-2 rounded-lg border border-white/15 bg-white/5 text-neutral-300 hover:text-white hover:border-primary transition-all disabled:opacity-50 cursor-pointer"
-            title="Refresh now"
-            aria-label="Refresh teams now"
-          >
-            <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin text-primary' : ''}`} />
-          </button>
-          <button
-            type="button"
-            disabled={total === 0 || printingTents}
-            onClick={handlePrintTableTents}
-            className="px-4 py-2 rounded-lg border border-white/15 bg-white/5 hover:border-primary text-white font-bold flex items-center gap-2 transition-all disabled:opacity-40 cursor-pointer"
-          >
-            <Printer className="w-4 h-4" />
-            {printingTents
-              ? 'Generating PDF...'
-              : selectedTeamIds.length > 0
-                ? `Table Tents (${selectedTeamIds.length})`
-                : 'Print Table Tents'}
-          </button>
-          <button
-            onClick={handleExportCsv}
-            className="px-4 py-2 rounded-lg bg-primary hover:opacity-90 text-black font-bold flex items-center gap-2 shadow-lg shadow-primary/20 transition-all"
-          >
-            <Download className="w-4 h-4" />
-            Export CSV (Excel Ready)
-          </button>
-          <button
-            type="button"
-            disabled={total === 0}
-            onClick={() => {
-              setDeleteAllConfirmText('');
-              setShowDeleteAllModal(true);
-            }}
-            className="px-4 py-2 rounded-lg border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-300 font-bold flex items-center gap-2 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Trash2 className="w-4 h-4" />
-            Delete All
-          </button>
-        </div>
-      </div>
+              title={liveEnabled ? 'Click to pause auto-refresh' : 'Click to resume auto-refresh'}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  liveEnabled ? 'bg-emerald-400' : 'bg-[var(--portal-label-2)]'
+                }`}
+              />
+              <span>{liveEnabled ? `Live (${updatedLabel})` : 'Auto-refresh paused'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerRefresh()}
+              disabled={isSyncing}
+              className="min-h-[38px] min-w-[38px] rounded-xl border border-[var(--portal-hairline-strong)] bg-[var(--portal-elevated)] text-[var(--portal-label-2)] hover:text-[var(--portal-label)] flex items-center justify-center transition-colors disabled:opacity-50 cursor-pointer"
+              title="Refresh now"
+              aria-label="Refresh teams now"
+            >
+              <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              disabled={total === 0 || printingTents}
+              onClick={handlePrintTableTents}
+              className="min-h-[38px] px-3.5 rounded-xl border border-[var(--portal-hairline-strong)] bg-[var(--portal-elevated)] hover:bg-white/[0.08] text-[var(--portal-label)] text-[13px] font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>
+                {printingTents
+                  ? 'Generating PDF...'
+                  : selectedTeamIds.length > 0
+                    ? `Table Tents (${selectedTeamIds.length})`
+                    : 'Print Table Tents'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="min-h-[38px] px-4 rounded-xl bg-[var(--portal-accent-fill)] hover:opacity-95 text-white text-[13px] font-semibold inline-flex items-center gap-2 transition-opacity cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              disabled={total === 0}
+              onClick={() => {
+                setDeleteAllConfirmText('');
+                setShowDeleteAllModal(true);
+              }}
+              className="min-h-[38px] px-3.5 rounded-xl border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 text-[var(--portal-danger)] text-[13px] font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Delete All</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Filter / Search Bar */}
-      <div className="p-4 rounded-xl border border-white/10 bg-[#12121c] flex flex-col md:flex-row items-center gap-3">
+      <div className="p-4 rounded-2xl border border-[var(--portal-hairline)] bg-[var(--portal-surface)] flex flex-col md:flex-row items-center gap-3">
         <form onSubmit={handleSearchSubmit} className="flex-1 w-full relative">
           <Search className="absolute left-3 top-2.5 w-4 h-4 text-neutral-500" />
           <input

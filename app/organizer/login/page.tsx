@@ -132,28 +132,28 @@ function OrganizerLoginContent() {
         </Link>
       </div>
 
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
+      <div className="portal-shell sm:mx-auto sm:w-full sm:max-w-md bg-transparent">
         <div className="flex justify-center">
-          <div className="w-12 h-12 rounded-xl bg-signal/15 border border-signal/35 flex items-center justify-center text-signal">
+          <div className="w-12 h-12 rounded-2xl bg-[#EA580C]/15 border border-[#EA580C]/35 flex items-center justify-center text-[var(--portal-accent-text)]">
             <ShieldCheck className="w-6 h-6" />
           </div>
         </div>
-        <h2 className="mt-4 text-center text-2xl font-bold font-mono tracking-tight text-offwhite">
+        <h1 className="mt-4 text-center font-display text-2xl sm:text-3xl font-bold tracking-tight text-[var(--portal-label)]">
           Organizer Portal
-        </h2>
-        <p className="mt-2 text-center text-xs text-muted">
-          Sign in to access desk check-in, rosters, and live participant ops
+        </h1>
+        <p className="mt-2 text-center text-sm text-[var(--portal-label-2)]">
+          Sign in to access desk check-in, rosters, and live participant ops.
         </p>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-[#12141C] border border-rule py-8 px-6 sm:px-10 shadow-2xl rounded-2xl">
+      <div className="portal-shell mt-7 sm:mx-auto sm:w-full sm:max-w-md bg-transparent">
+        <div className="bg-[var(--portal-surface)] border border-[var(--portal-hairline-strong)] py-8 px-6 sm:px-8 shadow-2xl rounded-2xl">
           {error && (
             <div
-              className={`mb-6 p-4 rounded-xl border text-xs sm:text-sm flex items-start gap-3 ${
+              className={`mb-6 p-4 rounded-xl border text-sm flex items-start gap-3 ${
                 error.includes('waiting')
-                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                  ? 'bg-amber-500/10 border-amber-500/30 text-[var(--portal-warning)]'
+                  : 'bg-red-500/10 border-red-500/30 text-[var(--portal-danger)]'
               }`}
             >
               {getErrorIcon()}
@@ -162,8 +162,8 @@ function OrganizerLoginContent() {
           )}
 
           {/* Google Sign-In for Super Admin-Approved Organizers */}
-          <div className="space-y-2.5 mb-6">
-            <div className="text-[11px] font-mono uppercase tracking-wider text-muted">
+          <div className="space-y-2.5 mb-6 max-w-full overflow-hidden">
+            <div className="text-xs font-medium text-[var(--portal-label-2)]">
               Approved Organizers
             </div>
             <GoogleSignInButton
@@ -173,7 +173,7 @@ function OrganizerLoginContent() {
               callbackURL={googleCallbackUrl}
             />
             {googleLoading && (
-              <p className="text-[11px] font-mono text-signal flex items-center gap-1.5">
+              <p className="text-xs text-[var(--portal-accent-text)] flex items-center gap-1.5">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 Checking Super Admin approval status...
               </p>
@@ -181,44 +181,44 @@ function OrganizerLoginContent() {
           </div>
 
           <div className="relative flex items-center mb-6">
-            <div className="flex-grow border-t border-rule" />
-            <span className="mx-3 font-mono text-[10px] uppercase tracking-widest text-muted">
-              Or username &amp; password
+            <div className="flex-grow border-t border-[var(--portal-hairline)]" />
+            <span className="mx-3 text-xs text-[var(--portal-label-2)]">
+              Or sign in with password
             </span>
-            <div className="flex-grow border-t border-rule" />
+            <div className="flex-grow border-t border-[var(--portal-hairline)]" />
           </div>
 
           <form onSubmit={handleLogin} className="space-y-5">
             <div>
-              <label className="block text-xs font-mono text-slate-300 mb-1">
+              <label className="block text-[13px] font-medium text-[var(--portal-label)] mb-1.5">
                 Username or Email
               </label>
               <div className="relative">
-                <User className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
+                <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--portal-label-2)]" />
                 <input
                   type="text"
                   required
                   value={usernameOrEmail}
                   onChange={(e) => setUsernameOrEmail(e.target.value)}
-                  placeholder="organizer / staff@college.edu"
-                  className="w-full pl-10 pr-3 py-2 bg-navy border border-rule rounded-xl text-sm text-offwhite placeholder-slate-500 focus:outline-none focus:border-signal transition"
+                  placeholder="organizer or staff@college.edu"
+                  className="w-full min-h-[44px] pl-10 pr-3 py-2.5 bg-[var(--portal-elevated)] border border-[var(--portal-hairline-strong)] rounded-xl text-sm text-[var(--portal-label)] placeholder:text-[var(--portal-label-2)] focus:outline-none focus:border-[#EA580C] transition-colors"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-mono text-slate-300 mb-1">
+              <label className="block text-[13px] font-medium text-[var(--portal-label)] mb-1.5">
                 Password
               </label>
               <div className="relative">
-                <Lock className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--portal-label-2)]" />
                 <input
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-3 py-2 bg-navy border border-rule rounded-xl text-sm text-offwhite placeholder-slate-500 focus:outline-none focus:border-signal transition"
+                  placeholder="Enter your password"
+                  className="w-full min-h-[44px] pl-10 pr-3 py-2.5 bg-[var(--portal-elevated)] border border-[var(--portal-hairline-strong)] rounded-xl text-sm text-[var(--portal-label)] placeholder:text-[var(--portal-label-2)] focus:outline-none focus:border-[#EA580C] transition-colors"
                 />
               </div>
             </div>
@@ -226,7 +226,7 @@ function OrganizerLoginContent() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 px-4 rounded-xl bg-signal hover:opacity-90 text-signal-ink font-bold text-sm tracking-wide shadow-lg transition-all duration-200 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed mt-2"
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[var(--portal-accent-fill)] hover:opacity-95 text-white font-semibold text-sm transition-opacity flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed mt-2 cursor-pointer"
             >
               {loading ? (
                 <>

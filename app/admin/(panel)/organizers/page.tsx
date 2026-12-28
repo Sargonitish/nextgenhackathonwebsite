@@ -23,6 +23,11 @@ import {
   Globe,
 } from 'lucide-react';
 import SelectDropdown from '@/components/shared/SelectDropdown';
+import {
+  PortalEmptyState,
+  PortalPageHeader,
+  PortalSegmentedControl,
+} from '@/components/portal/PortalPrimitives';
 
 interface Organizer {
   _id: string;
@@ -225,71 +230,57 @@ export default function AdminOrganizersPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold font-mono tracking-tight text-white flex items-center gap-2">
-            <Users className="w-6 h-6 text-cyan-400" />
-            Organizer Access & Review
-          </h1>
-          <p className="text-sm text-slate-400">
-            Manage volunteer credentials, desk permissions, and check-in audit
-          </p>
-        </div>
-      </div>
+    <div className="space-y-6 max-w-6xl mx-auto">
+      <PortalPageHeader
+        eyebrow="Team & System"
+        title="Organizers & Crew"
+        description="Approve organizer accounts, assign desk and payment permissions, and audit check-in activity."
+      />
 
-      {/* Filter Bar & Tabs */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/60 p-4 rounded-xl border border-slate-800">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0">
-          {(['pending', 'approved', 'rejected', 'suspended'] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`px-4 py-2 rounded-lg text-xs font-mono font-medium capitalize transition-all whitespace-nowrap inline-flex items-center gap-1.5 ${
-                activeTab === tab
-                  ? 'bg-cyan-500/10 border border-cyan-500/50 text-cyan-400 shadow-sm'
-                  : 'bg-slate-800/40 text-slate-400 hover:text-slate-200 border border-transparent'
-              }`}
-            >
-              {tab === 'pending' && <Clock className="w-3.5 h-3.5" aria-hidden="true" />}
-              {tab === 'approved' && <CheckCircle className="w-3.5 h-3.5" aria-hidden="true" />}
-              {tab === 'rejected' && <XCircle className="w-3.5 h-3.5" aria-hidden="true" />}
-              {tab === 'suspended' && <Ban className="w-3.5 h-3.5" aria-hidden="true" />}
-              <span>{tab}</span>
-            </button>
-          ))}
-        </div>
+      {/* Filter Bar & Segmented Tabs */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[var(--portal-surface)] p-4 rounded-2xl border border-[var(--portal-hairline)]">
+        <PortalSegmentedControl
+          ariaLabel="Filter organizers by status"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { value: 'pending', label: 'Pending' },
+            { value: 'approved', label: 'Approved' },
+            { value: 'rejected', label: 'Rejected' },
+            { value: 'suspended', label: 'Suspended' },
+          ]}
+        />
 
         <div className="relative w-full md:w-72">
-          <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-500" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--portal-label-2)]" />
           <input
             type="text"
             placeholder="Search name, email, college..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:border-cyan-500"
+            className="w-full min-h-[40px] pl-9 pr-3 py-2 bg-[var(--portal-elevated)] border border-[var(--portal-hairline)] rounded-xl text-[13.5px] text-[var(--portal-label)] placeholder:text-[var(--portal-label-2)] focus:outline-none focus:border-[#EA580C]"
           />
         </div>
       </div>
 
       {/* Content List */}
       {loading ? (
-        <div className="py-20 flex flex-col items-center justify-center text-slate-500">
-          <Loader2 className="w-8 h-8 animate-spin text-cyan-500 mb-2" />
-          <span className="text-xs font-mono">Loading applicants...</span>
+        <div className="py-20 flex flex-col items-center justify-center text-[var(--portal-label-2)]">
+          <Loader2 className="w-6 h-6 animate-spin text-[var(--portal-accent-text)] mb-2" />
+          <span className="text-sm">Loading organizers...</span>
         </div>
       ) : organizers.length === 0 ? (
-        <div className="py-16 text-center bg-slate-900/20 border border-dashed border-slate-800 rounded-2xl">
-          <Users className="w-10 h-10 text-slate-600 mx-auto mb-2" />
-          <p className="text-sm text-slate-400 font-mono">No organizers found in this tab.</p>
-        </div>
+        <PortalEmptyState
+          icon={Users}
+          title="No organizers in this category"
+          description="Try switching tabs or clearing your search query."
+        />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {organizers.map((org) => (
             <div
               key={org._id}
-              className="bg-[#0b101d] border border-slate-800/80 rounded-xl p-5 hover:border-slate-700 transition flex flex-col justify-between"
+              className="bg-[var(--portal-surface)] border border-[var(--portal-hairline)] rounded-2xl p-5 hover:border-[var(--portal-hairline-strong)] transition flex flex-col justify-between"
             >
               <div className="space-y-3">
                 {/* Header row */}

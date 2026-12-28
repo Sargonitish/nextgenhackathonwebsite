@@ -5,6 +5,11 @@ import { CheckCircle2, Clock, HandHelping, Loader2, RefreshCw, RotateCcw } from 
 import { toast } from 'sonner';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { HELP_CATEGORY_LABELS } from '@/lib/venueOps';
+import {
+  PortalEmptyState,
+  PortalPageHeader,
+  PortalSegmentedControl,
+} from '@/components/portal/PortalPrimitives';
 
 interface HelpTicketRow {
   id: string;
@@ -87,65 +92,51 @@ export default function OrganizerHelpQueuePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
-        <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <HandHelping className="w-6 h-6 text-signal" aria-hidden="true" />
-            Mentor &amp; Table Help Queue
-          </h1>
-          <p className="text-xs font-mono text-slate-400 mt-1">
-            Live sync ({updatedLabel}). Claim tickets before walking over so mentors never duplicate trips.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => loadQueue(false)}
-          className="self-start px-3.5 py-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-xs font-mono text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-          Refresh
-        </button>
-      </div>
-
-      <div className="flex flex-wrap gap-2 font-mono text-xs">
-        {(
-          [
-            { key: 'open', label: `Open (${openCount})` },
-            { key: 'claimed', label: `In Progress (${claimedCount})` },
-            { key: 'resolved', label: `Resolved (${resolvedCount})` },
-            { key: 'all', label: `All (${tickets.length})` },
-          ] as const
-        ).map((item) => (
+      <PortalPageHeader
+        eyebrow="Live Venue Support"
+        title="Mentor & Table Help Queue"
+        description={`Live sync (${updatedLabel}). Claim a ticket before walking over so mentors never duplicate trips.`}
+        actions={
           <button
-            key={item.key}
             type="button"
-            onClick={() => setTab(item.key)}
-            className={`px-3.5 py-2 rounded-xl border font-bold cursor-pointer ${
-              tab === item.key
-                ? 'border-signal bg-signal text-[#0A0B0F]'
-                : 'border-white/10 bg-[#12141C] text-slate-300 hover:border-white/25'
-            }`}
+            onClick={() => loadQueue(false)}
+            className="min-h-[40px] px-4 rounded-xl border border-[var(--portal-hairline-strong)] bg-[var(--portal-elevated)] hover:bg-white/[0.08] text-[13px] font-medium text-[var(--portal-label)] inline-flex items-center gap-1.5 cursor-pointer"
           >
-            {item.label}
+            <RefreshCw className="w-4 h-4" aria-hidden="true" />
+            <span>Refresh</span>
           </button>
-        ))}
-      </div>
+        }
+      />
+
+      <PortalSegmentedControl
+        ariaLabel="Filter help tickets by status"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'open', label: 'Open', count: openCount },
+          { value: 'claimed', label: 'In Progress', count: claimedCount },
+          { value: 'resolved', label: 'Resolved', count: resolvedCount },
+          { value: 'all', label: 'All', count: tickets.length },
+        ]}
+      />
 
       {loading ? (
-        <div className="py-16 flex items-center justify-center gap-2 text-slate-400 font-mono text-xs">
-          <Loader2 className="w-4 h-4 animate-spin text-signal" aria-hidden="true" />
+        <div className="py-16 flex items-center justify-center gap-2 text-[var(--portal-label-2)] text-sm">
+          <Loader2 className="w-4 h-4 animate-spin text-[var(--portal-accent-text)]" aria-hidden="true" />
           <span>Loading live help queue...</span>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="p-10 rounded-2xl border border-white/10 bg-[#12141C] text-center font-mono text-xs text-slate-400">
-          No {tab === 'all' ? '' : tab} help requests right now.
-        </div>
+        <PortalEmptyState
+          icon={HandHelping}
+          title="Queue is clear"
+          description={`No ${tab === 'all' ? '' : `${tab} `}help requests right now.`}
+        />
       ) : (
         <div className="space-y-3">
           {filtered.map((t) => (
             <div
               key={t.id}
-              className="p-5 rounded-2xl border border-white/10 bg-[#12141C] flex flex-col md:flex-row md:items-center justify-between gap-4"
+              className="p-5 rounded-2xl border border-[var(--portal-hairline)] bg-[var(--portal-surface)] flex flex-col md:flex-row md:items-center justify-between gap-4"
             >
               <div className="space-y-1.5 min-w-0">
                 <div className="flex flex-wrap items-center gap-2 font-mono text-xs">

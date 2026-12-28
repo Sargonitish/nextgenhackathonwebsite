@@ -8,13 +8,19 @@ import {
   Users,
   CheckCircle2,
   Clock,
-  Layers,
   ArrowRight,
   RefreshCw,
   Loader2,
-  Compass,
   CreditCard,
+  HandHelping,
+  Scale,
+  Award,
 } from 'lucide-react';
+import {
+  PortalCard,
+  PortalPageHeader,
+  PortalStatusPill,
+} from '@/components/portal/PortalPrimitives';
 
 interface Stats {
   eventName?: string;
@@ -33,6 +39,8 @@ interface Stats {
     viewTeams: boolean;
     viewContacts: boolean;
     managePayments: boolean;
+    manageCertificates?: boolean;
+    judgeProjects?: boolean;
   };
 }
 
@@ -68,9 +76,9 @@ export default function OrganizerDashboardPage() {
 
   if (loading) {
     return (
-      <div className="py-24 flex flex-col items-center justify-center text-slate-500">
-        <Loader2 className="w-7 h-7 animate-spin text-cyan-400 mb-2" />
-        <span className="text-xs font-mono">Loading operations desk...</span>
+      <div className="py-24 flex items-center justify-center gap-2 text-[var(--portal-label-2)] text-sm">
+        <Loader2 className="w-4 h-4 animate-spin text-[var(--portal-accent-text)]" />
+        <span>Loading operations desk...</span>
       </div>
     );
   }
@@ -81,224 +89,261 @@ export default function OrganizerDashboardPage() {
   const canCheckin = stats?.permissions?.checkin ?? true;
   const canViewTeams = stats?.permissions?.viewTeams ?? true;
   const canManagePayments = Boolean(stats?.permissions?.managePayments);
+  const canManageCertificates = Boolean(stats?.permissions?.manageCertificates);
+  const canJudgeProjects = Boolean(stats?.permissions?.judgeProjects);
   const pendingPayments = stats?.pendingPaymentsCount ?? 0;
 
+  // One leading primary action tailored to what needs attention right now
+  const primaryAction =
+    canManagePayments && canViewTeams && pendingPayments > 0
+      ? {
+          href: '/organizer/teams?paymentStatus=pending',
+          badge: `${pendingPayments} Pending`,
+          title: 'Review Pending UPI Payments',
+          description:
+            'Inspect submitted UTRs and receipts, verify eligible teams, and unlock their QR tickets.',
+          cta: 'Open Payment Queue',
+          icon: CreditCard,
+        }
+      : canCheckin
+        ? {
+            href: '/checkin?from=/organizer',
+            badge: `${checkinRate}% Checked In`,
+            title: 'Desk QR Scanner',
+            description:
+              'Scan team passes for gate check-in, assign Table / Bay numbers, and redeem meal or kit passes.',
+            cta: 'Launch Camera Scanner',
+            icon: QrCode,
+          }
+        : {
+            href: '/organizer/teams',
+            badge: `${stats?.totalTeams ?? 0} Teams`,
+            title: 'Participant Roster',
+            description:
+              'Search teams by ID, track, or member name and inspect live registration details.',
+            cta: 'Open Roster',
+            icon: Users,
+          };
+
+  const PrimaryIcon = primaryAction.icon;
+
   return (
-    <div className="space-y-8">
-      {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#0b0e17] p-6 sm:p-7 rounded-2xl border border-white/10">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono text-cyan-400 uppercase tracking-wider">
-            <span className="inline-flex items-center gap-1.5">
-              <Compass className="w-4 h-4" /> Live Event Operations
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] border ${
-                stats?.registrationOpen
-                  ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                  : 'bg-rose-500/10 text-rose-300 border-rose-500/30'
-              }`}
-            >
-              {stats?.registrationOpen ? 'Registration Open' : 'Registration Closed'}
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            {stats?.eventName || 'Hackathon Active Edition'}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-400">
-            Signed in as <span className="text-slate-200 font-semibold">{stats?.organizerName}</span>
-            {stats?.duty ? ` (${stats.duty.replace('_', ' ')})` : ''}
-          </p>
-        </div>
+    <div className="space-y-6">
+      <PortalPageHeader
+        eyebrow="Live Event Operations"
+        title={stats?.eventName || 'Hackathon Operations'}
+        description={`Signed in as ${stats?.organizerName || 'Organizer'}${
+          stats?.duty ? ` (${stats.duty.replace('_', ' ')})` : ''
+        }`}
+        status={
+          <PortalStatusPill
+            tone={stats?.registrationOpen ? 'success' : 'neutral'}
+            icon={stats?.registrationOpen ? CheckCircle2 : Clock}
+          >
+            {stats?.registrationOpen ? 'Registration Open' : 'Registration Closed'}
+          </PortalStatusPill>
+        }
+        actions={
+          <button
+            type="button"
+            onClick={() => loadStats(true)}
+            disabled={refreshing}
+            className="min-h-[40px] px-4 rounded-xl bg-[var(--portal-elevated)] hover:bg-white/[0.08] border border-[var(--portal-hairline-strong)] text-[13px] font-medium text-[var(--portal-label)] inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        }
+      />
 
-        <button
-          type="button"
-          onClick={() => loadStats(true)}
-          disabled={refreshing}
-          className="self-start sm:self-center min-h-[44px] px-4 py-2 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-xs font-medium text-slate-200 flex items-center gap-2 transition cursor-pointer"
+      {/* One Leading Hero Action + Compact Secondary Shortcuts */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <Link
+          href={primaryAction.href}
+          className="lg:col-span-7 group rounded-2xl border border-[#EA580C]/35 bg-[var(--portal-surface)] hover:border-[#EA580C]/65 p-6 flex flex-col justify-between gap-6 transition-colors"
         >
-          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-          <span>Refresh</span>
-        </button>
-      </div>
-
-      {/* Role-Aware Action Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {canManagePayments && canViewTeams && (
-          <Link
-            href="/organizer/teams?paymentStatus=pending"
-            className="group rounded-2xl bg-[#0b0e17] border border-amber-500/35 hover:border-amber-400 p-6 transition-all flex flex-col justify-between gap-5"
-          >
-            <div className="flex items-start justify-between">
-              <div className="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300">
-                <CreditCard className="w-5 h-5" />
-              </div>
-              <span className="px-2.5 py-1 rounded-full text-xs font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                {pendingPayments} Pending
-              </span>
+          <div className="flex items-start justify-between gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#EA580C]/15 border border-[#EA580C]/30 flex items-center justify-center text-[var(--portal-accent-text)]">
+              <PrimaryIcon className="w-6 h-6" aria-hidden="true" />
             </div>
-            <div>
-              <h2 className="text-lg font-semibold text-white group-hover:text-amber-300 transition">
-                Payment Approvals
-              </h2>
-              <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                Inspect UTRs and screenshots, verify or reject pending payments, and send confirmation tickets.
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs font-medium text-amber-300">
-              <span>Open approval queue</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </div>
-          </Link>
-        )}
-
-        {canViewTeams && (
-          <Link
-            href="/organizer/teams"
-            className="group rounded-2xl bg-[#0b0e17] border border-white/10 hover:border-cyan-400/60 p-6 transition-all flex flex-col justify-between gap-5"
-          >
-            <div className="flex items-start justify-between">
-              <div className="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-300">
-                <Users className="w-5 h-5" />
-              </div>
-              <span className="px-2.5 py-1 rounded-full text-xs font-mono text-slate-300 bg-white/[0.05] border border-white/10">
-                {stats?.totalTeams ?? 0} Teams
-              </span>
-            </div>
-            <div>
-              <h2 className="text-lg font-semibold text-white group-hover:text-cyan-300 transition">
-                Participant Roster
-              </h2>
-              <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                Browse teams by track, search by ID or member name, and inspect full team details in the split drawer.
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs font-medium text-cyan-300">
-              <span>Open roster workspace</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </div>
-          </Link>
-        )}
-
-        {canCheckin && (
-          <Link
-            href="/checkin?from=/organizer"
-            className="group rounded-2xl bg-[#0b0e17] border border-emerald-500/35 hover:border-emerald-400 p-6 transition-all flex flex-col justify-between gap-5"
-          >
-            <div className="flex items-start justify-between">
-              <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-300">
-                <QrCode className="w-5 h-5" />
-              </div>
-              <span className="px-2.5 py-1 rounded-full text-xs font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/30">
-                {checkinRate}% Checked In
-              </span>
-            </div>
-            <div>
-              <h2 className="text-lg font-semibold text-white group-hover:text-emerald-300 transition">
-                Desk QR Scanner
-              </h2>
-              <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                Scan participant QR tickets at the registration desk and mark individual member attendance.
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-300">
-              <span>Launch camera scanner</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </div>
-          </Link>
-        )}
-      </div>
-
-      {/* KPI Counters */}
-      <div className={`grid grid-cols-1 sm:grid-cols-2 ${canManagePayments ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
-        <div className="bg-[#0b0e17] border border-white/10 rounded-2xl p-5 space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-mono text-slate-400">
-            <span>TOTAL TEAMS</span>
-            <Users className="w-4 h-4 text-cyan-400" />
+            <PortalStatusPill tone="accent">{primaryAction.badge}</PortalStatusPill>
           </div>
-          <div className="text-3xl font-bold font-mono text-white">
-            {stats?.totalTeams ?? 0}
+          <div className="space-y-1.5">
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-[var(--portal-label)]">
+              {primaryAction.title}
+            </h2>
+            <p className="text-sm text-[var(--portal-label-2)] leading-relaxed">
+              {primaryAction.description}
+            </p>
           </div>
-          <div className="text-xs text-slate-400">Registered in active edition</div>
-        </div>
+          <div className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--portal-accent-text)]">
+            <span>{primaryAction.cta}</span>
+            <ArrowRight
+              className="w-4 h-4 group-hover:translate-x-1 transition-transform"
+              aria-hidden="true"
+            />
+          </div>
+        </Link>
 
-        <div className="bg-[#0b0e17] border border-white/10 rounded-2xl p-5 space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-mono text-emerald-400">
-            <span>CHECKED IN</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          </div>
-          <div className="text-3xl font-bold font-mono text-emerald-300">
-            {stats?.checkedIn ?? 0}
-          </div>
-          <div className="text-xs text-slate-400">{checkinRate}% of registered teams</div>
-        </div>
-
-        <div className="bg-[#0b0e17] border border-white/10 rounded-2xl p-5 space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-mono text-amber-400">
-            <span>AWAITING ARRIVAL</span>
-            <Clock className="w-4 h-4 text-amber-400" />
-          </div>
-          <div className="text-3xl font-bold font-mono text-amber-300">
-            {stats?.remaining ?? 0}
-          </div>
-          <div className="text-xs text-slate-400">Pending desk check-in</div>
-        </div>
-
-        {canManagePayments && (
-          <div className="bg-[#0b0e17] border border-white/10 rounded-2xl p-5 space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-mono text-amber-300">
-              <span>PENDING PAYMENTS</span>
-              <CreditCard className="w-4 h-4 text-amber-300" />
-            </div>
-            <div className="text-3xl font-bold font-mono text-white">
-              {pendingPayments}
-            </div>
-            <div className="text-xs text-slate-400">
-              {stats?.verifiedPaymentsCount ?? 0} verified payments
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Progress Bar */}
-      <div className="bg-[#0b0e17] border border-white/10 rounded-2xl p-5 space-y-3">
-        <div className="flex items-center justify-between text-xs font-mono text-slate-300">
-          <span>DESK CHECK-IN COMPLETION</span>
-          <span className="text-cyan-400 font-bold">{checkinRate}%</span>
-        </div>
-        <div className="h-2 w-full bg-white/[0.05] rounded-full overflow-hidden border border-white/10">
-          <div
-            className="h-full bg-gradient-to-r from-cyan-500 to-emerald-500 transition-all duration-500"
-            style={{ width: `${Math.min(100, Math.max(0, checkinRate))}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Track Distribution */}
-      {stats?.tracksData && stats.tracksData.length > 0 && (
-        <div className="bg-[#0b0e17] border border-white/10 rounded-2xl p-5 space-y-4">
-          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Layers className="w-4 h-4 text-cyan-400" />
-            Distribution by Track
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {stats.tracksData.map((t, idx) => (
+        {/* Secondary Role Shortcuts (Inset Grouped List) */}
+        <PortalCard title="Quick Actions" padded={false} className="lg:col-span-5">
+          <div className="divide-y divide-[var(--portal-hairline)]">
+            {canCheckin && primaryAction.href !== '/checkin?from=/organizer' && (
               <Link
-                key={idx}
-                href={`/organizer/teams?track=${encodeURIComponent(t.title)}`}
-                className="bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 rounded-xl p-4 space-y-1 transition"
+                href="/checkin?from=/organizer"
+                className="flex items-center justify-between px-5 py-3.5 hover:bg-white/[0.03] transition-colors"
               >
-                <div className="text-xs text-slate-400 truncate" title={t.title}>
-                  {t.title}
-                </div>
-                <div className="text-xl font-bold font-mono text-white">
-                  {t.count} <span className="text-xs font-normal text-slate-400">teams</span>
-                </div>
+                <span className="flex items-center gap-3 text-sm font-medium text-[var(--portal-label)]">
+                  <QrCode className="w-4 h-4 text-[var(--portal-success)]" aria-hidden="true" />
+                  <span>Desk QR Scanner</span>
+                </span>
+                <ArrowRight className="w-4 h-4 text-[var(--portal-label-2)]" aria-hidden="true" />
               </Link>
-            ))}
+            )}
+            {canViewTeams && (
+              <Link
+                href="/organizer/teams"
+                className="flex items-center justify-between px-5 py-3.5 hover:bg-white/[0.03] transition-colors"
+              >
+                <span className="flex items-center gap-3 text-sm font-medium text-[var(--portal-label)]">
+                  <Users className="w-4 h-4 text-[var(--portal-label-2)]" aria-hidden="true" />
+                  <span>Participant Roster</span>
+                </span>
+                <span className="portal-tabular font-mono text-xs text-[var(--portal-label-2)]">
+                  {stats?.totalTeams ?? 0}
+                </span>
+              </Link>
+            )}
+            {canManagePayments && canViewTeams && (
+              <Link
+                href="/organizer/teams?paymentStatus=pending"
+                className="flex items-center justify-between px-5 py-3.5 hover:bg-white/[0.03] transition-colors"
+              >
+                <span className="flex items-center gap-3 text-sm font-medium text-[var(--portal-label)]">
+                  <CreditCard className="w-4 h-4 text-[var(--portal-warning)]" aria-hidden="true" />
+                  <span>Payment Approvals</span>
+                </span>
+                <span className="portal-tabular font-mono text-xs text-[var(--portal-warning)] font-semibold">
+                  {pendingPayments} pending
+                </span>
+              </Link>
+            )}
+            <Link
+              href="/organizer/help"
+              className="flex items-center justify-between px-5 py-3.5 hover:bg-white/[0.03] transition-colors"
+            >
+              <span className="flex items-center gap-3 text-sm font-medium text-[var(--portal-label)]">
+                <HandHelping
+                  className="w-4 h-4 text-[var(--portal-accent-text)]"
+                  aria-hidden="true"
+                />
+                <span>Mentor &amp; Table Help Queue</span>
+              </span>
+              <ArrowRight className="w-4 h-4 text-[var(--portal-label-2)]" aria-hidden="true" />
+            </Link>
+            {canJudgeProjects && (
+              <Link
+                href="/judge"
+                className="flex items-center justify-between px-5 py-3.5 hover:bg-white/[0.03] transition-colors"
+              >
+                <span className="flex items-center gap-3 text-sm font-medium text-[var(--portal-label)]">
+                  <Scale className="w-4 h-4 text-[var(--portal-label-2)]" aria-hidden="true" />
+                  <span>Judge Projects</span>
+                </span>
+                <ArrowRight className="w-4 h-4 text-[var(--portal-label-2)]" aria-hidden="true" />
+              </Link>
+            )}
+            {canManageCertificates && (
+              <Link
+                href="/organizer/certificates"
+                className="flex items-center justify-between px-5 py-3.5 hover:bg-white/[0.03] transition-colors"
+              >
+                <span className="flex items-center gap-3 text-sm font-medium text-[var(--portal-label)]">
+                  <Award className="w-4 h-4 text-[var(--portal-label-2)]" aria-hidden="true" />
+                  <span>Certificates</span>
+                </span>
+                <ArrowRight className="w-4 h-4 text-[var(--portal-label-2)]" aria-hidden="true" />
+              </Link>
+            )}
           </div>
-        </div>
-      )}
+        </PortalCard>
+      </div>
+
+      {/* Grouped Inset Metrics + Track Attendance */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <PortalCard title="Check-In Progress" subtitle="Live attendance across the active edition">
+          <div className="space-y-4">
+            <div className="flex items-baseline justify-between">
+              <span className="portal-tabular font-mono text-3xl font-bold text-[var(--portal-label)]">
+                {stats?.checkedIn ?? 0}
+                <span className="text-lg font-normal text-[var(--portal-label-2)]">
+                  {' '}
+                  / {stats?.totalTeams ?? 0} teams
+                </span>
+              </span>
+              <span className="portal-tabular font-mono text-sm font-semibold text-[var(--portal-success)]">
+                {checkinRate}%
+              </span>
+            </div>
+            <div className="h-2.5 rounded-full bg-white/[0.07] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-emerald-400 transition-all"
+                style={{ width: `${checkinRate}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <div className="rounded-xl border border-[var(--portal-hairline)] bg-[var(--portal-elevated)] p-3.5">
+                <div className="text-xs text-[var(--portal-label-2)]">Awaiting Arrival</div>
+                <div className="portal-tabular font-mono text-xl font-bold text-[var(--portal-warning)] mt-1">
+                  {stats?.remaining ?? 0}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[var(--portal-hairline)] bg-[var(--portal-elevated)] p-3.5">
+                <div className="text-xs text-[var(--portal-label-2)]">
+                  {canManagePayments ? 'Pending Payments' : 'Total Registered'}
+                </div>
+                <div className="portal-tabular font-mono text-xl font-bold text-[var(--portal-label)] mt-1">
+                  {canManagePayments ? pendingPayments : (stats?.totalTeams ?? 0)}
+                </div>
+              </div>
+            </div>
+          </div>
+        </PortalCard>
+
+        <PortalCard title="Teams by Track" subtitle="Registration distribution per challenge track">
+          {!stats?.tracksData || stats.tracksData.length === 0 ? (
+            <p className="text-sm text-[var(--portal-label-2)] py-8 text-center">
+              No tracks configured yet.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {stats.tracksData.map((t) => {
+                const pct =
+                  stats.totalTeams > 0 ? Math.round((t.count / stats.totalTeams) * 100) : 0;
+                return (
+                  <div key={t.title} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[13.5px]">
+                      <span className="truncate text-[var(--portal-label)] font-medium">
+                        {t.title}
+                      </span>
+                      <span className="portal-tabular font-mono text-xs text-[var(--portal-label-2)] shrink-0">
+                        {t.count} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#EA580C] transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </PortalCard>
+      </div>
     </div>
   );
 }

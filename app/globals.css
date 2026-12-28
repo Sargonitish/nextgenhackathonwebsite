@@ -315,3 +315,46 @@ html.blueprint-inverted {
 .studio-badge-layer-top {
   transform: translateZ(26px);
 }
+
+/* Apple HIG x Dark Studio Portal System (Admin & Organizer workspaces) */
+.portal-shell {
+  --portal-bg: #0A0B0F;
+  --portal-surface: #12141C;
+  --portal-elevated: #181B25;
+  --portal-glass: rgba(18, 20, 28, 0.8);
+  --portal-hairline: rgba(255, 255, 255, 0.08);
+  --portal-hairline-strong: rgba(255, 255, 255, 0.16);
+  --portal-label: #F5F5F7;
+  --portal-label-2: #A1A7B5;
+  --portal-accent: #EA580C;
+  --portal-accent-fill: #C2410C;
+  --portal-accent-text: #FB923C;
+  --portal-success: #34D399;
+  --portal-warning: #FBBF24;
+  --portal-danger: #F87171;
+  background-color: var(--portal-bg);
+  color: var(--portal-label);
+  font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+}
+
+.portal-glass {
+  background-color: var(--portal-glass);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .portal-glass {
+    background-color: var(--portal-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+.portal-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.portal-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}

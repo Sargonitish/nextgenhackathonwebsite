@@ -4,6 +4,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Copy, RefreshCw, Send, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
+import {
+  PortalEmptyState,
+  PortalPageHeader,
+  PortalStatusPill,
+} from '@/components/portal/PortalPrimitives';
 
 interface WaitlistEntryRow {
   id: string;
@@ -102,36 +107,34 @@ export default function AdminWaitlistPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto font-mono text-xs">
-      <div className="flex items-center justify-between border-b border-white/10 pb-4">
-        <div>
-          <h1 className="text-xl font-bold text-white flex items-center gap-2">
-            <Users className="w-5 h-5 text-primary" />
-            Priority Waitlist ({eventName})
-          </h1>
-          <p className="text-neutral-400 mt-0.5">
-            Promote waitlisted teams to send a 24-hour private registration link bypassing max capacity.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={loadData}
-          className="px-3 py-2 rounded-lg border border-white/15 bg-white/5 text-neutral-200 inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Refresh
-        </button>
-      </div>
+    <div className="space-y-6 max-w-6xl mx-auto">
+      <PortalPageHeader
+        eyebrow={eventName || 'Active Edition'}
+        title="Priority Waitlist"
+        description="Promote waitlisted teams to send a 24-hour private registration link bypassing max capacity."
+        actions={
+          <button
+            type="button"
+            onClick={loadData}
+            className="min-h-[38px] px-3.5 rounded-xl border border-[var(--portal-hairline-strong)] bg-[var(--portal-elevated)] text-[var(--portal-label)] text-[13px] font-medium inline-flex items-center gap-1.5 hover:bg-white/[0.08] cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh</span>
+          </button>
+        }
+      />
 
       {latestInviteUrl && (
-        <div className="p-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 space-y-2">
-          <p className="font-bold text-emerald-300">24-Hour Private Registration Invite Link:</p>
-          <div className="flex gap-2">
+        <div className="p-4 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 space-y-2.5">
+          <p className="text-sm font-semibold text-[var(--portal-success)]">
+            24-Hour Private Registration Invite Link
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
             <input
               type="text"
               readOnly
               value={latestInviteUrl}
-              className="flex-1 px-3 py-2 rounded-lg bg-black/50 border border-white/15 text-white"
+              className="flex-1 min-h-[40px] px-3.5 py-2 rounded-xl bg-[var(--portal-bg)] border border-[var(--portal-hairline-strong)] text-[var(--portal-label)] font-mono text-xs"
             />
             <button
               type="button"
@@ -139,44 +142,50 @@ export default function AdminWaitlistPage() {
                 await navigator.clipboard.writeText(latestInviteUrl);
                 toast.success('Copied invite link');
               }}
-              className="px-3.5 py-2 rounded-lg bg-emerald-400 text-black font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] px-4 rounded-xl bg-emerald-500 text-black text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Copy className="w-3.5 h-3.5" />
-              Copy
+              <span>Copy Link</span>
             </button>
           </div>
         </div>
       )}
 
       {entries.length === 0 ? (
-        <div className="p-10 text-center rounded-xl border border-white/10 bg-[#12121c] text-neutral-400">
-          No teams on the waitlist yet.
-        </div>
+        <PortalEmptyState
+          icon={Users}
+          title="No teams on the waitlist"
+          description="When max team capacity is reached, teams can join the waitlist from /waitlist."
+        />
       ) : (
         <div className="space-y-3">
           {entries.map((entry, idx) => (
             <div
               key={entry.id}
-              className="p-4 rounded-xl border border-white/10 bg-[#12121c] flex flex-col md:flex-row md:items-center justify-between gap-4"
+              className="p-5 rounded-2xl border border-[var(--portal-hairline)] bg-[var(--portal-surface)] flex flex-col md:flex-row md:items-center justify-between gap-4"
             >
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-primary font-bold">#{idx + 1}</span>
-                  <span className="font-bold text-white text-sm">{entry.teamName}</span>
-                  <span className="px-2 py-0.5 rounded border border-white/15 bg-black/30 text-neutral-300">
+                  <span className="font-mono text-xs font-bold text-[var(--portal-accent-text)]">
+                    #{idx + 1}
+                  </span>
+                  <span className="font-semibold text-[var(--portal-label)] text-[15px]">
+                    {entry.teamName}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full border border-[var(--portal-hairline)] bg-[var(--portal-elevated)] text-xs text-[var(--portal-label-2)]">
                     {entry.track}
                   </span>
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                  <PortalStatusPill
+                    tone={
                       entry.status === 'converted'
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                        ? 'success'
                         : entry.status === 'invited'
-                          ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
-                          : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                    }`}
+                          ? 'accent'
+                          : 'warning'
+                    }
                   >
                     {entry.status}
-                  </span>
+                  </PortalStatusPill>
                 </div>
                 <p className="text-neutral-400">
                   Leader: {entry.leaderName} ({entry.leaderEmail} | {entry.leaderPhone}) |{' '}

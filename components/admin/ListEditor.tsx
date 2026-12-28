@@ -31,6 +31,7 @@ import {
 import ImageUpload from './ImageUpload';
 import SelectDropdown from '../shared/SelectDropdown';
 import { toast } from 'sonner';
+import { PortalEmptyState, PortalPageHeader } from '@/components/portal/PortalPrimitives';
 
 export interface FieldConfig {
   name: string;
@@ -85,8 +86,8 @@ function SortableItem({
     <div
       ref={setNodeRef}
       style={style}
-      className={`flex items-center justify-between p-3.5 rounded-xl border border-white/10 bg-[#12121a] hover:border-white/20 transition-all ${
-        isDragging ? 'opacity-50 ring-2 ring-primary' : ''
+      className={`flex items-center justify-between p-4 rounded-2xl border border-[var(--portal-hairline)] bg-[var(--portal-surface)] hover:border-[var(--portal-hairline-strong)] transition-colors ${
+        isDragging ? 'opacity-60 ring-2 ring-[#EA580C]' : ''
       }`}
     >
       <div className="flex items-center gap-3 min-w-0">
@@ -94,36 +95,39 @@ function SortableItem({
           type="button"
           {...attributes}
           {...listeners}
-          className="cursor-grab active:cursor-grabbing text-neutral-500 hover:text-white p-1"
+          aria-label="Drag to reorder"
+          className="cursor-grab active:cursor-grabbing text-[var(--portal-label-2)] hover:text-[var(--portal-label)] p-1.5 rounded-lg"
         >
           <GripVertical className="w-4 h-4" />
         </button>
         <div className="truncate">
-          <div className="font-mono text-sm font-semibold text-white truncate">
+          <div className="text-[15px] font-semibold text-[var(--portal-label)] truncate">
             {item[itemTitleKey] || `Item #${index + 1}`}
           </div>
           {itemSubtitleKey && item[itemSubtitleKey] && (
-            <div className="font-mono text-xs text-neutral-400 truncate">
+            <div className="text-[13px] text-[var(--portal-label-2)] truncate mt-0.5">
               {item[itemSubtitleKey]}
             </div>
           )}
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 ml-4 flex-shrink-0">
+      <div className="flex items-center gap-1.5 ml-4 shrink-0">
         <button
           type="button"
           onClick={() => onEdit(item)}
-          className="p-1.5 rounded-lg border border-white/10 text-neutral-300 hover:text-white hover:bg-white/10 text-xs font-mono transition-colors"
+          aria-label="Edit item"
+          className="min-h-[36px] min-w-[36px] rounded-xl border border-[var(--portal-hairline-strong)] bg-[var(--portal-elevated)] text-[var(--portal-label-2)] hover:text-[var(--portal-label)] flex items-center justify-center transition-colors cursor-pointer"
         >
-          <Pencil className="w-3.5 h-3.5" />
+          <Pencil className="w-4 h-4" />
         </button>
         <button
           type="button"
           onClick={() => onDelete(index)}
-          className="p-1.5 rounded-lg border border-red-500/20 text-red-400 hover:bg-red-500/10 text-xs font-mono transition-colors"
+          aria-label="Delete item"
+          className="min-h-[36px] min-w-[36px] rounded-xl border border-red-500/30 bg-red-500/10 text-[var(--portal-danger)] hover:bg-red-500/20 flex items-center justify-center transition-colors cursor-pointer"
         >
-          <Trash2 className="w-3.5 h-3.5" />
+          <Trash2 className="w-4 h-4" />
         </button>
       </div>
     </div>
@@ -261,40 +265,41 @@ export default function ListEditor({
   const sortableIds = items.map((item, idx) => item._id || item.id || `item-${idx}`);
 
   return (
-    <div className="space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
-        <div>
-          <h1 className="font-mono text-xl font-bold text-white">{title}</h1>
-          <p className="text-xs text-neutral-400 font-mono mt-0.5">{description}</p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={handleOpenAdd}
-            className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white font-mono text-xs flex items-center gap-1.5 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add New
-          </button>
-          <button
-            type="button"
-            onClick={handleSaveToDatabase}
-            disabled={saving}
-            className="px-4 py-2 rounded-lg bg-primary hover:opacity-90 text-black font-mono font-bold text-xs flex items-center gap-2 shadow-lg shadow-primary/20 transition-all disabled:opacity-40"
-          >
-            {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            Save Changes
-          </button>
-        </div>
-      </div>
+    <div className="space-y-6 max-w-5xl mx-auto">
+      <PortalPageHeader
+        eyebrow="Event Website CMS"
+        title={title}
+        description={description}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={handleOpenAdd}
+              className="min-h-[40px] px-4 rounded-xl border border-[var(--portal-hairline-strong)] bg-[var(--portal-elevated)] hover:bg-white/[0.08] text-[var(--portal-label)] text-[13.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add New</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveToDatabase}
+              disabled={saving}
+              className="min-h-[40px] px-4 rounded-xl bg-[var(--portal-accent-fill)] hover:opacity-95 text-white text-[13.5px] font-semibold inline-flex items-center gap-2 transition-opacity disabled:opacity-40 cursor-pointer"
+            >
+              {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <span>Save Changes</span>
+            </button>
+          </>
+        }
+      />
 
       {/* List or Empty State */}
       {items.length === 0 ? (
-        <div className="p-12 text-center rounded-2xl border border-dashed border-white/15 bg-white/5 font-mono text-xs text-neutral-400">
-          No items added yet. Click &quot;Add New&quot; to create your first entry.
-        </div>
+        <PortalEmptyState
+          icon={Plus}
+          title="No entries yet"
+          description='Click "Add New" above to create your first item, then save changes.'
+        />
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>

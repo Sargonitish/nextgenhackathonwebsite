@@ -9,6 +9,7 @@ import GoogleFormBackupCard from '@/components/admin/GoogleFormBackupCard';
 import DistributionCheckpointsCard from '@/components/admin/DistributionCheckpointsCard';
 import OpsWebhookCard from '@/components/admin/OpsWebhookCard';
 import { parseIstDatetimeLocal, toIstDatetimeLocalValue } from '@/lib/istTime';
+import { PortalPageHeader } from '@/components/portal/PortalPrimitives';
 
 export default function SettingsPage() {
   const searchParams = useSearchParams();
@@ -212,32 +213,28 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-8 max-w-4xl mx-auto">
-    <form onSubmit={handleSave} className="space-y-8 font-mono text-xs">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
-        <div>
-          <h1 className="text-xl font-bold text-white flex items-center gap-2">
-            <Sliders className="w-5 h-5 text-primary" />
-            Hackathon Operational Settings
-          </h1>
-          <p className="text-xs text-neutral-400 mt-0.5">
-            Configure registration deadlines, maximum capacity caps, and organizer access codes.
-          </p>
-        </div>
-
-        <button
-          type="submit"
-          disabled={saving}
-          className="px-4 py-2 rounded-lg bg-primary hover:opacity-90 text-black font-bold flex items-center gap-2 shadow-lg shadow-primary/20 transition-all disabled:opacity-40"
-        >
-          {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          Save Settings
-        </button>
-      </div>
+    <form onSubmit={handleSave} className="space-y-6">
+      <PortalPageHeader
+        eyebrow="Team & System"
+        title="Event Settings"
+        description="Configure registration deadlines, team capacity, paid UPI checkout, email defaults, and organizer access."
+        actions={
+          <button
+            type="submit"
+            disabled={saving}
+            className="min-h-[40px] px-4 rounded-xl bg-[var(--portal-accent-fill)] hover:opacity-95 text-white text-[13.5px] font-semibold inline-flex items-center gap-2 transition-opacity disabled:opacity-40 cursor-pointer"
+          >
+            {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            <span>Save Settings</span>
+          </button>
+        }
+      />
 
       {/* Registration Settings */}
-      <div className="p-5 rounded-xl border border-white/10 bg-[#12121c] space-y-5">
-        <h2 className="text-sm font-bold text-white">Student Registration Gates</h2>
+      <div className="p-5 sm:p-6 rounded-2xl border border-[var(--portal-hairline)] bg-[var(--portal-surface)] space-y-5">
+        <h2 className="text-[16px] font-semibold text-[var(--portal-label)]">
+          Student Registration Gates
+        </h2>
 
         {/* Registration Toggle */}
         <div className="flex items-center justify-between p-3.5 rounded-xl border border-white/10 bg-black/40">
