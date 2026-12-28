@@ -216,6 +216,17 @@ export function SwissVenueSection({
   contactEmail?: string;
   contactPhone?: string;
 }) {
+  const venueQuery = [
+    venueName || 'Tagore Engineering College Auditorium',
+    venueAddress || 'Rathinamangalam, Chennai, Tamil Nadu',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const externalMapHref =
+    mapEmbedUrl && !mapEmbedUrl.includes('/maps/embed')
+      ? mapEmbedUrl
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venueQuery)}`;
+
   return (
     <section id="venue" className="border-b border-rule scroll-mt-28 md:scroll-mt-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-8 py-14 sm:py-20">
@@ -233,7 +244,7 @@ export function SwissVenueSection({
 
             <div className="flex flex-col sm:flex-row sm:items-center gap-4 pt-2">
               <a
-                href={mapEmbedUrl || 'https://maps.google.com'}
+                href={externalMapHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-2 min-h-[48px] px-7 bg-signal text-signal-ink text-sm font-medium shadow-hard-ink motion-safe:hover:translate-x-[2px] motion-safe:hover:translate-y-[2px] transition-transform motion-reduce:transition-none"

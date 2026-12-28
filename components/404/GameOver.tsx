@@ -54,21 +54,26 @@ export default function GameOver({
     setPhase('freeze');
     setTypedText('');
 
+    let iv: ReturnType<typeof setInterval> | null = null;
     const t1 = setTimeout(() => setPhase('gg'), 300);
     const t2 = setTimeout(() => {
       setPhase('typed');
       const full = '…but not enough.';
       let idx = 0;
-      const iv = setInterval(() => {
+      iv = setInterval(() => {
         idx += 1;
         setTypedText(full.slice(0, idx));
-        if (idx >= full.length) clearInterval(iv);
+        if (idx >= full.length && iv) {
+          clearInterval(iv);
+          iv = null;
+        }
       }, 42);
     }, 1500); // 300ms freeze + 1200ms pause
 
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
+      if (iv) clearInterval(iv);
     };
   }, [won, motionEnabled]);
 

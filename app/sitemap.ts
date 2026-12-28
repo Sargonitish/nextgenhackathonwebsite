@@ -1,15 +1,9 @@
 import type { MetadataRoute } from 'next';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { getSiteUrl } from '@/lib/siteUrl';
+import { slugifyTrackTitle } from '@/lib/tracks';
 
 export const dynamic = 'force-dynamic';
-
-function slugifyTrack(title: string): string {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '');
-}
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const siteUrl = getSiteUrl().replace(/\/$/, '');
@@ -66,7 +60,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const trackEntries: MetadataRoute.Sitemap = tracks
       .filter((t) => t?.title)
       .map((t) => ({
-        url: `${siteUrl}/tracks/${slugifyTrack(t.title)}`,
+        url: `${siteUrl}/tracks/${slugifyTrackTitle(t.title)}`,
         lastModified: event?.updatedAt ? new Date(event.updatedAt) : now,
         changeFrequency: 'weekly',
         priority: 0.75,

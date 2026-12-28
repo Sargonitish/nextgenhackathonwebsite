@@ -44,6 +44,59 @@ export default function BlueprintBackground() {
     ctx.scale(dpr, dpr);
 
     const CELL_SIZE = 48;
+    const snapToGrid = (val: number) => Math.round(val / CELL_SIZE) * CELL_SIZE;
+
+    const handleResize = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    // If user prefers reduced motion, draw static grid and stop before registering motion listeners/intervals
+    if (prefersReducedMotion) {
+      const drawStaticGrid = () => {
+        ctx.fillStyle = '#0A0B0F';
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.strokeStyle = 'rgba(245, 245, 247, 0.06)';
+        ctx.lineWidth = 1;
+
+        for (let x = 0; x <= width; x += CELL_SIZE) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, height);
+          ctx.stroke();
+        }
+        for (let y = 0; y <= height; y += CELL_SIZE) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(width, y);
+          ctx.stroke();
+        }
+
+        // Static terracotta points
+        ctx.fillStyle = '#EA580C';
+        for (let i = 0; i < 15; i++) {
+          const x = snapToGrid(Math.random() * width);
+          const y = snapToGrid(Math.random() * height);
+          ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+        }
+      };
+
+      const handleStaticResize = () => {
+        handleResize();
+        drawStaticGrid();
+      };
+
+      drawStaticGrid();
+      window.addEventListener('resize', handleStaticResize);
+      return () => {
+        window.removeEventListener('resize', handleStaticResize);
+      };
+    }
+
     const isMobile = width < 768;
     const AGENT_COUNT = isMobile ? 18 : 40;
 
@@ -72,9 +125,6 @@ export default function BlueprintBackground() {
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
 
-    // Snap to nearest grid line
-    const snapToGrid = (val: number) => Math.round(val / CELL_SIZE) * CELL_SIZE;
-
     // Initialize Agents
     const directions: ('up' | 'down' | 'left' | 'right')[] = ['up', 'down', 'left', 'right'];
     const agents: Agent[] = [];
@@ -96,7 +146,7 @@ export default function BlueprintBackground() {
 
     // Node Pulses
     const pulseNodes: PulseNode[] = [];
-    let pulseInterval = setInterval(() => {
+    const pulseInterval = setInterval(() => {
       const col = Math.floor(Math.random() * (width / CELL_SIZE));
       const row = Math.floor(Math.random() * (height / CELL_SIZE));
       pulseNodes.push({
@@ -109,53 +159,14 @@ export default function BlueprintBackground() {
     }, 9000); // 8-12 seconds
 
     // Data packet flash every ~6s
-    let packetInterval = setInterval(() => {
+    const packetInterval = setInterval(() => {
       if (agents.length === 0) return;
       const targetAgent = agents[Math.floor(Math.random() * agents.length)];
       targetAgent.isPacket = true;
       targetAgent.packetTimer = 1.5; // 1.5 seconds
     }, 6000);
 
-    const handleResize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
-      ctx.scale(dpr, dpr);
-    };
     window.addEventListener('resize', handleResize);
-
-    // If user prefers reduced motion, draw once and stop
-    if (prefersReducedMotion) {
-      // Draw static graph paper grid
-      ctx.fillStyle = '#0A0B0F';
-      ctx.fillRect(0, 0, width, height);
-
-      ctx.strokeStyle = 'rgba(245, 245, 247, 0.06)';
-      ctx.lineWidth = 1;
-
-      for (let x = 0; x <= width; x += CELL_SIZE) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y <= height; y += CELL_SIZE) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-
-      // Static terracotta points
-      ctx.fillStyle = '#EA580C';
-      for (let i = 0; i < 15; i++) {
-        const x = snapToGrid(Math.random() * width);
-        const y = snapToGrid(Math.random() * height);
-        ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
-      }
-      return;
-    }
 
     // Main Animation Loop with delta time
     let lastTime = performance.now();

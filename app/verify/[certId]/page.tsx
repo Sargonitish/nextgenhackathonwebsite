@@ -30,7 +30,13 @@ export default async function VerifyCertificatePage({
     rateAllowed = true;
   }
 
-  const certId = decodeURIComponent(params.certId || '').trim().toUpperCase();
+  const certId = (() => {
+    try {
+      return decodeURIComponent(params.certId || '').trim().toUpperCase();
+    } catch {
+      return '';
+    }
+  })();
   const token = typeof searchParams?.token === 'string' ? searchParams.token.trim().toLowerCase() : '';
   const hasValidTokenFormat = /^[0-9a-f]{32}$/.test(token);
 

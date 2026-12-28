@@ -65,6 +65,7 @@ export default function ProjectSubmitPage() {
   const { user, loading: authLoading, login } = useStudentAuth();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [data, setData] = useState<SubmissionStateResponse | null>(null);
 
   const [projectTitle, setProjectTitle] = useState('');
@@ -79,6 +80,7 @@ export default function ProjectSubmitPage() {
 
   const loadState = useCallback(async (token?: string) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const headers: Record<string, string> = {};
       if (token) headers.Authorization = `Bearer ${token}`;
@@ -87,8 +89,16 @@ export default function ProjectSubmitPage() {
         credentials: 'include',
         cache: 'no-store',
       });
-      const json: SubmissionStateResponse = await res.json();
-      setData(json);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg =
+          (typeof json?.error === 'string' && json.error) ||
+          `Failed to load submission status (HTTP ${res.status})`;
+        setLoadError(msg);
+        toast.error(msg);
+        return;
+      }
+      setData(json as SubmissionStateResponse);
       if (json.submission) {
         setProjectTitle(json.submission.projectTitle || '');
         setTagline(json.submission.tagline || '');
@@ -100,7 +110,9 @@ export default function ProjectSubmitPage() {
         setTechStack(Array.isArray(json.submission.techStack) ? json.submission.techStack : []);
       }
     } catch {
-      toast.error('Failed to load submission status');
+      const msg = 'Failed to load submission status. Please check your connection and try again.';
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -227,6 +239,24 @@ export default function ProjectSubmitPage() {
             <Loader2 className="w-4 h-4 animate-spin text-signal" aria-hidden="true" />
             <span>Loading submission workspace...</span>
           </div>
+        ) : loadError ? (
+          <section
+            role="alert"
+            className="border border-red-500/40 bg-red-500/10 p-6 sm:p-8 space-y-4"
+          >
+            <div className="flex items-center gap-2 font-display text-lg font-bold text-red-300">
+              <AlertTriangle className="w-5 h-5 shrink-0" aria-hidden="true" />
+              <span>Could Not Load Submission Workspace</span>
+            </div>
+            <p className="font-mono text-xs text-offwhite/80 leading-relaxed">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => loadState(user?.token)}
+              className="min-h-[42px] px-4 bg-signal text-[#0A0B0F] font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer"
+            >
+              Retry
+            </button>
+          </section>
         ) : availability !== 'open' ? (
           <section className="border border-rule bg-[#12141C] p-8 text-center space-y-4">
             <div className="w-12 h-12 mx-auto border border-signal/40 bg-signal/10 flex items-center justify-center text-signal">

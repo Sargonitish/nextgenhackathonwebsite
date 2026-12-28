@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export default function CustomCursor() {
-  const [position, setPosition] = useState({ x: -100, y: -100 });
+  const cursorRef = useRef<HTMLDivElement>(null);
+  const visibleRef = useRef(false);
   const [visible, setVisible] = useState(false);
   const [isTouch, setIsTouch] = useState(true);
 
@@ -17,26 +18,60 @@ export default function CustomCursor() {
     // Apply cursor: none to body on desktop
     document.body.classList.add('custom-cursor-active');
 
-    let rafId: number;
+    let rafId = 0;
     let targetX = -100;
     let targetY = -100;
     let currentX = -100;
     let currentY = -100;
+    let initialized = false;
+
+    const applyTransform = (x: number, y: number) => {
+      if (cursorRef.current) {
+        cursorRef.current.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+      }
+    };
 
     const handleMouseMove = (e: MouseEvent) => {
       targetX = e.clientX;
       targetY = e.clientY;
-      if (!visible) setVisible(true);
+      if (!initialized) {
+        initialized = true;
+        currentX = targetX;
+        currentY = targetY;
+        applyTransform(currentX, currentY);
+      }
+      if (!visibleRef.current) {
+        visibleRef.current = true;
+        setVisible(true);
+      }
     };
 
-    const handleMouseLeave = () => setVisible(false);
-    const handleMouseEnter = () => setVisible(true);
+    const handleMouseLeave = () => {
+      if (visibleRef.current) {
+        visibleRef.current = false;
+        setVisible(false);
+      }
+    };
+
+    const handleMouseEnter = () => {
+      if (!visibleRef.current) {
+        visibleRef.current = true;
+        setVisible(true);
+      }
+    };
 
     const animate = () => {
-      // Smooth lerp
-      currentX += (targetX - currentX) * 0.45;
-      currentY += (targetY - currentY) * 0.45;
-      setPosition({ x: currentX, y: currentY });
+      const dx = targetX - currentX;
+      const dy = targetY - currentY;
+      if (Math.abs(dx) >= 0.5 || Math.abs(dy) >= 0.5) {
+        currentX += dx * 0.45;
+        currentY += dy * 0.45;
+        if (Math.abs(targetX - currentX) < 0.5 && Math.abs(targetY - currentY) < 0.5) {
+          currentX = targetX;
+          currentY = targetY;
+        }
+        applyTransform(currentX, currentY);
+      }
       rafId = requestAnimationFrame(animate);
     };
 
@@ -52,16 +87,17 @@ export default function CustomCursor() {
       document.removeEventListener('mouseenter', handleMouseEnter);
       cancelAnimationFrame(rafId);
     };
-  }, [visible]);
+  }, []);
 
-  if (isTouch || !visible) return null;
+  if (isTouch) return null;
 
   return (
     <div
-      className="fixed pointer-events-none z-[9999] -translate-x-1/2 -translate-y-1/2 transition-opacity duration-150"
+      ref={cursorRef}
+      className="fixed left-0 top-0 pointer-events-none z-[9999] transition-opacity duration-150 will-change-transform"
       style={{
-        left: `${position.x}px`,
-        top: `${position.y}px`,
+        opacity: visible ? 1 : 0,
+        transform: 'translate3d(-100px, -100px, 0) translate(-50%, -50%)',
       }}
     >
       {/* Blueprint 16px crosshair cursor */}

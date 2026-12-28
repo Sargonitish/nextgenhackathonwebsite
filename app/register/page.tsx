@@ -169,10 +169,16 @@ export default function RegisterPage() {
   // If the signed-in email already has a registered team, send them straight to /me
   const alreadyRegistered = Boolean(user && (hasRegistration || ticket));
   useEffect(() => {
-    if (!authLoading && !checkingRegistration && alreadyRegistered) {
+    if (
+      !authLoading &&
+      !checkingRegistration &&
+      alreadyRegistered &&
+      !submitting &&
+      submitState !== 'success'
+    ) {
       router.replace('/me');
     }
-  }, [authLoading, checkingRegistration, alreadyRegistered, router]);
+  }, [authLoading, checkingRegistration, alreadyRegistered, submitting, submitState, router]);
 
   useEffect(() => {
     async function loadConfig() {
@@ -469,12 +475,88 @@ export default function RegisterPage() {
     }
   };
 
+  const flagDuplicateMemberEmails = (membersList: any[]): boolean => {
+    const seenEmails = new Map<string, number>();
+    let hasDupEmail = false;
+    membersList.forEach((m: any, idx: number) => {
+      const em = (m?.email || '').trim().toLowerCase();
+      if (!em) return;
+      if (seenEmails.has(em)) {
+        hasDupEmail = true;
+        setError(`members.${idx}.email` as any, {
+          type: 'manual',
+          message: 'Duplicate email address within team',
+        });
+      } else {
+        seenEmails.set(em, idx);
+      }
+    });
+    return hasDupEmail;
+  };
+
+  const onInvalid = (formErrors: any) => {
+    setSubmitState('error');
+    const currentMembers = getValues('members') || [];
+    const hasDupEmail = flagDuplicateMemberEmails(currentMembers);
+
+    if (formErrors?.teamName || formErrors?.track) {
+      setStep(1);
+      toast.error(
+        (formErrors.teamName?.message as string) ||
+          (formErrors.track?.message as string) ||
+          'Enter your team name and choose a challenge track.'
+      );
+      return;
+    }
+
+    if (hasDupEmail) {
+      setStep(2);
+      toast.error('Duplicate email addresses are not allowed within the same team.');
+      return;
+    }
+
+    const membersMsg =
+      (formErrors?.members?.message as string) ||
+      (formErrors?.members?.root?.message as string);
+    if (membersMsg) {
+      setStep(2);
+      toast.error(membersMsg);
+      return;
+    }
+
+    if (Array.isArray(formErrors?.members) && formErrors.members.some(Boolean)) {
+      setStep(2);
+      toast.error('Fix the highlighted member details before submitting.');
+      return;
+    }
+
+    if (formErrors?.agreeRules?.message) {
+      toast.error(formErrors.agreeRules.message as string);
+      return;
+    }
+
+    if (formErrors?.googleToken?.message) {
+      setReauthNeeded(true);
+      toast.error(formErrors.googleToken.message as string);
+      return;
+    }
+
+    toast.error('Please fix the highlighted fields before submitting.');
+  };
+
   const onSubmit = async (values: any) => {
     const currentMin = Math.max(1, config?.settings?.minTeamSize ?? 2);
     const currentMax = Math.max(currentMin, config?.settings?.maxTeamSize ?? 4);
     const submittedMembers = Array.isArray(values?.members) ? values.members : [];
     if (submittedMembers.length < currentMin || submittedMembers.length > currentMax) {
       toast.error(`Team size must be between ${currentMin} and ${currentMax} members.`);
+      setSubmitState('error');
+      return;
+    }
+
+    if (flagDuplicateMemberEmails(submittedMembers)) {
+      setStep(2);
+      toast.error('Duplicate email addresses are not allowed within the same team.');
       setSubmitState('error');
       return;
     }
@@ -594,7 +676,13 @@ export default function RegisterPage() {
     }
   };
 
-  if (loading || authLoading || (user && (checkingRegistration || alreadyRegistered))) {
+  if (
+    loading ||
+    authLoading ||
+    (user &&
+      (checkingRegistration ||
+        (alreadyRegistered && !submitting && submitState !== 'success')))
+  ) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-navy text-offwhite font-inter text-[15px]">
         <div className="inline-flex items-center gap-2.5 text-label-2">
@@ -735,6 +823,7 @@ export default function RegisterPage() {
 
             <div className="inline-flex items-center gap-2 pl-2 pr-1 py-1 rounded-full bg-surface border border-line">
               {user.avatar ? (
+                /* eslint-disable-next-line @next/next/no-img-element -- external Google avatar URL */
                 <img
                   src={user.avatar}
                   alt=""
@@ -828,7 +917,7 @@ export default function RegisterPage() {
                   return;
                 }
                 setServerError(null);
-                handleSubmit(onSubmit)(e);
+                handleSubmit(onSubmit, onInvalid)(e);
               }}
               noValidate
               className="space-y-6"
@@ -857,7 +946,7 @@ export default function RegisterPage() {
                     label="Team name"
                     placeholder="Agent Force"
                     autoComplete="off"
-                    valid={Boolean(watchedTeamName.trim().length >= 2 && !errors.teamName)}
+                    valid={Boolean(watchedTeamName.trim().length >= 3 && !errors.teamName)}
                     error={errors.teamName?.message as string | undefined}
                     helper="Shown on your Builder Pass, leaderboard, and certificates."
                     {...register('teamName')}

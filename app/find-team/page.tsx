@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Home, Loader2, Plus, Trash2, UserPlus, Users } from 'lucide-react';
 import { toast } from 'sonner';
@@ -50,6 +50,7 @@ export default function TeammateFinderPage() {
   const [skills, setSkills] = useState<string[]>(['Frontend']);
   const [bio, setBio] = useState('');
   const [contactInfo, setContactInfo] = useState('');
+  const prefilledAuthorRef = useRef(false);
 
   const loadBoard = useCallback(async (token?: string) => {
     setLoading(true);
@@ -68,6 +69,7 @@ export default function TeammateFinderPage() {
       setPosts(data.posts || []);
       if (data.myPost) {
         setHasMyPost(true);
+        prefilledAuthorRef.current = true;
         setAuthorName(data.myPost.authorName || '');
         setCollege(data.myPost.college || '');
         setRoleType(data.myPost.roleType || 'looking_for_team');
@@ -88,14 +90,23 @@ export default function TeammateFinderPage() {
 
   useEffect(() => {
     if (!authLoading) {
-      if (user?.name && !authorName) setAuthorName(user.name);
       loadBoard(user?.token);
     }
-  }, [authLoading, user?.token, user?.name, authorName, loadBoard]);
+  }, [authLoading, user?.token, loadBoard]);
+
+  useEffect(() => {
+    if (!authLoading && !loading && user?.name && !hasMyPost && !prefilledAuthorRef.current) {
+      prefilledAuthorRef.current = true;
+      setAuthorName((prev) => prev || user.name);
+    }
+  }, [authLoading, loading, user?.name, hasMyPost]);
 
   const handleGoogleSuccess = async (gUser: GoogleVerifiedUser) => {
     await login(gUser);
-    if (!authorName && gUser.name) setAuthorName(gUser.name);
+    if (!prefilledAuthorRef.current && gUser.name) {
+      prefilledAuthorRef.current = true;
+      setAuthorName((prev) => prev || gUser.name);
+    }
     await loadBoard(gUser.token);
   };
 

@@ -368,8 +368,11 @@ export default function ParticipantDashboardPage() {
 
   const openRosterEditor = () => {
     if (!data?.registration) return;
+    const sortedMembers = [...data.registration.members].sort(
+      (a, b) => Number(Boolean(b.isLeader)) - Number(Boolean(a.isLeader))
+    );
     setRosterDraft(
-      data.registration.members.map((m) => ({
+      sortedMembers.map((m) => ({
         id: m.id,
         name: m.name || '',
         email: m.email || '',

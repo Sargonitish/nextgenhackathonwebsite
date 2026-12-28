@@ -32,6 +32,9 @@ interface PaymentStepProps {
   authExpired?: boolean;
 }
 
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_RECEIPT_BYTES = 3 * 1024 * 1024;
+
 export default function PaymentStep({
   payableAmount,
   feeMode,
@@ -63,8 +66,13 @@ export default function PaymentStep({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(URL.createObjectURL(file));
+      const isValidType = file.type
+        ? ALLOWED_IMAGE_TYPES.has(file.type)
+        : /\.(jpe?g|png|webp)$/i.test(file.name);
+      if (file.size <= MAX_RECEIPT_BYTES && isValidType) {
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        setPreviewUrl(URL.createObjectURL(file));
+      }
     }
     onPaymentUpload(e);
   };
@@ -106,6 +114,7 @@ export default function PaymentStep({
       <div className="flex flex-col items-center text-center space-y-4">
         {upiQrUrl && (
           <div className="p-4 rounded-card bg-white border border-white/20 shadow-sm">
+            {/* eslint-disable-next-line @next/next/no-img-element -- dynamic UPI QR image URL */}
             <img
               src={upiQrUrl}
               alt="Official UPI payment QR code"
@@ -183,6 +192,7 @@ export default function PaymentStep({
             }`}
           >
             {previewUrl && paymentScreenshotId ? (
+              /* eslint-disable-next-line @next/next/no-img-element -- local blob object URL preview */
               <img
                 src={previewUrl}
                 alt="Uploaded receipt preview"
