@@ -59,6 +59,8 @@ interface WorkspaceResponse {
     assignedTracks: string[];
   };
   teams?: JudgeTeamItem[];
+  ineligibleReasons?: Record<string, string>;
+  totalEventTeams?: number;
   error?: string;
 }
 
@@ -66,9 +68,11 @@ function JudgeWorkspaceContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const tokenParam = searchParams.get('token');
+  const teamParam = searchParams.get('team');
 
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [scanNotice, setScanNotice] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceResponse | null>(null);
   const [filterMode, setFilterMode] = useState<'all' | 'unscored' | 'scored'>('all');
@@ -91,16 +95,32 @@ function JudgeWorkspaceContent() {
       }
       setAuthError(null);
       setWorkspace(data);
-      const firstTeam = data.teams?.[0]?.teamRecordId || '';
+      const requestedCode = teamParam?.trim().toUpperCase() || '';
+      const deepLinked = requestedCode
+        ? data.teams?.find((t) => t.teamId.toUpperCase() === requestedCode)
+        : null;
+      if (requestedCode && !deepLinked) {
+        const reason = data.ineligibleReasons?.[requestedCode];
+        setScanNotice(
+          reason
+            ? `Team ${requestedCode}: ${reason}`
+            : `Team "${requestedCode}" was not found in this active hackathon edition.`
+        );
+      }
+      const firstTeam = deepLinked?.teamRecordId || data.teams?.[0]?.teamRecordId || '';
       setSelectedTeamId((prev) =>
-        prev && data.teams?.some((t) => t.teamRecordId === prev) ? prev : firstTeam
+        deepLinked
+          ? deepLinked.teamRecordId
+          : prev && data.teams?.some((t) => t.teamRecordId === prev)
+            ? prev
+            : firstTeam
       );
     } catch {
       toast.error('Failed to load judging workspace');
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [router, teamParam]);
 
   const exchangeToken = useCallback(
     async (rawToken: string) => {
@@ -220,22 +240,25 @@ function JudgeWorkspaceContent() {
         toast.error('Unrecognized QR code');
         return;
       }
-      const match = teamsList.find(
-        (t) => t.teamId.toUpperCase() === teamId.toUpperCase()
-      );
+      const upperCode = teamId.toUpperCase();
+      const match = teamsList.find((t) => t.teamId.toUpperCase() === upperCode);
       if (!match) {
-        toast.error(
-          `Team "${teamId}" is not in your judging queue (check track assignment, check-in, or submission status).`
-        );
+        const exactReason = workspace?.ineligibleReasons?.[upperCode];
+        const msg = exactReason
+          ? `Team ${upperCode}: ${exactReason}`
+          : `Team "${upperCode}" was not found in this active hackathon edition.`;
+        setScanNotice(msg);
+        toast.error(msg);
         setScannerOpen(false);
         return;
       }
+      setScanNotice(null);
       setSelectedTeamId(match.teamRecordId);
       setFilterMode('all');
       setScannerOpen(false);
       toast.success(`Loaded ${match.teamName} (${match.teamId}) for scoring`);
     },
-    [teamsList]
+    [teamsList, workspace?.ineligibleReasons]
   );
 
   if (loading) {
@@ -354,6 +377,23 @@ function JudgeWorkspaceContent() {
           </div>
         )}
 
+        {scanNotice && (
+          <div className="border border-red-500/40 bg-red-500/10 p-4 flex items-start justify-between gap-3 font-mono text-xs text-red-200">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-300" />
+              <span>{scanNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScanNotice(null)}
+              aria-label="Dismiss notice"
+              className="text-red-300 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Team Queue */}
           <aside className="lg:col-span-4 border border-rule bg-[#12141C] p-4 space-y-3">
@@ -375,9 +415,17 @@ function JudgeWorkspaceContent() {
             </div>
 
             {filteredTeams.length === 0 ? (
-              <p className="font-mono text-xs text-offwhite/60 py-6 text-center">
-                No teams match this filter.
-              </p>
+              <div className="font-mono text-xs text-offwhite/65 py-6 px-2 text-center space-y-2">
+                <p>No teams match this filter.</p>
+                {teamsList.length === 0 && (workspace.totalEventTeams ?? 0) > 0 && (
+                  <p className="text-[11px] text-amber-300/90 leading-relaxed">
+                    {workspace.totalEventTeams} team(s) are registered, but filtered by active rules:
+                    {workspace.config?.requireCheckedIn ? ' Require Checked-In (ON)' : ''}
+                    {workspace.config?.requireSubmission ? ' | Require Final Submission (ON)' : ''}.
+                    Adjust these toggles in /judging-admin if scoring without check-in or /submit.
+                  </p>
+                )}
+              </div>
             ) : (
               <div className="space-y-2 max-h-[70vh] overflow-y-auto pr-1">
                 {filteredTeams.map((t) => {

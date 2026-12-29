@@ -54,13 +54,29 @@ export async function GET(request: NextRequest) {
       ? judge.assignedTracks.map((t) => t.trim().toLowerCase()).filter(Boolean)
       : [];
 
+    const ineligibleReasons: Record<string, string> = {};
     const eligibleTeams = teamRows
       .filter((t) => {
-        if (t.paymentStatus !== 'free' && t.paymentStatus !== 'verified') return false;
-        if (config.requireCheckedIn && !t.checkedIn) return false;
+        const key = t.teamId.toUpperCase();
+        if (t.paymentStatus !== 'free' && t.paymentStatus !== 'verified') {
+          ineligibleReasons[key] =
+            'Payment is still pending or rejected. Verify payment before judging.';
+          return false;
+        }
+        if (config.requireCheckedIn && !t.checkedIn) {
+          ineligibleReasons[key] =
+            'Team has not checked in yet. Scan them at /checkin or disable "Require Checked-In" in /judging-admin.';
+          return false;
+        }
         const sub = subByTeam.get(t.id);
-        if (config.requireSubmission && (!sub || !sub.isFinal)) return false;
+        if (config.requireSubmission && (!sub || !sub.isFinal)) {
+          ineligibleReasons[key] =
+            'Team has not submitted a final project on /submit yet. Have them finalize on /submit or disable "Require Final Submission" in /judging-admin.';
+          return false;
+        }
         if (allowedTracks.length > 0 && !allowedTracks.includes(t.track.trim().toLowerCase())) {
+          ineligibleReasons[key] =
+            `Team is in track "${t.track}", which is outside your assigned tracks.`;
           return false;
         }
         return true;
@@ -115,6 +131,8 @@ export async function GET(request: NextRequest) {
         assignedTracks: judge.assignedTracks,
       },
       teams: eligibleTeams,
+      ineligibleReasons,
+      totalEventTeams: teamRows.length,
     });
   } catch (err) {
     console.error('GET /api/judge/workspace error:', err);
