@@ -1,9 +1,18 @@
 'use client';
 
 import { useState, useEffect, useCallback, Suspense } from 'react';
+import dynamic from 'next/dynamic';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import CheckinScanner from '@/components/shared/CheckinScanner';
+
+const CheckinScanner = dynamic(() => import('@/components/shared/CheckinScanner'), {
+  ssr: false,
+  loading: () => (
+    <div className="h-64 rounded-2xl border border-white/10 bg-[#12141C] flex items-center justify-center font-mono text-xs text-muted">
+      Loading camera scanner...
+    </div>
+  ),
+});
 import {
   QrCode,
   Search,

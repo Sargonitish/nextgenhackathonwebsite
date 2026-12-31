@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import QRCode from 'qrcode';
 import { Download, FileText, Loader2 } from 'lucide-react';
 import type { CertificateFieldKey, EventCertificateConfig } from '@/db/schema';
 
@@ -183,6 +182,7 @@ export default function CertificateCanvas({
 
         // Draw centered QR code when verification is enabled
         if (config.verifyEnabled && verifyUrl) {
+          const { default: QRCode } = await import('qrcode');
           const qrPx = Math.max(48, Math.round(((config.qrSize || 11) / 100) * width));
           const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
             width: qrPx,

@@ -5,6 +5,10 @@ import { withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
 
+const PUBLIC_CACHE_HEADERS = {
+  'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=60',
+};
+
 export async function GET() {
   try {
     const activeEvents = await db
@@ -15,7 +19,7 @@ export async function GET() {
 
     const activeEvent = activeEvents[0];
     if (!activeEvent) {
-      return NextResponse.json({ announcements: [] });
+      return NextResponse.json({ announcements: [] }, { headers: PUBLIC_CACHE_HEADERS });
     }
 
     const rows = await db
@@ -25,7 +29,7 @@ export async function GET() {
       .orderBy(desc(announcements.createdAt))
       .limit(5);
 
-    return NextResponse.json({ announcements: withIds(rows) });
+    return NextResponse.json({ announcements: withIds(rows) }, { headers: PUBLIC_CACHE_HEADERS });
   } catch (error) {
     console.error('Public Announcements error:', error);
     return NextResponse.json({ announcements: [] }, { status: 500 });

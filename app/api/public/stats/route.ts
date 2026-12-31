@@ -4,6 +4,10 @@ import { db, events, teams } from '@/db';
 
 export const dynamic = 'force-dynamic';
 
+const PUBLIC_CACHE_HEADERS = {
+  'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=60',
+};
+
 export async function GET() {
   try {
     const activeEvents = await db
@@ -14,7 +18,7 @@ export async function GET() {
 
     const activeEvent = activeEvents[0];
     if (!activeEvent) {
-      return NextResponse.json({ registeredTeamsCount: 0 });
+      return NextResponse.json({ registeredTeamsCount: 0 }, { headers: PUBLIC_CACHE_HEADERS });
     }
 
     const countRows = await db
@@ -22,7 +26,10 @@ export async function GET() {
       .from(teams)
       .where(eq(teams.eventId, activeEvent.id));
 
-    return NextResponse.json({ registeredTeamsCount: Number(countRows[0]?.value ?? 0) });
+    return NextResponse.json(
+      { registeredTeamsCount: Number(countRows[0]?.value ?? 0) },
+      { headers: PUBLIC_CACHE_HEADERS }
+    );
   } catch (error) {
     console.error('Public stats error:', error);
     return NextResponse.json({ registeredTeamsCount: 0 }, { status: 500 });

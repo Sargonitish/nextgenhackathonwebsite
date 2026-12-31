@@ -5,6 +5,10 @@ import { withIds } from '@/lib/dbHelpers';
 
 export const dynamic = 'force-dynamic';
 
+const PUBLIC_CACHE_HEADERS = {
+  'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=60',
+};
+
 export async function GET() {
   try {
     const rows = await db
@@ -23,7 +27,7 @@ export async function GET() {
       .from(organizersTable)
       .where(and(eq(organizersTable.status, 'approved'), eq(organizersTable.showOnWebsite, true)));
 
-    return NextResponse.json({ organizers: withIds(rows) });
+    return NextResponse.json({ organizers: withIds(rows) }, { headers: PUBLIC_CACHE_HEADERS });
   } catch (error) {
     console.error('Public Organizers error:', error);
     return NextResponse.json({ organizers: [] }, { status: 500 });

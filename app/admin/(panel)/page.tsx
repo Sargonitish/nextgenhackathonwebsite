@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -17,17 +18,6 @@ import {
   Clock,
   ExternalLink,
 } from 'lucide-react';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  CartesianGrid,
-} from 'recharts';
 import { toast } from 'sonner';
 import {
   PortalCard,
@@ -35,13 +25,28 @@ import {
   PortalStatusPill,
 } from '@/components/portal/PortalPrimitives';
 
-const CHART_TOOLTIP_STYLE = {
-  backgroundColor: '#181B25',
-  border: '1px solid rgba(255,255,255,0.12)',
-  borderRadius: '12px',
-  fontSize: '12px',
-  color: '#F5F5F7',
-};
+const ChartPlaceholder = () => (
+  <div className="h-56 w-full rounded-xl bg-white/[0.03] animate-pulse" />
+);
+
+const RegistrationVelocityChart = dynamic(
+  () =>
+    import('@/components/admin/AdminDashboardCharts').then((m) => m.RegistrationVelocityChart),
+  { ssr: false, loading: ChartPlaceholder }
+);
+
+const TracksBreakdownChart = dynamic(
+  () => import('@/components/admin/AdminDashboardCharts').then((m) => m.TracksBreakdownChart),
+  { ssr: false, loading: ChartPlaceholder }
+);
+
+const HourlyCheckinsChart = dynamic(
+  () => import('@/components/admin/AdminDashboardCharts').then((m) => m.HourlyCheckinsChart),
+  {
+    ssr: false,
+    loading: () => <div className="h-48 w-full rounded-xl bg-white/[0.03] animate-pulse" />,
+  }
+);
 
 export default function AdminDashboardPage() {
   const searchParams = useSearchParams();
@@ -314,28 +319,7 @@ export default function AdminDashboardPage() {
       {/* Analytics Row 1 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <PortalCard title="Registration Velocity" subtitle="New teams per day over the last 7 days">
-          <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={stats?.timelineData || []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="date" stroke="#6B7280" tick={{ fontSize: 11, fill: '#A1A7B5' }} />
-                <YAxis
-                  stroke="#6B7280"
-                  allowDecimals={false}
-                  tick={{ fontSize: 11, fill: '#A1A7B5' }}
-                />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
-                <Line
-                  type="monotone"
-                  dataKey="count"
-                  stroke="#EA580C"
-                  strokeWidth={2.5}
-                  dot={{ r: 3.5, fill: '#EA580C' }}
-                  activeDot={{ r: 5 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+          <RegistrationVelocityChart data={stats?.timelineData || []} />
         </PortalCard>
 
         <PortalCard
@@ -373,21 +357,7 @@ export default function AdminDashboardPage() {
       {/* Analytics Row 2 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <PortalCard title="Tracks Breakdown" subtitle="Teams per innovation track">
-          <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stats?.tracksData || []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="track" stroke="#6B7280" tick={{ fontSize: 11, fill: '#A1A7B5' }} />
-                <YAxis
-                  stroke="#6B7280"
-                  allowDecimals={false}
-                  tick={{ fontSize: 11, fill: '#A1A7B5' }}
-                />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
-                <Bar dataKey="count" fill="#FB923C" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          <TracksBreakdownChart data={stats?.tracksData || []} />
         </PortalCard>
 
         <PortalCard title="Top Participating Colleges" subtitle="Grouped by team leader college">
@@ -428,21 +398,7 @@ export default function AdminDashboardPage() {
           title="Hourly Check-In Throughput (IST)"
           subtitle="Teams verified at the desk per hour"
         >
-          <div className="h-48 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stats.hourlyCheckins}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="hour" stroke="#6B7280" tick={{ fontSize: 11, fill: '#A1A7B5' }} />
-                <YAxis
-                  stroke="#6B7280"
-                  allowDecimals={false}
-                  tick={{ fontSize: 11, fill: '#A1A7B5' }}
-                />
-                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
-                <Bar dataKey="count" fill="#34D399" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          <HourlyCheckinsChart data={stats.hourlyCheckins} />
         </PortalCard>
       )}
 

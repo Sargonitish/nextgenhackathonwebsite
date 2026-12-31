@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -18,9 +19,17 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import CheckinScanner from '@/components/shared/CheckinScanner';
 import { parseScannedTeamQr } from '@/lib/qrParse';
 import type { JudgingConfig, JudgingCriterion } from '@/db/schema';
+
+const CheckinScanner = dynamic(() => import('@/components/shared/CheckinScanner'), {
+  ssr: false,
+  loading: () => (
+    <div className="h-64 rounded-2xl border border-white/10 bg-[#12141C] flex items-center justify-center font-mono text-xs text-muted">
+      Loading camera scanner...
+    </div>
+  ),
+});
 
 interface JudgeTeamItem {
   teamRecordId: string;

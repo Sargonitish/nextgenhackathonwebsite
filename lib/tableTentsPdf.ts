@@ -1,8 +1,5 @@
 'use client';
 
-import { jsPDF } from 'jspdf';
-import QRCode from 'qrcode';
-
 export interface TableTentTeam {
   teamId: string;
   teamName: string;
@@ -24,6 +21,11 @@ export async function generateTableTentsPdf(params: {
 }): Promise<void> {
   const { eventName, siteOrigin, teams } = params;
   if (!teams.length) return;
+
+  const [{ jsPDF }, { default: QRCode }] = await Promise.all([
+    import('jspdf'),
+    import('qrcode'),
+  ]);
 
   const doc = new jsPDF({
     orientation: 'landscape',
