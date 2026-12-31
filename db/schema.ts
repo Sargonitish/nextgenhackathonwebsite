@@ -81,11 +81,42 @@ export interface FaqItemData {
   order: number;
 }
 
+export type QrDotStyle = 'square' | 'rounded' | 'dots' | 'diamond' | 'classy';
+export type QrEyeStyle = 'square' | 'rounded' | 'circle';
+export type QrCenterMode = 'none' | 'event_logo' | 'custom_logo' | 'monogram';
+export type QrFrameStyle = 'none' | 'card' | 'badge_bottom';
+export type QrPresetId =
+  | 'studio_ink'
+  | 'clean_minimal'
+  | 'rounded_tech'
+  | 'signal_dark'
+  | 'custom';
+
+export interface QrDesignConfig {
+  enabled: boolean;
+  preset: QrPresetId;
+  dotStyle: QrDotStyle;
+  eyeStyle: QrEyeStyle;
+  fgColor: string;
+  fgAccentColor?: string;
+  useGradient: boolean;
+  bgColor: string;
+  eyeColor?: string;
+  centerMode: QrCenterMode;
+  customLogoUrl?: string;
+  monogramText?: string;
+  frameStyle: QrFrameStyle;
+  frameLabel?: string;
+  applyToCertificates: boolean;
+  applyToTableTents: boolean;
+}
+
 export interface EventBranding {
   logoUrl?: string;
   faviconUrl?: string;
   primaryColor: string;
   accentColor: string;
+  qrDesign?: QrDesignConfig;
   sections: {
     hero: boolean;
     about: boolean;

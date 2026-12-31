@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Download, FileText, Loader2 } from 'lucide-react';
-import type { CertificateFieldKey, EventCertificateConfig } from '@/db/schema';
+import type { CertificateFieldKey, EventCertificateConfig, QrDesignConfig } from '@/db/schema';
+import { normalizeQrDesign, renderVisualQrToPngDataUrlClient } from '@/lib/visualQr';
 
 const CERT_FONTS_LINK_ID = 'hackx-cert-google-fonts';
 const CERT_FONTS_HREF =
@@ -42,6 +43,8 @@ interface CertificateCanvasProps {
   onPlaceCoordinate?: (xPercent: number, yPercent: number) => void;
   showDownloads?: boolean;
   onAfterDownload?: () => void | Promise<void>;
+  qrDesign?: Partial<QrDesignConfig> | null;
+  eventLogoUrl?: string | null;
 }
 
 function drawCenteredAutoFitText(
@@ -89,6 +92,8 @@ export default function CertificateCanvas({
   onPlaceCoordinate,
   showDownloads = false,
   onAfterDownload,
+  qrDesign = null,
+  eventLogoUrl = null,
 }: CertificateCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [rendering, setRendering] = useState(false);
@@ -182,17 +187,28 @@ export default function CertificateCanvas({
 
         // Draw centered QR code when verification is enabled
         if (config.verifyEnabled && verifyUrl) {
-          const { default: QRCode } = await import('qrcode');
           const qrPx = Math.max(48, Math.round(((config.qrSize || 11) / 100) * width));
-          const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
-            width: qrPx,
-            margin: 1,
-            errorCorrectionLevel: 'M',
-            color: {
-              dark: '#0A0B0F',
-              light: '#FFFFFF',
-            },
-          });
+          const normalizedQr = qrDesign ? normalizeQrDesign(qrDesign) : null;
+          let qrDataUrl: string;
+          if (normalizedQr?.enabled && normalizedQr?.applyToCertificates) {
+            qrDataUrl = await renderVisualQrToPngDataUrlClient({
+              data: verifyUrl,
+              design: { ...normalizedQr, frameStyle: 'none' },
+              eventLogoUrl,
+              size: qrPx,
+            });
+          } else {
+            const { default: QRCode } = await import('qrcode');
+            qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+              width: qrPx,
+              margin: 1,
+              errorCorrectionLevel: 'M',
+              color: {
+                dark: '#0A0B0F',
+                light: '#FFFFFF',
+              },
+            });
+          }
 
           const qrImg = new Image();
           await new Promise<void>((resolve, reject) => {
@@ -226,7 +242,7 @@ export default function CertificateCanvas({
     return () => {
       cancelled = true;
     };
-  }, [config, participantName, fieldValues, verifyUrl]);
+  }, [config, participantName, fieldValues, verifyUrl, qrDesign, eventLogoUrl]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!placementMode || !onPlaceCoordinate || !canvasRef.current) return;

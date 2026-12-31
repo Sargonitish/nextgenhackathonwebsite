@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { db, events, teamMembers, teams } from '@/db';
 import { getEffectivePaymentStatus, isTicketAllowed } from '@/lib/payment';
+import { normalizeQrDesign } from '@/lib/visualQr';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
     }
 
     const activeEvents = await db
-      .select({ id: events.id, name: events.name })
+      .select({ id: events.id, name: events.name, branding: events.branding })
       .from(events)
       .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
       .limit(1);
@@ -71,6 +72,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       eventName: activeEvent.name || 'HACKX 2026',
+      eventLogoUrl: activeEvent.branding?.logoUrl || null,
+      qrDesign: normalizeQrDesign(activeEvent.branding?.qrDesign),
       team: {
         teamId: team.teamId,
         teamName: team.teamName,

@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
-import QRCode from 'qrcode';
+import { renderVisualQrToPngDataUrlClient } from '@/lib/visualQr';
 import {
   Copy,
   Download,
@@ -270,13 +270,11 @@ function RegisterSuccessContent() {
 
         const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
         const checkinUrl = `${siteUrl}/checkin?team=${encodeURIComponent(teamId)}&token=${encodeURIComponent(tokenToUse)}`;
-        const qrUrl = await QRCode.toDataURL(checkinUrl, {
-          width: 360,
-          margin: 2,
-          color: {
-            dark: '#141923',
-            light: '#F5F2E9',
-          },
+        const qrUrl = await renderVisualQrToPngDataUrlClient({
+          data: checkinUrl,
+          design: data.qrDesign,
+          eventLogoUrl: data.eventLogoUrl,
+          size: 360,
         });
 
         if (!isMountedRef.current) return;

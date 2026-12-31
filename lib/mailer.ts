@@ -1,7 +1,7 @@
 import nodemailer, { Transporter } from 'nodemailer';
-import QRCode from 'qrcode';
 import { and, eq, gte, sql } from 'drizzle-orm';
-import { db, emailLogs, emailTemplates, events, mailSenderState } from '@/db';
+import { db, emailLogs, emailTemplates, events, mailSenderState, type QrDesignConfig } from '@/db';
+import { generateStyledQrPngBuffer } from './visualQrServer';
 import { EmailTemplateKey, ensureDefaultTemplates } from './dbHelpers';
 import { renderEmailFromTemplate, escapeHtml } from './emailRender';
 import { getSiteUrl } from './siteUrl';
@@ -400,17 +400,17 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
 export async function generateTicketQrBuffer(
   teamId: string,
   checkinToken: string,
-  siteUrl: string
+  siteUrl: string,
+  qrDesign?: Partial<QrDesignConfig> | null,
+  eventLogoUrl?: string | null
 ): Promise<Buffer> {
   const cleanSiteUrl = siteUrl.replace(/\/+$/, '');
   const checkinUrl = `${cleanSiteUrl}/checkin?team=${encodeURIComponent(teamId)}&token=${encodeURIComponent(checkinToken)}`;
-  return QRCode.toBuffer(checkinUrl, {
-    width: 220,
-    margin: 2,
-    color: {
-      dark: '#141923',
-      light: '#F5F2E9',
-    },
+  return generateStyledQrPngBuffer({
+    data: checkinUrl,
+    design: qrDesign,
+    eventLogoUrl,
+    size: 280,
   });
 }
 
@@ -456,7 +456,13 @@ export async function sendTeamTemplateEmail(params: {
 
   const needsQr = template.key === 'confirmation' || Boolean(template.sections?.qr);
   const qrBuffer = needsQr
-    ? await generateTicketQrBuffer(team.teamId, team.checkinToken, siteUrl)
+    ? await generateTicketQrBuffer(
+        team.teamId,
+        team.checkinToken,
+        siteUrl,
+        event.branding?.qrDesign,
+        event.branding?.logoUrl
+      )
     : null;
 
   const attachments = qrBuffer

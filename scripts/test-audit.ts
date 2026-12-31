@@ -1032,6 +1032,60 @@ async function runAuditChecks() {
   });
   assert.equal('opsWebhook' in leakedCheck, false);
 
+  console.log('6k. Testing lib/visualQr.ts & lib/visualQrServer.ts styled SVG, contrast & PNG...');
+  const {
+    buildVisualQrSvg,
+    DEFAULT_QR_DESIGN,
+    getQrContrastRatio,
+    qrDesignSchema,
+  } = await import('../lib/visualQr');
+  const { generateStyledQrPngBuffer } = await import('../lib/visualQrServer');
+
+  assert.equal(qrDesignSchema.safeParse(DEFAULT_QR_DESIGN).success, true);
+  assert.equal(
+    qrDesignSchema.safeParse({ ...DEFAULT_QR_DESIGN, fgColor: 'not-a-hex' }).success,
+    false
+  );
+  assert.equal(
+    qrDesignSchema.safeParse({ ...DEFAULT_QR_DESIGN, customLogoUrl: 'http://insecure.local/a.png' })
+      .success,
+    false
+  );
+  assert.ok(getQrContrastRatio('#141923', '#FFFFFF') > 15);
+  assert.ok(getQrContrastRatio('#CCCCCC', '#DDDDDD') < 2);
+
+  for (const dotStyle of ['square', 'rounded', 'dots', 'diamond', 'classy'] as const) {
+    const svg = buildVisualQrSvg({
+      data: 'https://marvelzhack.vercel.app/checkin?team=HACKX-0001&token=abc123',
+      design: {
+        ...DEFAULT_QR_DESIGN,
+        dotStyle,
+        eyeStyle: 'rounded',
+        useGradient: true,
+        frameStyle: 'badge_bottom',
+        frameLabel: 'SCAN AT DESK',
+        centerMode: 'monogram',
+        monogramText: 'HX26',
+      },
+      size: 280,
+    });
+    assert.ok(svg.startsWith('<svg ') && svg.endsWith('</svg>'));
+    assert.ok(svg.includes('SCAN AT DESK'));
+    assert.ok(svg.includes('HX26'));
+  }
+
+  const styledPng = await generateStyledQrPngBuffer({
+    data: 'https://marvelzhack.vercel.app/checkin?team=HACKX-0001&token=abc123',
+    design: DEFAULT_QR_DESIGN,
+    size: 240,
+  });
+  assert.ok(Buffer.isBuffer(styledPng) && styledPng.length > 500);
+  // Verify PNG magic bytes: 89 50 4E 47
+  assert.equal(styledPng[0], 0x89);
+  assert.equal(styledPng[1], 0x50);
+  assert.equal(styledPng[2], 0x4e);
+  assert.equal(styledPng[3], 0x47);
+
   console.log('7. Running static hygiene scan (0 native select, 0 emojis, 0 em/en-dashes)...');
   const rootDir = process.cwd();
   const scanDirs = ['app', 'components', 'lib', 'scripts'];

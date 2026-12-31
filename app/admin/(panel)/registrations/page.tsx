@@ -423,9 +423,24 @@ export default function RegistrationsPage() {
 
     setPrintingTents(true);
     try {
+      let tentEventName = 'HackX 2026';
+      let tentQrDesign = null;
+      let tentLogoUrl = null;
+      try {
+        const siteRes = await fetch('/api/public/site');
+        if (siteRes.ok) {
+          const siteJson = await siteRes.json();
+          if (siteJson?.event?.name) tentEventName = siteJson.event.name;
+          if (siteJson?.event?.branding?.qrDesign) tentQrDesign = siteJson.event.branding.qrDesign;
+          if (siteJson?.event?.branding?.logoUrl) tentLogoUrl = siteJson.event.branding.logoUrl;
+        }
+      } catch {}
+
       await generateTableTentsPdf({
-        eventName: 'HackX 2026',
+        eventName: tentEventName,
         siteOrigin: window.location.origin,
+        qrDesign: tentQrDesign,
+        eventLogoUrl: tentLogoUrl,
         teams: targetTeams.map((t) => ({
           teamId: t.teamId,
           teamName: t.teamName,

@@ -2,8 +2,11 @@
 
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Palette, Save, RefreshCw, Eye } from 'lucide-react';
+import { Palette, Save, RefreshCw } from 'lucide-react';
 import ImageUpload from '@/components/admin/ImageUpload';
+import QrDesignStudioCard from '@/components/admin/QrDesignStudioCard';
+import type { QrDesignConfig } from '@/db/schema';
+import { DEFAULT_QR_DESIGN, normalizeQrDesign } from '@/lib/visualQr';
 import { toast } from 'sonner';
 
 export default function BrandingPage() {
@@ -21,6 +24,7 @@ export default function BrandingPage() {
   const [accentColor, setAccentColor] = useState('#7c3aed');
   const [logoUrl, setLogoUrl] = useState('');
   const [faviconUrl, setFaviconUrl] = useState('');
+  const [qrDesign, setQrDesign] = useState<QrDesignConfig>({ ...DEFAULT_QR_DESIGN });
   const [sections, setSections] = useState<Record<string, boolean>>({
     hero: true,
     about: true,
@@ -59,6 +63,7 @@ export default function BrandingPage() {
             setAccentColor(target.branding?.accentColor || '#7c3aed');
             setLogoUrl(target.branding?.logoUrl || '');
             setFaviconUrl(target.branding?.faviconUrl || '');
+            setQrDesign(normalizeQrDesign(target.branding?.qrDesign));
             if (target.branding?.sections) {
               setSections(target.branding.sections);
             }
@@ -102,6 +107,7 @@ export default function BrandingPage() {
             accentColor,
             logoUrl,
             faviconUrl,
+            qrDesign,
             sections,
           },
         }),
@@ -288,6 +294,16 @@ export default function BrandingPage() {
           />
         </div>
       </div>
+
+      {/* Visual QR Studio */}
+      <QrDesignStudioCard
+        value={qrDesign}
+        onChange={setQrDesign}
+        eventLogoUrl={logoUrl}
+        eventName={name || 'HACKX 2026'}
+        teamIdPrefix={teamIdPrefix || 'HACKX'}
+        eventSlug={eventData?.slug || 'hackx'}
+      />
 
       {/* Section Visibility Switches */}
       <div className="p-5 rounded-xl border border-white/10 bg-[#12121c]">

@@ -13,6 +13,7 @@ import {
 import { reviewConfigSchema } from '@/lib/reviews';
 import { googleFormBackupSchema, normalizeGoogleFormActionUrl } from '@/lib/googleFormBackup';
 import { distributionCheckpointsSchema } from '@/lib/venueOps';
+import { qrDesignSchema } from '@/lib/visualQr';
 
 export const dynamic = 'force-dynamic';
 
@@ -138,7 +139,18 @@ export async function PATCH(
     };
 
     if (section === 'branding') {
-      updates.branding = { ...event.branding, ...data };
+      const nextBranding = { ...event.branding, ...data };
+      if (data && typeof data === 'object' && 'qrDesign' in data && data.qrDesign !== undefined) {
+        const parsedQr = qrDesignSchema.safeParse(data.qrDesign);
+        if (!parsedQr.success) {
+          return NextResponse.json(
+            { error: parsedQr.error.issues[0]?.message || 'Invalid QR design configuration' },
+            { status: 400 }
+          );
+        }
+        nextBranding.qrDesign = parsedQr.data;
+      }
+      updates.branding = nextBranding;
       if (data.name) updates.name = data.name;
       if (data.teamIdPrefix) updates.teamIdPrefix = data.teamIdPrefix.toUpperCase();
     } else if (section === 'content') {

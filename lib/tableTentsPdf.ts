@@ -1,5 +1,8 @@
 'use client';
 
+import type { QrDesignConfig } from '@/db/schema';
+import { normalizeQrDesign, renderVisualQrToPngDataUrlClient } from './visualQr';
+
 export interface TableTentTeam {
   teamId: string;
   teamName: string;
@@ -18,14 +21,18 @@ export async function generateTableTentsPdf(params: {
   eventName: string;
   siteOrigin: string;
   teams: TableTentTeam[];
+  qrDesign?: Partial<QrDesignConfig> | null;
+  eventLogoUrl?: string | null;
 }): Promise<void> {
-  const { eventName, siteOrigin, teams } = params;
+  const { eventName, siteOrigin, teams, qrDesign, eventLogoUrl } = params;
   if (!teams.length) return;
 
   const [{ jsPDF }, { default: QRCode }] = await Promise.all([
     import('jspdf'),
     import('qrcode'),
   ]);
+  const normalizedQr = qrDesign ? normalizeQrDesign(qrDesign) : null;
+  const useStyledQr = Boolean(normalizedQr?.enabled && normalizedQr?.applyToTableTents);
 
   const doc = new jsPDF({
     orientation: 'landscape',
@@ -43,11 +50,18 @@ export async function generateTableTentsPdf(params: {
     if (i > 0) doc.addPage();
 
     const qrTarget = `${cleanOrigin}/judge?team=${encodeURIComponent(t.teamId)}`;
-    const qrDataUrl = await QRCode.toDataURL(qrTarget, {
-      width: 320,
-      margin: 1,
-      color: { dark: '#0A0B0F', light: '#FFFFFF' },
-    });
+    const qrDataUrl = useStyledQr
+      ? await renderVisualQrToPngDataUrlClient({
+          data: qrTarget,
+          design: { ...normalizedQr!, frameStyle: 'none' },
+          eventLogoUrl,
+          size: 320,
+        })
+      : await QRCode.toDataURL(qrTarget, {
+          width: 320,
+          margin: 1,
+          color: { dark: '#0A0B0F', light: '#FFFFFF' },
+        });
 
     // Fold crease dashed guide line across middle
     doc.setDrawColor(180, 180, 180);

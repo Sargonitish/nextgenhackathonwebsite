@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import QRCode from 'qrcode';
 import { and, asc, eq } from 'drizzle-orm';
 import { db, emailTemplates, events } from '@/db';
+import { generateStyledQrPngBuffer } from '@/lib/visualQrServer';
 import {
   DEFAULT_EMAIL_TEMPLATES,
   EmailTemplateKey,
@@ -361,10 +361,13 @@ export async function POST(request: NextRequest) {
     const sampleTeam = getSampleTeam(event);
 
     if (payload.action === 'preview') {
-      const qrDataUrl = await QRCode.toDataURL(
-        `${siteUrl}/checkin?team=${sampleTeam.teamId}&token=${sampleTeam.checkinToken}`,
-        { width: 220, margin: 2, color: { dark: '#141923', light: '#F5F2E9' } }
-      );
+      const qrPng = await generateStyledQrPngBuffer({
+        data: `${siteUrl}/checkin?team=${sampleTeam.teamId}&token=${sampleTeam.checkinToken}`,
+        design: event.branding?.qrDesign,
+        eventLogoUrl: event.branding?.logoUrl,
+        size: 260,
+      });
+      const qrDataUrl = `data:image/png;base64,${qrPng.toString('base64')}`;
       const rendered = renderEmailFromTemplate({
         template: payload.template,
         event,
@@ -406,10 +409,12 @@ export async function POST(request: NextRequest) {
 
     const needsQr = tpl.key === 'confirmation' || tpl.sections?.qr;
     const qrBuffer = needsQr
-      ? await QRCode.toBuffer(
-          `${siteUrl}/checkin?team=${sampleTeam.teamId}&token=${sampleTeam.checkinToken}`,
-          { width: 220, margin: 2, color: { dark: '#141923', light: '#F5F2E9' } }
-        )
+      ? await generateStyledQrPngBuffer({
+          data: `${siteUrl}/checkin?team=${sampleTeam.teamId}&token=${sampleTeam.checkinToken}`,
+          design: event.branding?.qrDesign,
+          eventLogoUrl: event.branding?.logoUrl,
+          size: 280,
+        })
       : null;
 
     const sendRes = await sendMail({
