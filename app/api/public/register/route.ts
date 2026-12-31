@@ -12,6 +12,7 @@ import { sendTeamTemplateEmail } from '@/lib/mailer';
 import { runInBackground } from '@/lib/background';
 import { scheduleRegistrationBackup } from '@/lib/googleFormBackup';
 import { dispatchOpsWebhookInBackground } from '@/lib/opsWebhook';
+import { recordMetric } from '@/lib/metrics';
 import {
   computePaymentAmount,
   isScreenshotOwnedByUser,
@@ -45,6 +46,7 @@ function mapDuplicateKeyError(error: any, teamName: string): string {
 }
 
 export async function POST(request: NextRequest) {
+  const startedAt = performance.now();
   try {
     const body = await request.json().catch(() => null);
     const authHeader = request.headers.get('authorization');
@@ -553,6 +555,14 @@ export async function POST(request: NextRequest) {
       }
     );
 
+    recordMetric('hackx.registration.outcome', 1, {
+      outcome: 'success',
+      payment_mode: paymentStatus === 'pending' ? 'paid' : 'free',
+    });
+    recordMetric('hackx.registration.duration_ms', Math.round(performance.now() - startedAt), {
+      outcome: 'success',
+    });
+
     if (paymentStatus === 'pending') {
       return NextResponse.json({
         success: true,
@@ -571,6 +581,12 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     const pgErr = unwrapPgError(error);
+    recordMetric('hackx.registration.outcome', 1, {
+      outcome: pgErr?.code === '23505' ? 'duplicate' : 'error',
+    });
+    recordMetric('hackx.registration.duration_ms', Math.round(performance.now() - startedAt), {
+      outcome: 'error',
+    });
     console.error('Registration error:', {
       code: pgErr?.code,
       constraint: pgErr?.constraint,

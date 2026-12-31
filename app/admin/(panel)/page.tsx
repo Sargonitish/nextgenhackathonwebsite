@@ -24,6 +24,7 @@ import {
   PortalPageHeader,
   PortalStatusPill,
 } from '@/components/portal/PortalPrimitives';
+import SystemHealthCard from '@/components/admin/SystemHealthCard';
 
 const ChartPlaceholder = () => (
   <div className="h-56 w-full rounded-xl bg-white/[0.03] animate-pulse" />
@@ -401,6 +402,9 @@ export default function AdminDashboardPage() {
           <HourlyCheckinsChart data={stats.hourlyCheckins} />
         </PortalCard>
       )}
+
+      {/* System Health & One-Click Backup */}
+      <SystemHealthCard eventId={eventId || stats?.eventId} />
 
       {/* Recently Registered Teams */}
       <PortalCard

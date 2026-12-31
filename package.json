@@ -11,6 +11,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "tsx scripts/test-certificates.ts && tsx scripts/test-audit.ts",
+    "e2e": "playwright test",
     "smoke": "tsx scripts/smoke-test.ts",
     "seed": "tsx scripts/seed-neon.ts",
     "android:apk": "node -e \"require('child_process').execSync(process.platform==='win32' ? 'gradlew.bat assembleRelease' : './gradlew assembleRelease', { cwd: 'android-app', stdio: 'inherit' })\""
@@ -22,7 +23,9 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@gsap/react": "^2.1.2",
     "@hookform/resolvers": "^3.9.1",
+    "@vercel/analytics": "^2.0.1",
     "@vercel/functions": "^4.0.8",
+    "@vercel/speed-insights": "^2.1.1",
     "bcryptjs": "^2.4.3",
     "better-auth": "^1.7.31",
     "cloudinary": "^2.5.1",
@@ -50,6 +53,7 @@
   },
   "devDependencies": {
     "@neon/config": "^1.18.1",
+    "@playwright/test": "^1.66.1",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20.17.9",
     "@types/nodemailer": "^6.4.17",

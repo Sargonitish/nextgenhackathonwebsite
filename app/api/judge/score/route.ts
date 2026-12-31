@@ -3,10 +3,12 @@ import { and, eq } from 'drizzle-orm';
 import { db, judgeScores, projectSubmissions, teams } from '@/db';
 import { resolveActiveJudge } from '@/lib/judgeAuth';
 import { computeWeightedTotalBps, normalizeJudgingConfig } from '@/lib/judging';
+import { recordMetric } from '@/lib/metrics';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
+  const startedAt = performance.now();
   try {
     const resolved = await resolveActiveJudge(request);
     if (!resolved.ok) {
@@ -127,8 +129,20 @@ export async function POST(request: NextRequest) {
       })
       .returning();
 
+    recordMetric('hackx.judge.score_outcome', 1, {
+      outcome: 'success',
+      conflict: isConflict,
+    });
+    recordMetric('hackx.judge.score_duration_ms', Math.round(performance.now() - startedAt), {
+      outcome: 'success',
+    });
+
     return NextResponse.json({ success: true, score: saved });
   } catch (err) {
+    recordMetric('hackx.judge.score_outcome', 1, { outcome: 'error' });
+    recordMetric('hackx.judge.score_duration_ms', Math.round(performance.now() - startedAt), {
+      outcome: 'error',
+    });
     console.error('POST /api/judge/score error:', err);
     return NextResponse.json({ error: 'Failed to save score' }, { status: 500 });
   }

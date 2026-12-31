@@ -4,6 +4,8 @@ import { getActiveEvent } from '@/lib/activeEvent';
 import { Toaster } from 'sonner';
 import { StudentAuthProvider } from '@/context/StudentAuthContext';
 import ClarityScript from '@/components/shared/ClarityScript';
+import { Analytics } from '@vercel/analytics/react';
+import { SpeedInsights } from '@vercel/speed-insights/next';
 import GlobalSiteFooter from '@/components/public/GlobalSiteFooter';
 import PwaRegisterAndInstall from '@/components/shared/PwaRegisterAndInstall';
 import MobileAppTabBar from '@/components/shared/MobileAppTabBar';
@@ -183,6 +185,8 @@ export default async function RootLayout({
         </StudentAuthProvider>
         <Toaster position="top-right" richColors theme="dark" />
         <ClarityScript />
+        <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   );

@@ -12,6 +12,7 @@ import {
   normalizeDistributionCheckpoints,
 } from '@/lib/venueOps';
 import { getTrustedClientIp } from '@/lib/requestIp';
+import { recordMetric } from '@/lib/metrics';
 
 export const dynamic = 'force-dynamic';
 
@@ -131,6 +132,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const startedAt = performance.now();
   try {
     const user = await requireRole('staff');
 
@@ -502,6 +504,11 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      recordMetric('hackx.checkin.outcome', 1, { outcome: 'redeemed', action: 'redeem' });
+      recordMetric('hackx.checkin.duration_ms', Math.round(performance.now() - startedAt), {
+        action: 'redeem',
+      });
+
       return NextResponse.json({
         success: true,
         message: `Redeemed ${cp.label} (${entitlement.allowedCount}) for ${team.teamId}.`,
@@ -511,6 +518,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
   } catch (error: any) {
+    recordMetric('hackx.checkin.outcome', 1, { outcome: 'error' });
+    recordMetric('hackx.checkin.duration_ms', Math.round(performance.now() - startedAt), {
+      outcome: 'error',
+    });
     const authErr = getAuthErrorStatus(error);
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });

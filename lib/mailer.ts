@@ -7,6 +7,7 @@ import { renderEmailFromTemplate, escapeHtml } from './emailRender';
 import { getSiteUrl } from './siteUrl';
 import { scheduleActivityLogBackup } from './googleFormBackup';
 import { dispatchOpsWebhookInBackground } from './opsWebhook';
+import { recordMetric } from './metrics';
 import {
   type ConfiguredMailSender,
   type MailSenderStateRecord,
@@ -382,6 +383,11 @@ export async function sendMail(options: SendMailOptions): Promise<SendMailResult
       },
     });
   } catch {}
+
+  recordMetric('hackx.email.outcome', 1, {
+    outcome: result.ok ? 'sent' : result.reason || 'failed',
+    template: options.meta.templateKey,
+  });
 
   scheduleActivityLogBackup(options.meta.eventId || null, {
     category: 'emails',
