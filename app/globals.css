@@ -11,6 +11,8 @@
 
   --font-display: 'Bricolage Grotesque', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
+  --font-space-grotesk: 'Space Grotesk', sans-serif;
+  --font-inter: 'Inter', system-ui, sans-serif;
 
   /* Compatibility mapped to Dark Architectural Studio palette */
   --background: #0A0B0F;

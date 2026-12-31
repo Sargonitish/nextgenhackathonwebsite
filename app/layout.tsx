@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from 'next';
-import { Space_Grotesk, Inter } from 'next/font/google';
 import './globals.css';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { Toaster } from 'sonner';
@@ -14,20 +13,6 @@ import {
   generateEventJsonLd,
   getSiteUrl,
 } from '@/lib/seo';
-
-const spaceGrotesk = Space_Grotesk({
-  subsets: ['latin'],
-  weight: ['500', '700'],
-  variable: '--font-space-grotesk',
-  display: 'swap',
-});
-
-const inter = Inter({
-  subsets: ['latin'],
-  weight: ['400', '500', '700'],
-  variable: '--font-inter',
-  display: 'swap',
-});
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -158,7 +143,7 @@ export default async function RootLayout({
   const footerEventName = plainEvent?.name || 'HackX 2026';
 
   return (
-    <html lang="en-IN" className={`dark ${spaceGrotesk.variable} ${inter.variable}`}>
+    <html lang="en-IN" className="dark">
       <head>
         <meta charSet="utf-8" />
         <meta name="google-site-verification" content={GSC_VERIFICATION_TOKEN} />
@@ -167,7 +152,7 @@ export default async function RootLayout({
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         {/* eslint-disable-next-line @next/next/no-page-custom-font -- loaded globally in RootLayout for custom font families */}
         <link
-          href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700..800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700..800&family=Inter:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap"
           rel="stylesheet"
         />
         <script
