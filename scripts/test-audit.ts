@@ -1032,11 +1032,13 @@ async function runAuditChecks() {
   });
   assert.equal('opsWebhook' in leakedCheck, false);
 
-  console.log('6k. Testing lib/visualQr.ts & lib/visualQrServer.ts styled SVG, contrast & PNG...');
+  console.log('6k. Testing lib/visualQr.ts & lib/visualQrServer.ts styled SVG, artwork subject mask, contrast & PNG...');
   const {
     buildVisualQrSvg,
+    computeSubjectInfluence,
     DEFAULT_QR_DESIGN,
     getQrContrastRatio,
+    normalizeQrDesign,
     qrDesignSchema,
   } = await import('../lib/visualQr');
   const { generateStyledQrPngBuffer } = await import('../lib/visualQrServer');
@@ -1051,8 +1053,55 @@ async function runAuditChecks() {
       .success,
     false
   );
+  assert.equal(
+    qrDesignSchema.safeParse({
+      ...DEFAULT_QR_DESIGN,
+      backgroundImageUrl: 'http://insecure.local/bg.png',
+    }).success,
+    false
+  );
+  assert.equal(
+    qrDesignSchema.safeParse({
+      ...DEFAULT_QR_DESIGN,
+      backgroundImageUrl: 'https://res.cloudinary.com/demo/image/upload/sample.png',
+      presentationMode: 'stamp',
+      imageZoom: 1.35,
+      imagePosX: -10,
+      imagePosY: 12,
+      imageBrightness: 1.1,
+      imageContrast: 1.15,
+      imageSaturation: 0.9,
+      imageOpacity: 0.85,
+      subjectArea: 'ellipse',
+      subjectPosX: 0,
+      subjectPosY: 5,
+      subjectWidth: 60,
+      subjectHeight: 70,
+      subjectSoftEdge: 40,
+      dotsOnSubject: 35,
+      dotsOnBackground: 100,
+      scanProtection: 65,
+    }).success,
+    true
+  );
   assert.ok(getQrContrastRatio('#141923', '#FFFFFF') > 15);
   assert.ok(getQrContrastRatio('#CCCCCC', '#DDDDDD') < 2);
+
+  // Subject influence mask checks (center = 1, far corner = 0, off = 0)
+  const maskDesign = normalizeQrDesign({
+    subjectArea: 'ellipse',
+    subjectPosX: 0,
+    subjectPosY: 0,
+    subjectWidth: 50,
+    subjectHeight: 50,
+    subjectSoftEdge: 30,
+  });
+  assert.equal(computeSubjectInfluence(0.5, 0.5, maskDesign), 1);
+  assert.equal(computeSubjectInfluence(0.02, 0.02, maskDesign), 0);
+  assert.equal(
+    computeSubjectInfluence(0.5, 0.5, normalizeQrDesign({ subjectArea: 'off' })),
+    0
+  );
 
   for (const dotStyle of ['square', 'rounded', 'dots', 'diamond', 'classy'] as const) {
     const svg = buildVisualQrSvg({
@@ -1073,6 +1122,26 @@ async function runAuditChecks() {
     assert.ok(svg.includes('SCAN AT DESK'));
     assert.ok(svg.includes('HX26'));
   }
+
+  // Artwork mode SVG with subject outline (preview-only)
+  const tinyPngDataUri =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const artworkSvg = buildVisualQrSvg({
+    data: 'https://marvelzhack.vercel.app/checkin?team=HACKX-0001&token=abc123',
+    design: {
+      ...DEFAULT_QR_DESIGN,
+      presentationMode: 'stamp',
+      subjectArea: 'ellipse',
+      dotsOnSubject: 40,
+      dotsOnBackground: 100,
+      scanProtection: 60,
+    },
+    backgroundImageDataUri: tinyPngDataUri,
+    showSubjectOutline: true,
+    size: 280,
+  });
+  assert.ok(artworkSvg.includes('vqr-art-clip'));
+  assert.ok(artworkSvg.includes('stroke-dasharray="6 4"'));
 
   const styledPng = await generateStyledQrPngBuffer({
     data: 'https://marvelzhack.vercel.app/checkin?team=HACKX-0001&token=abc123',

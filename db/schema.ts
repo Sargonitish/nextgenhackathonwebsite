@@ -85,6 +85,8 @@ export type QrDotStyle = 'square' | 'rounded' | 'dots' | 'diamond' | 'classy';
 export type QrEyeStyle = 'square' | 'rounded' | 'circle';
 export type QrCenterMode = 'none' | 'event_logo' | 'custom_logo' | 'monogram';
 export type QrFrameStyle = 'none' | 'card' | 'badge_bottom';
+export type QrPresentationMode = 'card' | 'stamp';
+export type QrSubjectArea = 'ellipse' | 'rectangle' | 'off';
 export type QrPresetId =
   | 'studio_ink'
   | 'clean_minimal'
@@ -95,6 +97,7 @@ export type QrPresetId =
 export interface QrDesignConfig {
   enabled: boolean;
   preset: QrPresetId;
+  presentationMode?: QrPresentationMode;
   dotStyle: QrDotStyle;
   eyeStyle: QrEyeStyle;
   fgColor: string;
@@ -107,6 +110,25 @@ export interface QrDesignConfig {
   monogramText?: string;
   frameStyle: QrFrameStyle;
   frameLabel?: string;
+  // Full-canvas custom artwork (Visual QR mode)
+  backgroundImageUrl?: string;
+  imageZoom?: number;
+  imagePosX?: number;
+  imagePosY?: number;
+  imageBrightness?: number;
+  imageContrast?: number;
+  imageSaturation?: number;
+  imageOpacity?: number;
+  // Subject masking controls
+  subjectArea?: QrSubjectArea;
+  subjectPosX?: number;
+  subjectPosY?: number;
+  subjectWidth?: number;
+  subjectHeight?: number;
+  subjectSoftEdge?: number;
+  dotsOnSubject?: number;
+  dotsOnBackground?: number;
+  scanProtection?: number;
   applyToCertificates: boolean;
   applyToTableTents: boolean;
 }

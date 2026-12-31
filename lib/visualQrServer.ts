@@ -8,7 +8,8 @@ import {
 } from './visualQr';
 
 const MAX_LOGO_BYTES = 1_000_000; // 1 MB
-const LOGO_FETCH_TIMEOUT_MS = 3_000;
+const MAX_ARTWORK_BYTES = 3_000_000; // 3 MB
+const REMOTE_FETCH_TIMEOUT_MS = 3_000;
 
 function isSafeRemoteHttpsUrl(rawUrl: string): boolean {
   try {
@@ -34,13 +35,16 @@ function isSafeRemoteHttpsUrl(rawUrl: string): boolean {
   }
 }
 
-async function fetchLogoAsDataUri(logoUrl: string): Promise<string | null> {
-  if (!isSafeRemoteHttpsUrl(logoUrl)) return null;
+async function fetchSafeRemoteImageBuffer(
+  url: string,
+  maxBytes: number
+): Promise<Buffer | null> {
+  if (!isSafeRemoteHttpsUrl(url)) return null;
   try {
-    const res = await fetch(logoUrl, {
+    const res = await fetch(url, {
       method: 'GET',
       redirect: 'follow',
-      signal: AbortSignal.timeout(LOGO_FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(REMOTE_FETCH_TIMEOUT_MS),
     });
     if (!res.ok) return null;
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
@@ -53,15 +57,89 @@ async function fetchLogoAsDataUri(logoUrl: string): Promise<string | null> {
       return null;
     }
     const arrayBuf = await res.arrayBuffer();
-    if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > MAX_LOGO_BYTES) {
+    if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > maxBytes) {
       return null;
     }
-    // Normalize/resize logo to 96x96 PNG so SVG embedding is fast and compact
-    const normalizedPng = await sharp(Buffer.from(arrayBuf))
+    return Buffer.from(arrayBuf);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchLogoAsDataUri(logoUrl: string): Promise<string | null> {
+  const buf = await fetchSafeRemoteImageBuffer(logoUrl, MAX_LOGO_BYTES);
+  if (!buf) return null;
+  try {
+    const normalizedPng = await sharp(buf)
       .resize(96, 96, { fit: 'cover' })
       .png()
       .toBuffer();
     return `data:image/png;base64,${normalizedPng.toString('base64')}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Fetches and pre-processes the full-canvas custom artwork on the server using sharp
+ * so zoom, pan (Position X/Y), brightness, contrast, and saturation match the browser studio.
+ */
+async function prepareArtworkDataUriServer(
+  artworkUrl: string,
+  design: QrDesignConfig,
+  boxSize: number
+): Promise<string | null> {
+  const buf = await fetchSafeRemoteImageBuffer(artworkUrl, MAX_ARTWORK_BYTES);
+  if (!buf) return null;
+
+  try {
+    const zoom = Math.min(2.5, Math.max(0.5, design.imageZoom ?? 1));
+    const posX = Math.min(50, Math.max(-50, design.imagePosX ?? 0)) / 100;
+    const posY = Math.min(50, Math.max(-50, design.imagePosY ?? 0)) / 100;
+    const brightness = Math.min(1.5, Math.max(0.5, design.imageBrightness ?? 1));
+    const contrast = Math.min(1.5, Math.max(0.5, design.imageContrast ?? 1));
+    const saturation = Math.min(2, Math.max(0, design.imageSaturation ?? 1));
+
+    const targetW = Math.max(64, Math.round(boxSize * zoom));
+    const targetH = Math.max(64, Math.round(boxSize * zoom));
+
+    let pipeline = sharp(buf)
+      .resize(targetW, targetH, { fit: 'cover', position: 'centre' })
+      .modulate({ brightness, saturation });
+
+    if (Math.abs(contrast - 1) > 0.01) {
+      pipeline = pipeline.linear(contrast, -(128 * contrast) + 128);
+    }
+
+    const resizedBuf = await pipeline.png().toBuffer();
+
+    // Composite onto a boxSize x boxSize canvas at the requested pan offset
+    const left = Math.round((boxSize - targetW) / 2 + posX * boxSize);
+    const top = Math.round((boxSize - targetH) / 2 + posY * boxSize);
+
+    let finalBuf: Buffer;
+    if (targetW >= boxSize && targetH >= boxSize) {
+      const extractLeft = Math.min(targetW - boxSize, Math.max(0, -left));
+      const extractTop = Math.min(targetH - boxSize, Math.max(0, -top));
+      finalBuf = await sharp(resizedBuf)
+        .extract({ left: extractLeft, top: extractTop, width: boxSize, height: boxSize })
+        .png()
+        .toBuffer();
+    } else {
+      finalBuf = await sharp({
+        create: {
+          width: boxSize,
+          height: boxSize,
+          channels: 4,
+          background: design.bgColor || '#FFFFFF',
+        },
+      })
+        .composite([{ input: resizedBuf, left: Math.max(0, left), top: Math.max(0, top) }])
+        .png()
+        .toBuffer();
+    }
+
+    return `data:image/png;base64,${finalBuf.toString('base64')}`;
   } catch {
     return null;
   }
@@ -89,9 +167,28 @@ export async function generateStyledQrPngBuffer(params: {
   }
 
   try {
-    const logoUrl = resolveQrLogoUrl(design, eventLogoUrl);
-    const logoDataUri = logoUrl ? await fetchLogoAsDataUri(logoUrl) : null;
-    const svg = buildVisualQrSvg({ data, design, logoDataUri, size });
+    let backgroundImageDataUri: string | null = null;
+    let logoDataUri: string | null = null;
+
+    if (design.backgroundImageUrl) {
+      backgroundImageDataUri = await prepareArtworkDataUriServer(
+        design.backgroundImageUrl,
+        design,
+        size
+      );
+    } else {
+      const logoUrl = resolveQrLogoUrl(design, eventLogoUrl);
+      logoDataUri = logoUrl ? await fetchLogoAsDataUri(logoUrl) : null;
+    }
+
+    const svg = buildVisualQrSvg({
+      data,
+      design,
+      logoDataUri,
+      backgroundImageDataUri,
+      showSubjectOutline: false,
+      size,
+    });
     return await sharp(Buffer.from(svg, 'utf-8'))
       .png({ compressionLevel: 9 })
       .toBuffer();
