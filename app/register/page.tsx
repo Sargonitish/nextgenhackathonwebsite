@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { zodSafeResolver } from '@/lib/zodResolver';
@@ -141,7 +141,64 @@ export default function RegisterPage() {
 
   const watchedTeamName = watch('teamName') || '';
   const watchedTrack = watch('track') || '';
-  const watchedMembers = watch('members') || [];
+  const rawWatchedMembers = watch('members');
+  const watchedMembers = useMemo(() => rawWatchedMembers || [], [rawWatchedMembers]);
+
+  // Restore non-sensitive registration draft from sessionStorage if the browser reloaded
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem('hackx_register_draft_v1');
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      if (!draft || typeof draft !== 'object') return;
+      let restored = false;
+      if (typeof draft.teamName === 'string' && draft.teamName.trim()) {
+        setValue('teamName', draft.teamName);
+        restored = true;
+      }
+      if (typeof draft.track === 'string' && draft.track.trim()) {
+        setValue('track', draft.track);
+        restored = true;
+      }
+      if (Array.isArray(draft.members) && draft.members.length >= 2) {
+        replace(draft.members);
+        restored = true;
+      }
+      if (restored) {
+        toast.info('Restored your in-progress registration draft.');
+      }
+    } catch {
+      // Ignore malformed sessionStorage draft
+    }
+  }, [replace, setValue]);
+
+  // Debounced save of non-sensitive fields (excludes tokens, UTRs, and receipts)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const hasAnyInput =
+          watchedTeamName.trim().length > 0 ||
+          watchedMembers.some(
+            (m: any) =>
+              Boolean(m?.name?.trim()) ||
+              Boolean(m?.college?.trim()) ||
+              Boolean(m?.phone?.trim())
+          );
+        if (!hasAnyInput) return;
+        window.sessionStorage.setItem(
+          'hackx_register_draft_v1',
+          JSON.stringify({
+            teamName: watchedTeamName,
+            track: watchedTrack,
+            members: watchedMembers,
+          })
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [watchedTeamName, watchedTrack, watchedMembers]);
 
   // Sync logged-in Google user into Leader form fields (supports both Better Auth cookie and GSI ID token)
   useEffect(() => {
@@ -654,6 +711,9 @@ export default function RegisterPage() {
       }
 
       await refreshTicket();
+      try {
+        window.sessionStorage.removeItem('hackx_register_draft_v1');
+      } catch {}
 
       setSubmitState('success');
       if (data.paymentStatus === 'pending' || !data.token) {

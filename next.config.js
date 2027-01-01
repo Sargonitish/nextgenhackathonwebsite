@@ -4,7 +4,7 @@ const nextConfig = {
   poweredByHeader: false,
   compress: true,
   experimental: {
-    serverComponentsExternalPackages: ['@vercel/functions'],
+    serverComponentsExternalPackages: ['@vercel/functions', 'sharp'],
   },
   images: {
     formats: ['image/avif', 'image/webp'],
@@ -39,6 +39,10 @@ const nextConfig = {
           {
             key: 'Permissions-Policy',
             value: 'camera=(self), microphone=(), geolocation=()',
+          },
+          {
+            key: 'Strict-Transport-Security',
+            value: 'max-age=63072000; includeSubDomains; preload',
           },
         ],
       },

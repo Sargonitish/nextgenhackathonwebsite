@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { playScanFeedback } from '@/lib/scanFeedback';
+import { fetchWithTimeout } from '@/lib/fetchSafe';
 
 function CheckinDeskContent() {
   const router = useRouter();
@@ -324,7 +325,7 @@ function CheckinDeskContent() {
 
     setConfirming(true);
     try {
-      const res = await fetch('/api/staff/checkin', {
+      const res = await fetchWithTimeout('/api/staff/checkin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -359,8 +360,8 @@ function CheckinDeskContent() {
         setAdminOverride(false);
         setConfirming(false);
       }, 2000);
-    } catch {
-      toast.error('Network error confirming check-in');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Network error confirming check-in');
       setConfirming(false);
     }
   };
@@ -369,7 +370,7 @@ function CheckinDeskContent() {
     if (!team || deskMode === 'checkin') return;
     setConfirming(true);
     try {
-      const res = await fetch('/api/staff/checkin', {
+      const res = await fetchWithTimeout('/api/staff/checkin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -1155,6 +1155,24 @@ async function runAuditChecks() {
   assert.equal(styledPng[2], 0x4e);
   assert.equal(styledPng[3], 0x47);
 
+  console.log('6l. Testing db/index.ts SSL URL normalization & lib/fetchSafe.ts timeout...');
+  const { normalizeDatabaseUrlSsl } = await import('../db/index');
+  const { fetchWithTimeout } = await import('../lib/fetchSafe');
+
+  assert.equal(
+    normalizeDatabaseUrlSsl('postgresql://u:p@ep.neon.tech/neondb?sslmode=require'),
+    'postgresql://u:p@ep.neon.tech/neondb?sslmode=verify-full'
+  );
+  assert.equal(
+    normalizeDatabaseUrlSsl('postgresql://u:p@ep.neon.tech/neondb?uselibpqcompat=true&sslmode=require'),
+    'postgresql://u:p@ep.neon.tech/neondb?uselibpqcompat=true&sslmode=require'
+  );
+  assert.equal(
+    normalizeDatabaseUrlSsl('postgresql://u:p@ep.neon.tech/neondb?sslmode=verify-full'),
+    'postgresql://u:p@ep.neon.tech/neondb?sslmode=verify-full'
+  );
+  assert.equal(typeof fetchWithTimeout, 'function');
+
   console.log('7. Running static hygiene scan (0 native select, 0 emojis, 0 em/en-dashes)...');
   const rootDir = process.cwd();
   const scanDirs = ['app', 'components', 'lib', 'scripts'];

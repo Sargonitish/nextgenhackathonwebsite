@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { parseScannedTeamQr } from '@/lib/qrParse';
+import { fetchWithTimeout } from '@/lib/fetchSafe';
 import type { JudgingConfig, JudgingCriterion } from '@/db/schema';
 
 const CheckinScanner = dynamic(() => import('@/components/shared/CheckinScanner'), {
@@ -95,7 +96,7 @@ function JudgeWorkspaceContent() {
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/judge/workspace', { cache: 'no-store' });
+      const res = await fetchWithTimeout('/api/judge/workspace', { cache: 'no-store' });
       const data: WorkspaceResponse = await res.json().catch(() => ({ authenticated: false }));
       if (!res.ok || !data.authenticated) {
         setWorkspace({ authenticated: false });
@@ -213,7 +214,7 @@ function JudgeWorkspaceContent() {
     if (!selectedTeam) return;
     setSaving(true);
     try {
-      const res = await fetch('/api/judge/score', {
+      const res = await fetchWithTimeout('/api/judge/score', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -230,8 +231,8 @@ function JudgeWorkspaceContent() {
       }
       toast.success(`Saved score for ${selectedTeam.teamName}`);
       await loadWorkspace();
-    } catch {
-      toast.error('Network error while saving score');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Network error while saving score');
     } finally {
       setSaving(false);
     }

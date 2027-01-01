@@ -9,6 +9,7 @@ import { SpeedInsights } from '@vercel/speed-insights/next';
 import GlobalSiteFooter from '@/components/public/GlobalSiteFooter';
 import PwaRegisterAndInstall from '@/components/shared/PwaRegisterAndInstall';
 import MobileAppTabBar from '@/components/shared/MobileAppTabBar';
+import NetworkStatusBanner from '@/components/shared/NetworkStatusBanner';
 import {
   DEFAULT_SEO,
   GSC_VERIFICATION_TOKEN,
@@ -168,6 +169,7 @@ export default async function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-navy text-offwhite antialiased selection:bg-yellow selection:text-navy">
+        <NetworkStatusBanner />
         <StudentAuthProvider>
           {children}
           {showGlobalFooter && (
