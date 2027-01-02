@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp } from '@/lib/requestIp';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { uploadAuthenticatedPaymentToCloudinary } from '@/lib/cloudinary';
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest) {
 
     const file = formData.get('file') as File | null;
 
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const ipRateCheck = await checkRateLimit(`upload-payment:ip:${ip}`, 30, 10 * 60 * 1000);
     if (!ipRateCheck.allowed) {
       return NextResponse.json(

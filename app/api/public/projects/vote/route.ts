@@ -5,6 +5,7 @@ import { getActiveEvent } from '@/lib/activeEvent';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp } from '@/lib/requestIp';
 import { normalizeSubmissionConfig } from '@/lib/submissions';
 
 export const dynamic = 'force-dynamic';
@@ -16,14 +17,6 @@ const PRIVATE_NO_STORE_HEADERS = {
 function extractBearerToken(request: NextRequest): string | null {
   const authHeader = request.headers.get('authorization');
   return authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
-}
-
-function extractClientIp(request: NextRequest): string {
-  return (
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    request.headers.get('x-real-ip')?.trim() ||
-    'unknown'
-  );
 }
 
 export async function GET(request: NextRequest) {
@@ -80,7 +73,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = extractClientIp(request);
+    const ip = getTrustedClientIp(request);
     const ipRl = await checkRateLimit(`project-vote:ip:${ip}`, 30, 5 * 60 * 1000);
     if (!ipRl.allowed) {
       return NextResponse.json(
@@ -257,7 +250,7 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const ip = extractClientIp(request);
+    const ip = getTrustedClientIp(request);
     const ipRl = await checkRateLimit(`project-vote:ip:${ip}`, 30, 5 * 60 * 1000);
     if (!ipRl.allowed) {
       return NextResponse.json(

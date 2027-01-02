@@ -13,13 +13,10 @@ import {
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp } from '@/lib/requestIp';
 import { getSiteUrl } from '@/lib/siteUrl';
 
 export const dynamic = 'force-dynamic';
-
-function getClientIp(req: NextRequest): string {
-  return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-}
 
 const lookupSchema = z.object({
   eventId: z.string().min(1),
@@ -116,7 +113,7 @@ export async function POST(request: NextRequest) {
       requiredTeamCode = parsed.data.teamCode.trim().toUpperCase();
     }
 
-    const ip = getClientIp(request);
+    const ip = getTrustedClientIp(request);
     const ipLimit = await checkRateLimit(`cert_lookup_ip:${ip}`, 25, 10 * 60 * 1000);
     if (!ipLimit.allowed) {
       return NextResponse.json(
@@ -285,6 +282,7 @@ export async function POST(request: NextRequest) {
         teamCode: cert.teamCode,
         teamName: cert.teamName,
         track: cert.track,
+        awardLabel: cert.awardLabel ?? null,
         college: member.college,
         department: member.department,
         year: member.year,

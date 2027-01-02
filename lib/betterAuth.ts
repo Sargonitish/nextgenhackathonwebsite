@@ -39,6 +39,20 @@ function getBetterAuthSecret(): string {
   );
 }
 
+function getBetterAuthBaseUrl(): string {
+  const configured = process.env.BETTER_AUTH_URL?.trim();
+  if (configured) {
+    return configured.replace(/\/+$/, '');
+  }
+  if (process.env.NEXT_PHASE === 'phase-production-build') {
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+    return siteUrl && siteUrl !== 'undefined' && siteUrl !== 'null'
+      ? siteUrl.replace(/\/+$/, '')
+      : 'http://localhost:3000';
+  }
+  return getSiteUrl();
+}
+
 const betterAuthSecret = getBetterAuthSecret();
 
 const googleClientId = getGoogleClientId();
@@ -46,7 +60,7 @@ const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() || '';
 
 export const auth = betterAuth({
   appName: 'HackX 2026',
-  baseURL: process.env.BETTER_AUTH_URL?.trim() || getSiteUrl(),
+  baseURL: getBetterAuthBaseUrl(),
   secret: betterAuthSecret,
   database: drizzleAdapter(db, {
     provider: 'pg',

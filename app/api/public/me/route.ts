@@ -172,6 +172,7 @@ export async function GET(request: NextRequest) {
         memberName: certificates.memberName,
         teamName: certificates.teamName,
         track: certificates.track,
+        awardLabel: certificates.awardLabel,
         verifyToken: certificates.verifyToken,
         revoked: certificates.revoked,
         issuedAt: certificates.issuedAt,
@@ -193,7 +194,10 @@ export async function GET(request: NextRequest) {
         ? { name: activeEvent.name, slug: activeEvent.slug }
         : null,
       registration,
-      certificates: certRows,
+      certificates: certRows.map((cert) => ({
+        ...cert,
+        awardLabel: cert.awardLabel ?? null,
+      })),
     });
   } catch (error: unknown) {
     console.error('GET /api/public/me error:', error);

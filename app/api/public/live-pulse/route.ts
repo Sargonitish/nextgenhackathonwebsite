@@ -8,6 +8,7 @@ import {
   helpTickets,
   type ScheduleItemData,
 } from '@/db';
+import type { TimerState } from '@/lib/timer';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,7 @@ const EMPTY_PULSE = {
   openHelpTickets: 0,
   publishGallery: false,
   schedule: [] as ScheduleItemData[],
+  timer: null as TimerState | null,
 };
 
 export async function GET() {
@@ -31,6 +33,7 @@ export async function GET() {
         id: events.id,
         settings: events.settings,
         schedule: events.schedule,
+        timer: events.timer,
       })
       .from(events)
       .where(and(eq(events.isActive, true), eq(events.isArchived, false)))
@@ -87,6 +90,7 @@ export async function GET() {
         openHelpTickets: Number(openTicketsRow[0]?.value ?? 0),
         publishGallery,
         schedule,
+        timer: (activeEvent.timer as TimerState) || null,
       },
       { headers: PUBLIC_CACHE_HEADERS }
     );

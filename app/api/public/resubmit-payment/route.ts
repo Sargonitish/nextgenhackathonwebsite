@@ -4,6 +4,7 @@ import { db, teams, teamMembers } from '@/db';
 import { getActiveEvent } from '@/lib/activeEvent';
 import { unwrapPgError } from '@/lib/dbHelpers';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp } from '@/lib/requestIp';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { resubmitPaymentSchema } from '@/lib/validators';
@@ -65,7 +66,7 @@ export async function POST(request: NextRequest) {
 
     const { teamId, paymentRef, paymentScreenshotId } = validation.data;
 
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const ipRate = await checkRateLimit(`resubmit-payment:ip:${ip}`, 20, 10 * 60 * 1000);
     if (!ipRate.allowed) {
       return NextResponse.json(

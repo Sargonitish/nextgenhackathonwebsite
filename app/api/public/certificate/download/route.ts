@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { db, certificates } from '@/db';
 import { normalizeEmail, verifyDownloadProof } from '@/lib/certificate';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp } from '@/lib/requestIp';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,10 +25,7 @@ export async function POST(request: NextRequest) {
     const certId = parsed.data.certId.trim().toUpperCase();
     const email = normalizeEmail(parsed.data.email);
 
-    const ip =
-      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      request.headers.get('x-real-ip')?.trim() ||
-      '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const rl = await checkRateLimit(`cert-download:${ip}:${certId}`, 5, 10 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(
