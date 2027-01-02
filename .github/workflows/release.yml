@@ -1,0 +1,34 @@
+name: Auto GitHub Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          TAG_NOTES="$(git tag -l --format='%(contents)' "$TAG")"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; skipping."
+            exit 0
+          fi
+          if [ -n "$TAG_NOTES" ]; then
+            gh release create "$TAG" --verify-tag --title "HackX $TAG" --notes "$TAG_NOTES" --generate-notes
+          else
+            gh release create "$TAG" --verify-tag --title "HackX $TAG" --generate-notes
+          fi
