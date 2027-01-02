@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { authClient } from '@/lib/betterAuthClient';
+import { clearOfflinePass } from '@/lib/offlinePassCache';
 
 export interface StudentUser {
   googleId: string;
@@ -205,6 +206,7 @@ export function StudentAuthProvider({ children }: { children: React.ReactNode })
     setHasRegistration(false);
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(TICKET_STORAGE_KEY);
+    clearOfflinePass();
     try {
       await authClient.signOut();
     } catch {

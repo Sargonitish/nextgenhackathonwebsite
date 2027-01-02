@@ -30,8 +30,16 @@ export default async function ResultsPage() {
     event = null;
   }
 
+  const results = event?.content?.results;
+  const isPublished = Boolean(results?.published && (results.entries?.length ?? 0) > 0);
+  const canShowPeoplesChoice = Boolean(
+    event?.id &&
+      event.settings?.submissionConfig?.publishGallery &&
+      (isPublished || !event.settings?.submissionConfig?.votingOpen)
+  );
+
   let peoplesChoice: PeoplesChoiceWinner | null = null;
-  if (event?.id) {
+  if (canShowPeoplesChoice && event?.id) {
     try {
       const [topVoted] = await db
         .select({
@@ -82,9 +90,6 @@ export default async function ResultsPage() {
       peoplesChoice = null;
     }
   }
-
-  const results = event?.content?.results;
-  const isPublished = Boolean(results?.published && (results.entries?.length ?? 0) > 0);
 
   return (
     <main className="min-h-screen bg-[#0A0B0F] text-offwhite px-4 py-14 sm:py-20">
@@ -208,7 +213,7 @@ export default async function ResultsPage() {
           </section>
         )}
 
-        {peoplesChoice && (
+        {canShowPeoplesChoice && peoplesChoice && (
           <section className="space-y-3">
             <p className="font-mono text-[11px] uppercase tracking-widest text-signal">
               Audience Vote {'//'} People&apos;s Choice Award

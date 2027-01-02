@@ -200,6 +200,27 @@ function RegisterSuccessContent() {
       } catch (err) {
         console.error(err);
         if (!silent && isMountedRef.current) {
+          const cached = loadOfflinePass();
+          if (cached && cached.teamId.toUpperCase() === teamId.toUpperCase()) {
+            setEventName(cached.eventName || 'HACKX 2026');
+            setTeam({
+              teamId: cached.teamId,
+              teamName: cached.teamName,
+              track: cached.track,
+              tableNumber: cached.tableNumber,
+              members: cached.members.map((m) => ({
+                name: m.name,
+                isLeader: m.isLeader,
+              })),
+            });
+            setQrDataUrl(cached.qrDataUrl);
+            setPaymentView(null);
+            setSessionNeedsSignIn(false);
+            setStage('complete');
+            setError(null);
+            setLoading(false);
+            return;
+          }
           setError('Network error retrieving registration details');
           setLoading(false);
         }
@@ -260,7 +281,6 @@ function RegisterSuccessContent() {
           if (data.token) {
             setResolvedToken(data.token);
             refreshTicket().catch(() => {});
-            await loadByToken(data.token, silent);
             return;
           }
 

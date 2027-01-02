@@ -187,6 +187,7 @@ export default function LiveStageClient({
   const [announcements, setAnnouncements] =
     useState<LiveAnnouncementItem[]>(initialAnnouncements);
   const [pulse, setPulse] = useState<LivePulseData>(initialPulse);
+  const [liveTimer, setLiveTimer] = useState<TimerState | null>(initialTimer);
   const [fullscreen, setFullscreen] = useState(false);
   const [siteOrigin, setSiteOrigin] = useState(initialSiteOrigin);
   const [nowMs, setNowMs] = useState(initialServerNow);
@@ -222,6 +223,9 @@ export default function LiveStageClient({
           publishGallery: Boolean(data.publishGallery),
           schedule: Array.isArray(data.schedule) ? data.schedule : [],
         });
+        if (data.timer !== undefined) {
+          setLiveTimer(data.timer ? (data.timer as TimerState) : null);
+        }
         setNowMs(Date.now());
       }
     } catch (err) {
@@ -257,13 +261,13 @@ export default function LiveStageClient({
     }
   };
 
-  const formattedStart = initialTimer?.scheduledStart
-    ? formatIstDateTime(initialTimer.scheduledStart)
+  const formattedStart = liveTimer?.scheduledStart
+    ? formatIstDateTime(liveTimer.scheduledStart)
     : null;
 
   const spotlight = useMemo(
-    () => resolveScheduleSpotlight(pulse.schedule, initialTimer, nowMs),
-    [pulse.schedule, initialTimer, nowMs]
+    () => resolveScheduleSpotlight(pulse.schedule, liveTimer, nowMs),
+    [pulse.schedule, liveTimer, nowMs]
   );
 
   const checkinPercent =

@@ -97,7 +97,7 @@ export default function RegisterPage() {
     watch,
     trigger,
     setError,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm({
     mode: 'onTouched',
     resolver: zodSafeResolver(teamRegistrationSchema) as any,
@@ -160,7 +160,7 @@ export default function RegisterPage() {
         setValue('track', draft.track);
         restored = true;
       }
-      if (Array.isArray(draft.members) && draft.members.length >= 2) {
+      if (Array.isArray(draft.members) && draft.members.length >= 1) {
         replace(draft.members);
         restored = true;
       }
@@ -174,6 +174,7 @@ export default function RegisterPage() {
 
   // Debounced save of non-sensitive fields (excludes tokens, UTRs, and receipts)
   useEffect(() => {
+    if (!isDirty) return;
     const timer = window.setTimeout(() => {
       try {
         const hasAnyInput =
@@ -198,7 +199,7 @@ export default function RegisterPage() {
       }
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [watchedTeamName, watchedTrack, watchedMembers]);
+  }, [isDirty, watchedTeamName, watchedTrack, watchedMembers]);
 
   // Sync logged-in Google user into Leader form fields (supports both Better Auth cookie and GSI ID token)
   useEffect(() => {
@@ -363,6 +364,11 @@ export default function RegisterPage() {
 
   const handleLogout = async () => {
     await logout();
+    try {
+      window.sessionStorage.removeItem('hackx_register_draft_v1');
+    } catch {
+      // Ignore storage access errors
+    }
     setValue('members.0.email', '');
     setValue('members.0.name', '');
     setValue('leaderGoogleId', '');

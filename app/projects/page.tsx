@@ -67,7 +67,7 @@ export default function PublicProjectsShowcasePage() {
     }
   }, []);
 
-  const loadMyVote = useCallback(async (token?: string) => {
+  const loadMyVote = useCallback(async (token?: string): Promise<string | null> => {
     try {
       const headers: Record<string, string> = {};
       if (token) headers.Authorization = `Bearer ${token}`;
@@ -78,14 +78,16 @@ export default function PublicProjectsShowcasePage() {
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok) {
+        const loadedVotedId =
+          typeof json?.votedSubmissionId === 'string' ? json.votedSubmissionId : null;
         setIsAuthenticated(Boolean(json?.authenticated));
-        setVotedSubmissionId(
-          typeof json?.votedSubmissionId === 'string' ? json.votedSubmissionId : null
-        );
+        setVotedSubmissionId(loadedVotedId);
+        return loadedVotedId;
       }
     } catch {
       // Non-critical; keep existing state on transient network failure
     }
+    return null;
   }, []);
 
   useEffect(() => {
@@ -97,10 +99,16 @@ export default function PublicProjectsShowcasePage() {
   }, [loadMyVote, user?.token]);
 
   const submitVoteAction = useCallback(
-    async (submissionId: string, tokenOverride?: string) => {
+    async (
+      submissionId: string,
+      tokenOverride?: string,
+      currentVotedIdOverride?: string | null
+    ) => {
       const authToken = tokenOverride ?? user?.token;
-      const isRemoving = votedSubmissionId === submissionId;
-      const previousVotedId = votedSubmissionId;
+      const effectiveVotedId =
+        currentVotedIdOverride !== undefined ? currentVotedIdOverride : votedSubmissionId;
+      const isRemoving = effectiveVotedId === submissionId;
+      const previousVotedId = effectiveVotedId;
 
       setVotingId(submissionId);
       try {
@@ -175,6 +183,7 @@ export default function PublicProjectsShowcasePage() {
   );
 
   const handleVoteClick = (submissionId: string) => {
+    if (votingId) return;
     if (!data?.votingOpen) return;
     if (!isAuthenticated && !user) {
       setPendingVoteId(submissionId);
@@ -190,9 +199,9 @@ export default function PublicProjectsShowcasePage() {
     setShowSignInModal(false);
     const targetId = pendingVoteId;
     setPendingVoteId(null);
-    await loadMyVote(googleUser.token);
+    const loadedVotedId = await loadMyVote(googleUser.token);
     if (targetId) {
-      await submitVoteAction(targetId, googleUser.token);
+      await submitVoteAction(targetId, googleUser.token, loadedVotedId);
     }
   };
 
@@ -495,7 +504,7 @@ export default function PublicProjectsShowcasePage() {
                       {data.votingOpen ? (
                         <button
                           type="button"
-                          disabled={votingId === project.id}
+                          disabled={Boolean(votingId)}
                           onClick={() => handleVoteClick(project.id)}
                           aria-pressed={votedSubmissionId === project.id}
                           className={`px-3 py-1.5 border inline-flex items-center gap-1.5 font-bold uppercase tracking-wider cursor-pointer disabled:opacity-60 ${

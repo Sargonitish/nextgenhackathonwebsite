@@ -22,11 +22,15 @@ export async function fetchWithTimeout(
     }
   }
 
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   try {
     return await fetch(input, { ...init, signal: controller.signal });
   } catch (err: unknown) {
-    if (err instanceof Error && err.name === 'AbortError') {
+    if (timedOut && err instanceof Error && err.name === 'AbortError') {
       throw new Error('Request timed out on slow network. Please try again.');
     }
     throw err;
