@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
 import { renderVisualQrToPngDataUrlClient } from '@/lib/visualQr';
+import { loadOfflinePass, saveOfflinePass } from '@/lib/offlinePassCache';
 import {
   Copy,
   Download,
@@ -219,6 +220,36 @@ function RegisterSuccessContent() {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
   }, [activeToken]);
+
+  useEffect(() => {
+    if (!team || !qrDataUrl) return;
+    const resolvedId = String(team.teamId || teamId || '').trim();
+    if (!resolvedId) return;
+
+    const existing = loadOfflinePass();
+    const preservedTable =
+      existing && existing.teamId.toUpperCase() === resolvedId.toUpperCase()
+        ? existing.tableNumber
+        : null;
+
+    saveOfflinePass({
+      eventName: eventName || 'HACKX 2026',
+      teamId: resolvedId,
+      teamName: String(team.teamName || ''),
+      track: String(team.track || ''),
+      tableNumber:
+        typeof team.tableNumber === 'string' && team.tableNumber.trim()
+          ? team.tableNumber.trim()
+          : preservedTable,
+      qrDataUrl,
+      members: Array.isArray(team.members)
+        ? team.members.map((m: { name?: string; isLeader?: boolean }) => ({
+            name: String(m.name || ''),
+            isLeader: Boolean(m.isLeader),
+          }))
+        : [],
+    });
+  }, [team, qrDataUrl, eventName, teamId]);
 
   const triggerPrintSequence = useCallback(() => {
     clearPrintTimers();

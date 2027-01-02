@@ -23,6 +23,7 @@ import {
   Check,
   CheckCircle2,
   Printer,
+  LayoutGrid,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import HoldToConfirmButton from '@/components/shared/HoldToConfirmButton';
@@ -49,6 +50,7 @@ export default function RegistrationsPage() {
   const [deleteAllConfirmText, setDeleteAllConfirmText] = useState('');
   const [deletingAll, setDeletingAll] = useState(false);
   const [printingTents, setPrintingTents] = useState(false);
+  const [assigningTables, setAssigningTables] = useState(false);
 
   // Email Dispatch State
   const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
@@ -410,6 +412,36 @@ export default function RegistrationsPage() {
     }
   };
 
+  const handleAutoAssignTables = async () => {
+    setAssigningTables(true);
+    try {
+      const res = await fetch('/api/admin/teams/assign-tables', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: eventId || undefined,
+          onlyUnassigned: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to auto-assign table numbers');
+        return;
+      }
+      const updatedCount = Number(data.updatedCount || 0);
+      if (updatedCount > 0) {
+        toast.success(`Assigned table numbers to ${updatedCount} team${updatedCount === 1 ? '' : 's'}.`);
+      } else {
+        toast.info('All teams already have table numbers assigned.');
+      }
+      await fetchTeams(page);
+    } catch {
+      toast.error('Network error while auto-assigning table numbers');
+    } finally {
+      setAssigningTables(false);
+    }
+  };
+
   const handlePrintTableTents = async () => {
     const targetTeams =
       selectedTeamIds.length > 0
@@ -492,6 +524,16 @@ export default function RegistrationsPage() {
               aria-label="Refresh teams now"
             >
               <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              disabled={total === 0 || assigningTables}
+              onClick={handleAutoAssignTables}
+              className="min-h-[38px] px-3.5 rounded-xl border border-[var(--portal-hairline-strong)] bg-[var(--portal-elevated)] hover:bg-white/[0.08] text-[var(--portal-label)] text-[13px] font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
+              title="Auto-assign track-grouped table numbers to unassigned teams"
+            >
+              <LayoutGrid className="w-4 h-4" />
+              <span>{assigningTables ? 'Assigning...' : 'Auto-Assign Tables'}</span>
             </button>
             <button
               type="button"
@@ -714,7 +756,16 @@ export default function RegistrationsPage() {
                         onChange={() => toggleSelectTeam(t.teamId)}
                       />
                     </td>
-                    <td className="p-3.5 font-bold text-primary">{t.teamId}</td>
+                    <td className="p-3.5 font-bold text-primary">
+                      <div className="flex flex-col gap-0.5">
+                        <span>{t.teamId}</span>
+                        {t.tableNumber && (
+                          <span className="text-[10px] font-mono text-neutral-400 font-normal">
+                            Table {t.tableNumber}
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="p-3.5 font-medium text-white">{t.teamName}</td>
                     <td className="p-3.5 text-neutral-300">{t.track}</td>
                     <td className="p-3.5 text-neutral-400">

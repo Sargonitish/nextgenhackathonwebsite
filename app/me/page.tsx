@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -14,6 +15,7 @@ import {
   Home,
   Loader2,
   LogOut,
+  Maximize2,
   MessageSquare,
   QrCode,
   RefreshCw,
@@ -29,6 +31,12 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { HELP_CATEGORY_LABELS } from '@/lib/venueOps';
+import { renderVisualQrToPngDataUrlClient } from '@/lib/visualQr';
+import {
+  clearOfflinePass,
+  loadOfflinePass,
+  saveOfflinePass,
+} from '@/lib/offlinePassCache';
 import GoogleSignInButton, {
   type GoogleVerifiedUser,
 } from '@/components/public/GoogleSignInButton';
@@ -253,6 +261,10 @@ export default function ParticipantDashboardPage() {
   const [submittingHelp, setSubmittingHelp] = useState(false);
   const [editingRoster, setEditingRoster] = useState(false);
   const [savingRoster, setSavingRoster] = useState(false);
+  const [deskModalOpen, setDeskModalOpen] = useState(false);
+  const [deskQrDataUrl, setDeskQrDataUrl] = useState('');
+  const [deskQrLoading, setDeskQrLoading] = useState(false);
+  const [deskQrError, setDeskQrError] = useState<string | null>(null);
   const [rosterDraft, setRosterDraft] = useState<
     Array<{
       id?: string;
@@ -327,6 +339,81 @@ export default function ParticipantDashboardPage() {
   useEffect(() => {
     setLiveEnabled(isPendingPayment);
   }, [isPendingPayment, setLiveEnabled]);
+
+  useEffect(() => {
+    if (!deskModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDeskModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [deskModalOpen]);
+
+  const openDeskModal = useCallback(async () => {
+    const reg = data?.registration;
+    if (!reg || !reg.token) return;
+    const isApprovedOrFree =
+      reg.paymentStatus === 'verified' || reg.paymentStatus === 'free';
+    if (!isApprovedOrFree) return;
+
+    setDeskModalOpen(true);
+    setDeskQrError(null);
+
+    const cached = loadOfflinePass();
+    const hasMatchingCache = Boolean(
+      cached && cached.teamId.toUpperCase() === reg.teamId.toUpperCase()
+    );
+    if (hasMatchingCache && cached) {
+      setDeskQrDataUrl(cached.qrDataUrl);
+    }
+
+    setDeskQrLoading(!hasMatchingCache);
+    try {
+      const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
+      const checkinUrl = `${siteUrl}/checkin?team=${encodeURIComponent(reg.teamId)}&token=${encodeURIComponent(reg.token)}`;
+      const qrUrl = await renderVisualQrToPngDataUrlClient({
+        data: checkinUrl,
+        design: {
+          enabled: true,
+          preset: 'clean_minimal',
+          dotStyle: 'rounded',
+          eyeStyle: 'rounded',
+          fgColor: '#0A0B0F',
+          bgColor: '#FFFFFF',
+          eyeColor: '#0A0B0F',
+          useGradient: false,
+          centerMode: 'monogram',
+          monogramText: 'HX',
+          frameStyle: 'badge_bottom',
+          frameLabel: 'SCAN AT DESK',
+        },
+        size: 420,
+        scale: 2,
+      });
+
+      setDeskQrDataUrl(qrUrl);
+      saveOfflinePass({
+        eventName: data.activeEvent?.name || 'HACKX 2026',
+        teamId: reg.teamId,
+        teamName: reg.teamName,
+        track: reg.track,
+        tableNumber: reg.tableNumber ?? null,
+        qrDataUrl: qrUrl,
+        members: reg.members.map((m) => ({
+          name: m.name,
+          isLeader: Boolean(m.isLeader),
+        })),
+      });
+    } catch {
+      if (!hasMatchingCache) {
+        setDeskQrError('Unable to generate QR pass. Please open your full ticket pass.');
+      }
+    } finally {
+      setDeskQrLoading(false);
+    }
+  }, [data]);
 
   const handleGoogleSuccess = async (gUser: GoogleVerifiedUser) => {
     setSessionExpired(false);
@@ -497,8 +584,11 @@ export default function ParticipantDashboardPage() {
                 disabled={signingOut}
                 onClick={async () => {
                   setSigningOut(true);
+                  clearOfflinePass();
                   await logout();
                   setData(null);
+                  setDeskQrDataUrl('');
+                  setDeskModalOpen(false);
                   setSessionExpired(false);
                   setSigningOut(false);
                 }}
@@ -987,7 +1077,27 @@ export default function ParticipantDashboardPage() {
                   )}
 
                   <div className="flex flex-wrap gap-3 pt-1">
-                    {data.registration.token ? (
+                    {data.registration.token &&
+                    (data.registration.paymentStatus === 'verified' ||
+                      data.registration.paymentStatus === 'free') ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={openDeskModal}
+                          className="min-h-[44px] px-5 bg-white text-[#0A0B0F] border-2 border-white font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 hover:bg-signal hover:border-signal transition-colors cursor-pointer"
+                        >
+                          <Maximize2 className="w-4 h-4" aria-hidden="true" />
+                          Show at Desk
+                        </button>
+                        <Link
+                          href={`/register/success/${encodeURIComponent(data.registration.teamId)}?token=${encodeURIComponent(data.registration.token)}`}
+                          className="min-h-[44px] px-5 bg-signal text-[#0A0B0F] font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 hover:opacity-90 transition-opacity"
+                        >
+                          <QrCode className="w-4 h-4" aria-hidden="true" />
+                          Open QR Ticket Pass
+                        </Link>
+                      </>
+                    ) : data.registration.token ? (
                       <Link
                         href={`/register/success/${encodeURIComponent(data.registration.teamId)}?token=${encodeURIComponent(data.registration.token)}`}
                         className="min-h-[44px] px-5 bg-signal text-[#0A0B0F] font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 hover:opacity-90 transition-opacity"
@@ -1091,6 +1201,96 @@ export default function ParticipantDashboardPage() {
           </div>
         )}
       </div>
+
+      {deskModalOpen && data?.registration && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="High-contrast check-in desk QR pass"
+          className="fixed inset-0 z-50 bg-white text-[#0A0B0F] flex flex-col items-center justify-between p-5 sm:p-8 overflow-y-auto"
+        >
+          <div className="w-full max-w-md flex items-center justify-between gap-3 border-b-2 border-[#0A0B0F] pb-3">
+            <div className="min-w-0">
+              <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#0A0B0F]/70 truncate">
+                {data.activeEvent?.name || 'HACKX 2026'}
+              </p>
+              <p className="font-mono text-xs font-black uppercase tracking-wider text-[#0A0B0F]">
+                Desk Check-In Pass
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDeskModalOpen(false)}
+              className="min-h-[44px] px-3.5 border-2 border-[#0A0B0F] bg-[#0A0B0F] text-white font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+              Close
+            </button>
+          </div>
+
+          <div className="w-full max-w-md my-auto py-6 flex flex-col items-center text-center space-y-4">
+            <div className="space-y-1">
+              <p className="font-mono text-3xl sm:text-4xl font-black tracking-wider text-[#0A0B0F]">
+                {data.registration.teamId}
+              </p>
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0A0B0F]">
+                {data.registration.teamName}
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2 font-mono text-xs font-bold uppercase">
+              <span className="px-2.5 py-1 border-2 border-[#0A0B0F] bg-[#F5F2E9] text-[#0A0B0F]">
+                Track: {data.registration.track}
+              </span>
+              <span className="px-2.5 py-1 bg-[#0A0B0F] text-white">
+                Table: {data.registration.tableNumber || 'TBA'}
+              </span>
+            </div>
+
+            <div className="p-3 bg-white border-2 border-[#0A0B0F]">
+              {deskQrLoading && !deskQrDataUrl ? (
+                <div className="w-64 h-64 sm:w-72 sm:h-72 flex flex-col items-center justify-center gap-2 font-mono text-xs text-[#0A0B0F]/70">
+                  <Loader2 className="w-6 h-6 animate-spin" aria-hidden="true" />
+                  <span>Preparing high-contrast QR...</span>
+                </div>
+              ) : deskQrDataUrl ? (
+                <Image
+                  src={deskQrDataUrl}
+                  alt={`Desk QR code for ${data.registration.teamId}`}
+                  width={288}
+                  height={288}
+                  className="block w-64 h-64 sm:w-72 sm:h-72 object-contain"
+                  unoptimized
+                />
+              ) : (
+                <div className="w-64 h-64 sm:w-72 sm:h-72 flex items-center justify-center p-4 font-mono text-xs text-red-700">
+                  {deskQrError || 'QR unavailable.'}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1 font-mono text-[11px] text-[#0A0B0F]/80">
+              <p className="font-bold uppercase tracking-wider">
+                Keep screen brightness high for fast scanning
+              </p>
+              <p>
+                Saved on this device for offline access ({data.registration.members.length}{' '}
+                {data.registration.members.length === 1 ? 'member' : 'members'})
+              </p>
+            </div>
+          </div>
+
+          <div className="w-full max-w-md pt-2">
+            <button
+              type="button"
+              onClick={() => setDeskModalOpen(false)}
+              className="min-h-[48px] w-full border-2 border-[#0A0B0F] bg-[#0A0B0F] text-white font-mono text-xs font-bold uppercase tracking-wider cursor-pointer"
+            >
+              Done / Return to Dashboard
+            </button>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

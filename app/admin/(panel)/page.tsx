@@ -17,8 +17,10 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  FileDown,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { generateExecutiveReportPdf } from '@/lib/executiveReportPdf';
 import {
   PortalCard,
   PortalPageHeader,
@@ -56,6 +58,7 @@ export default function AdminDashboardPage() {
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [startingTimer, setStartingTimer] = useState(false);
+  const [exportingReport, setExportingReport] = useState(false);
 
   const fetchStats = useCallback(
     async (silent = false) => {
@@ -110,6 +113,28 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const handleExportExecutiveReport = async () => {
+    setExportingReport(true);
+    try {
+      const targetEventId = eventId || stats?.eventId || '';
+      const url = targetEventId
+        ? `/api/admin/reports/summary?event=${encodeURIComponent(targetEventId)}`
+        : '/api/admin/reports/summary';
+      const res = await fetch(url, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to load executive summary data');
+        return;
+      }
+      await generateExecutiveReportPdf(data);
+      toast.success('Executive Summary PDF downloaded.');
+    } catch {
+      toast.error('Failed to generate Executive Summary PDF');
+    } finally {
+      setExportingReport(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64 text-[var(--portal-label-2)] text-sm gap-2.5">
@@ -131,6 +156,16 @@ export default function AdminDashboardPage() {
         description="Live registrations, desk check-in progress, conversion funnel, and countdown controls."
         actions={
           <>
+            <button
+              type="button"
+              onClick={handleExportExecutiveReport}
+              disabled={exportingReport || !stats?.eventId}
+              className="min-h-[38px] px-3.5 rounded-xl border border-[var(--portal-hairline-strong)] bg-[var(--portal-elevated)] hover:bg-white/[0.08] text-[var(--portal-label)] text-[13px] font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+              title="Download branded A4 Executive Summary PDF"
+            >
+              <FileDown className="w-4 h-4 text-[var(--portal-accent-text)]" aria-hidden="true" />
+              <span>{exportingReport ? 'Generating PDF...' : 'Executive Report (PDF)'}</span>
+            </button>
             <button
               type="button"
               onClick={toggleLive}

@@ -1,7 +1,8 @@
+import { cache } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { eq } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import { db, teams } from '@/db';
 import {
   Bot,
@@ -58,23 +59,25 @@ function TrackIcon({ name, className }: { name?: string; className?: string }) {
   }
 }
 
-async function resolveTrackData(slug: string) {
+const resolveTrackData = cache(async (slug: string) => {
   let plainEvent: any = null;
-  let trackCounts: Record<string, number> = {};
+  const trackCounts: Record<string, number> = {};
   let totalRegistered = 0;
   try {
     const event = await getActiveEvent({ bypassCache: true });
     if (event) {
       plainEvent = JSON.parse(JSON.stringify(event));
       const rows = await db
-        .select({ track: teams.track })
+        .select({ track: teams.track, count: count() })
         .from(teams)
-        .where(eq(teams.eventId, event.id));
-      totalRegistered = rows.length;
+        .where(eq(teams.eventId, event.id))
+        .groupBy(teams.track);
       for (const row of rows) {
+        const rowCount = Number(row.count);
+        totalRegistered += rowCount;
         const key = (row.track || '').trim().toLowerCase();
         if (key) {
-          trackCounts[key] = (trackCounts[key] ?? 0) + 1;
+          trackCounts[key] = (trackCounts[key] ?? 0) + rowCount;
         }
       }
     }
@@ -87,7 +90,7 @@ async function resolveTrackData(slug: string) {
 
   const matched = findTrackBySlug(allTracks, slug);
   return { plainEvent, allTracks, matched, trackCounts, totalRegistered };
-}
+});
 
 export async function generateMetadata({
   params,
