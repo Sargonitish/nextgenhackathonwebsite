@@ -49,15 +49,16 @@ function validatePhotoUrl(raw: unknown): { ok: true; value: string | null } | { 
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     await requireRole('admin');
 
     const rows = await db
       .select()
       .from(organizers)
-      .where(eq(organizers.id, params.id))
+      .where(eq(organizers.id, resolvedParams.id))
       .limit(1);
     const organizer = rows[0];
     if (!organizer) {
@@ -81,9 +82,10 @@ export async function GET(
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     await requireRole('admin');
 
     const body = await request.json().catch(() => null);
@@ -93,7 +95,7 @@ export async function PATCH(
     const rows = await db
       .select()
       .from(organizers)
-      .where(eq(organizers.id, params.id))
+      .where(eq(organizers.id, resolvedParams.id))
       .limit(1);
     const existing = rows[0];
     if (!existing) {
@@ -193,14 +195,15 @@ export async function PATCH(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     await requireRole('admin');
 
     const deleted = await db
       .delete(organizers)
-      .where(eq(organizers.id, params.id))
+      .where(eq(organizers.id, resolvedParams.id))
       .returning({ id: organizers.id });
 
     if (!deleted[0]) {

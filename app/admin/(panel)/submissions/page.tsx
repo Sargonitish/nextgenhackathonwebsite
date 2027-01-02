@@ -56,6 +56,7 @@ export default function AdminSubmissionsPage() {
   const [requireCheckedIn, setRequireCheckedIn] = useState(true);
   const [allowEditsAfterFinal, setAllowEditsAfterFinal] = useState(false);
   const [publishGallery, setPublishGallery] = useState(false);
+  const [votingOpen, setVotingOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -79,6 +80,7 @@ export default function AdminSubmissionsPage() {
       setRequireCheckedIn(cfg.requireCheckedIn !== false);
       setAllowEditsAfterFinal(Boolean(cfg.allowEditsAfterFinal));
       setPublishGallery(Boolean(cfg.publishGallery));
+      setVotingOpen(Boolean(cfg.votingOpen));
     } catch (err: any) {
       toast.error(err?.message || 'Failed to load submissions');
     } finally {
@@ -112,6 +114,7 @@ export default function AdminSubmissionsPage() {
             requireCheckedIn,
             allowEditsAfterFinal,
             publishGallery,
+            votingOpen,
           },
         }),
       });
@@ -239,7 +242,7 @@ export default function AdminSubmissionsPage() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <label className="flex items-center gap-2 p-3 rounded-lg border border-white/10 bg-black/30 cursor-pointer">
             <input
               type="checkbox"
@@ -275,6 +278,15 @@ export default function AdminSubmissionsPage() {
               className="accent-orange-500"
             />
             <span>Publish /projects Gallery</span>
+          </label>
+          <label className="flex items-center gap-2 p-3 rounded-lg border border-white/10 bg-black/30 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={votingOpen}
+              onChange={(e) => setVotingOpen(e.target.checked)}
+              className="accent-orange-500"
+            />
+            <span>People&apos;s Choice Voting</span>
           </label>
         </div>
 

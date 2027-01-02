@@ -17,10 +17,12 @@ export default async function VerifyCertificatePage({
   params,
   searchParams,
 }: {
-  params: { certId: string };
-  searchParams: { token?: string };
+  params: Promise<{ certId: string }>;
+  searchParams: Promise<{ token?: string }>;
 }) {
-  const hdrs = headers();
+  const hdrs = await headers();
+  const resolvedParams = await params;
+  const resolvedSearchParams = await searchParams;
   const ip = hdrs.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
   let rateAllowed = true;
   try {
@@ -32,12 +34,15 @@ export default async function VerifyCertificatePage({
 
   const certId = (() => {
     try {
-      return decodeURIComponent(params.certId || '').trim().toUpperCase();
+      return decodeURIComponent(resolvedParams.certId || '').trim().toUpperCase();
     } catch {
       return '';
     }
   })();
-  const token = typeof searchParams?.token === 'string' ? searchParams.token.trim().toLowerCase() : '';
+  const token =
+    typeof resolvedSearchParams?.token === 'string'
+      ? resolvedSearchParams.token.trim().toLowerCase()
+      : '';
   const hasValidTokenFormat = /^[0-9a-f]{32}$/.test(token);
 
   let status: 'verified' | 'revoked' | 'invalid' | 'rate_limited' = 'invalid';

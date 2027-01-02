@@ -15,9 +15,10 @@ function getClientIp(req: NextRequest): string {
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { certId: string } }
+  { params }: { params: Promise<{ certId: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     const user = await requireRole('admin');
     const body = await request.json().catch(() => ({}));
     const parsed = revokeBodySchema.safeParse(body);
@@ -41,7 +42,7 @@ export async function PATCH(
 
     const updated = await revokeOrReinstateCertificate(
       event.id,
-      params.certId,
+      resolvedParams.certId,
       { id: user.id, name: user.name, role: 'admin' },
       parsed.data.revoked,
       parsed.data.reason ?? null,
@@ -49,7 +50,7 @@ export async function PATCH(
     );
 
     revalidatePath('/certificate');
-    revalidatePath(`/verify/${params.certId}`);
+    revalidatePath(`/verify/${resolvedParams.certId}`);
     return NextResponse.json({ ok: true, certificate: updated });
   } catch (error: any) {
     const authErr = getAuthErrorStatus(error);

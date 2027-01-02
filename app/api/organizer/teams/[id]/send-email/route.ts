@@ -13,9 +13,10 @@ export const maxDuration = 10;
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     const user = await requireRole('organizer');
     const organizer = user.organizerDoc;
     if (!organizer?.permissions?.managePayments) {
@@ -48,7 +49,7 @@ export async function POST(
     const existingRows = await db
       .select({ emailStatus: teams.emailStatus, emailSendCount: teams.emailSendCount })
       .from(teams)
-      .where(and(eq(teams.id, params.id), eq(teams.eventId, event.id)))
+      .where(and(eq(teams.id, resolvedParams.id), eq(teams.eventId, event.id)))
       .limit(1);
 
     if (!existingRows[0]) {
@@ -68,7 +69,7 @@ export async function POST(
       .set({ emailStatus: 'queued', updatedAt: new Date() })
       .where(
         and(
-          eq(teams.id, params.id),
+          eq(teams.id, resolvedParams.id),
           eq(teams.eventId, event.id),
           or(
             ne(teams.emailStatus, 'queued'),

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import { db, announcements, events } from '@/db';
 import { withIds } from '@/lib/dbHelpers';
 
@@ -22,10 +22,17 @@ export async function GET() {
       return NextResponse.json({ announcements: [] }, { headers: PUBLIC_CACHE_HEADERS });
     }
 
+    const now = new Date();
     const rows = await db
       .select()
       .from(announcements)
-      .where(eq(announcements.eventId, activeEvent.id))
+      .where(
+        and(
+          eq(announcements.eventId, activeEvent.id),
+          or(isNull(announcements.publishAt), lte(announcements.publishAt, now)),
+          or(isNull(announcements.expiresAt), gt(announcements.expiresAt, now))
+        )
+      )
       .orderBy(desc(announcements.createdAt))
       .limit(5);
 

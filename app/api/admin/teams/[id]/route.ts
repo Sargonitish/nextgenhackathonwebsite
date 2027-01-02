@@ -20,12 +20,13 @@ async function loadTeamWithMembers(teamRow: typeof teams.$inferSelect) {
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     await requireRole('admin');
 
-    const rows = await db.select().from(teams).where(eq(teams.id, params.id)).limit(1);
+    const rows = await db.select().from(teams).where(eq(teams.id, resolvedParams.id)).limit(1);
     const team = rows[0];
     if (!team) {
       return NextResponse.json({ error: 'Team not found' }, { status: 404 });
@@ -43,9 +44,10 @@ export async function GET(
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     const admin = await requireRole('admin');
 
     const body = await request.json();
@@ -66,7 +68,7 @@ export async function PATCH(
         })
         .where(
           and(
-            eq(teams.id, params.id),
+            eq(teams.id, resolvedParams.id),
             inArray(teams.paymentStatus, ['pending', 'rejected'])
           )
         )
@@ -74,7 +76,7 @@ export async function PATCH(
 
       const updated = updatedRows[0];
       if (!updated) {
-        const existingRows = await db.select().from(teams).where(eq(teams.id, params.id)).limit(1);
+        const existingRows = await db.select().from(teams).where(eq(teams.id, resolvedParams.id)).limit(1);
         const existing = existingRows[0];
         if (!existing) {
           return NextResponse.json({ error: 'Team not found' }, { status: 404 });
@@ -178,7 +180,7 @@ export async function PATCH(
           paymentVerifiedBy: null,
           updatedAt: new Date(),
         })
-        .where(eq(teams.id, params.id))
+        .where(eq(teams.id, resolvedParams.id))
         .returning();
 
       const updated = updatedRows[0];
@@ -213,14 +215,15 @@ export async function PATCH(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     await requireRole('admin');
 
     const deleted = await db
       .delete(teams)
-      .where(eq(teams.id, params.id))
+      .where(eq(teams.id, resolvedParams.id))
       .returning({ teamName: teams.teamName, teamId: teams.teamId });
 
     const team = deleted[0];

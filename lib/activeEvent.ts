@@ -12,7 +12,6 @@ interface ActiveEventCache {
 }
 
 declare global {
-  // eslint-disable-next-line no-var
   var _activeEventCache: ActiveEventCache | undefined;
 }
 

@@ -46,12 +46,13 @@ const DEFAULT_ERROR = {
     'Something went wrong while signing in with Google. Please try again or use your email and Team ID where supported.',
 };
 
-export default function AuthErrorPage({
+export default async function AuthErrorPage({
   searchParams,
 }: {
-  searchParams?: { error?: string };
+  searchParams?: Promise<{ error?: string }>;
 }) {
-  const rawCode = (searchParams?.error || '').trim().toLowerCase();
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const rawCode = (resolvedSearchParams?.error || '').trim().toLowerCase();
   const safeCode = /^[a-z0-9_.-]{1,64}$/.test(rawCode) ? rawCode : 'unknown_error';
   const info = ERROR_MESSAGES[safeCode] || DEFAULT_ERROR;
 

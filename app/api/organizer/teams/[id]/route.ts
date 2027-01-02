@@ -29,9 +29,10 @@ async function loadTeamWithMembers(teamRow: typeof teams.$inferSelect) {
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     const user = await requireRole('organizer');
     const organizer = user.organizerDoc;
     if (!organizer?.permissions?.managePayments) {
@@ -65,7 +66,7 @@ export async function PATCH(
         })
         .where(
           and(
-            eq(teams.id, params.id),
+            eq(teams.id, resolvedParams.id),
             eq(teams.eventId, event.id),
             inArray(teams.paymentStatus, ['pending', 'rejected'])
           )
@@ -77,7 +78,7 @@ export async function PATCH(
         const existingRows = await db
           .select()
           .from(teams)
-          .where(and(eq(teams.id, params.id), eq(teams.eventId, event.id)))
+          .where(and(eq(teams.id, resolvedParams.id), eq(teams.eventId, event.id)))
           .limit(1);
         const existing = existingRows[0];
         if (!existing) {
@@ -195,7 +196,7 @@ export async function PATCH(
         })
         .where(
           and(
-            eq(teams.id, params.id),
+            eq(teams.id, resolvedParams.id),
             eq(teams.eventId, event.id),
             eq(teams.paymentStatus, 'pending')
           )
@@ -207,7 +208,7 @@ export async function PATCH(
         const existingRows = await db
           .select({ id: teams.id })
           .from(teams)
-          .where(and(eq(teams.id, params.id), eq(teams.eventId, event.id)))
+          .where(and(eq(teams.id, resolvedParams.id), eq(teams.eventId, event.id)))
           .limit(1);
         if (!existingRows[0]) {
           return NextResponse.json({ error: 'Team not found' }, { status: 404 });

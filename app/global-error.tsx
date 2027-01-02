@@ -32,6 +32,7 @@ export default function GlobalError({
             >
               Reload Page
             </button>
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
             <a
               href="/"
               className="flex-1 min-h-[44px] px-4 rounded-xl border border-white/15 bg-white/5 text-white font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center"

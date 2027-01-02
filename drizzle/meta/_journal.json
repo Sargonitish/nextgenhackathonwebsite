@@ -64,6 +64,13 @@
       "when": 1798390885902,
       "tag": "0008_waitlist_and_teammates",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798865200000,
+      "tag": "0009_voting_and_scheduled_ops",
+      "breakpoints": true
     }
   ]
 }

@@ -9,15 +9,16 @@ export const dynamic = 'force-dynamic';
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     await requireRole('admin');
 
     const [existing] = await db
       .select()
       .from(eventReviews)
-      .where(eq(eventReviews.id, params.id))
+      .where(eq(eventReviews.id, resolvedParams.id))
       .limit(1);
 
     if (!existing) {
@@ -73,7 +74,7 @@ export async function PATCH(
     const [updated] = await db
       .update(eventReviews)
       .set(updates)
-      .where(eq(eventReviews.id, params.id))
+      .where(eq(eventReviews.id, resolvedParams.id))
       .returning();
 
     try {
@@ -93,14 +94,15 @@ export async function PATCH(
 
 export async function DELETE(
   _request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     await requireRole('admin');
 
     const [deleted] = await db
       .delete(eventReviews)
-      .where(eq(eventReviews.id, params.id))
+      .where(eq(eventReviews.id, resolvedParams.id))
       .returning({ id: eventReviews.id });
 
     if (!deleted) {

@@ -16,6 +16,8 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
+  Award,
+  Send,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { EventResultEntry } from '@/db/schema';
@@ -42,6 +44,20 @@ function toEditableEntry(entry: EventResultEntry): EditableResultEntry {
   };
 }
 
+interface DispatchCertSummary {
+  syncedCount: number;
+  totalIssued: number;
+  matchedWinnerTeams: number;
+  unmatchedWinners: string[];
+  taggedWinners: number;
+  emailSummary: {
+    processed: number;
+    sent: number;
+    failed: number;
+    remaining: number;
+  } | null;
+}
+
 export default function AdminResultsPage() {
   const searchParams = useSearchParams();
   const eventId = searchParams.get('event') || '';
@@ -50,6 +66,9 @@ export default function AdminResultsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [importingJudges, setImportingJudges] = useState(false);
+  const [dispatchingCerts, setDispatchingCerts] = useState(false);
+  const [lastDispatchSummary, setLastDispatchSummary] =
+    useState<DispatchCertSummary | null>(null);
   const [eventData, setEventData] = useState<any>(null);
   const [eventTracks, setEventTracks] = useState<string[]>([]);
 
@@ -187,6 +206,59 @@ export default function AdminResultsPage() {
       toast.error('Network error while importing judge rankings');
     } finally {
       setImportingJudges(false);
+    }
+  };
+
+  const handleDispatchWinnerCertificates = async (sendEmails: boolean) => {
+    const idToDispatch = eventId || eventData?._id;
+    if (!idToDispatch) {
+      toast.error('No event edition selected');
+      return;
+    }
+
+    setDispatchingCerts(true);
+    try {
+      const res = await fetch('/api/admin/results/dispatch-certificates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: idToDispatch,
+          sendEmails,
+        }),
+      });
+
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json.error || 'Failed to sync and dispatch winner certificates');
+        return;
+      }
+
+      const summary: DispatchCertSummary = {
+        syncedCount: Number(json.syncedCount || 0),
+        totalIssued: Number(json.totalIssued || 0),
+        matchedWinnerTeams: Number(json.matchedWinnerTeams || 0),
+        unmatchedWinners: Array.isArray(json.unmatchedWinners)
+          ? json.unmatchedWinners
+          : [],
+        taggedWinners: Number(json.taggedWinners || 0),
+        emailSummary: json.emailSummary || null,
+      };
+      setLastDispatchSummary(summary);
+
+      const parts = [
+        `Synced ${summary.syncedCount} new`,
+        `tagged ${summary.taggedWinners} winner cert(s)`,
+      ];
+      if (summary.emailSummary) {
+        parts.push(
+          `emailed ${summary.emailSummary.sent}/${summary.emailSummary.processed} (${summary.emailSummary.remaining} remaining)`
+        );
+      }
+      toast.success(parts.join(', ') + '.');
+    } catch {
+      toast.error('Network error while dispatching winner certificates');
+    } finally {
+      setDispatchingCerts(false);
     }
   };
 
@@ -438,6 +510,98 @@ export default function AdminResultsPage() {
           </div>
         </div>
       </div>
+
+      {/* Winner Certificate Dispatch Card (shown when results are published) */}
+      {published && (
+        <div className="p-5 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Award className="w-4 h-4 text-emerald-300 shrink-0" />
+                <h2 className="text-sm font-bold text-white">
+                  Sync &amp; Send Winner Certificates
+                </h2>
+              </div>
+              <p className="text-[11px] text-neutral-300 max-w-2xl">
+                Sync eligible participant certificates, stamp official award labels on winning teams from your saved results, and send the first batch of certificate emails. Save any entry edits above before dispatching.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleDispatchWinnerCertificates(true)}
+                disabled={dispatchingCerts || entries.length === 0}
+                className="px-4 py-2 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-black font-bold inline-flex items-center gap-2 transition-colors disabled:opacity-40"
+              >
+                {dispatchingCerts ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                {dispatchingCerts
+                  ? 'Dispatching...'
+                  : 'Sync & Send Winner Certificates'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDispatchWinnerCertificates(false)}
+                disabled={dispatchingCerts || entries.length === 0}
+                className="px-3.5 py-2 rounded-lg border border-white/15 bg-black/40 hover:bg-white/10 text-neutral-200 font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-40"
+              >
+                Sync &amp; Tag Only
+              </button>
+              <Link
+                href={
+                  eventId
+                    ? `/certificates-admin?event=${encodeURIComponent(eventId)}`
+                    : '/certificates-admin'
+                }
+                className="px-3.5 py-2 rounded-lg border border-emerald-500/30 bg-black/40 hover:bg-emerald-500/15 text-emerald-200 font-bold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Monitor in /certificates-admin
+              </Link>
+            </div>
+          </div>
+
+          {lastDispatchSummary && (
+            <div className="p-3 rounded-lg border border-white/10 bg-black/40 flex flex-wrap items-center justify-between gap-3 text-[11px]">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-neutral-200">
+                <span>
+                  Synced new: <strong className="text-white">{lastDispatchSummary.syncedCount}</strong>
+                </span>
+                <span>
+                  Total issued: <strong className="text-white">{lastDispatchSummary.totalIssued}</strong>
+                </span>
+                <span>
+                  Tagged winner certs:{' '}
+                  <strong className="text-emerald-300">
+                    {lastDispatchSummary.taggedWinners}
+                  </strong>
+                </span>
+                {lastDispatchSummary.emailSummary && (
+                  <span>
+                    Emails sent:{' '}
+                    <strong className="text-emerald-300">
+                      {lastDispatchSummary.emailSummary.sent}
+                    </strong>
+                    {lastDispatchSummary.emailSummary.failed > 0
+                      ? ` (${lastDispatchSummary.emailSummary.failed} failed)`
+                      : ''}
+                    {`, ${lastDispatchSummary.emailSummary.remaining} remaining`}
+                  </span>
+                )}
+              </div>
+              {lastDispatchSummary.unmatchedWinners.length > 0 && (
+                <span className="text-amber-300">
+                  Unmatched team names: {lastDispatchSummary.unmatchedWinners.join(', ')}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Leaderboard Entries Editor */}
       <div className="p-5 rounded-xl border border-white/10 bg-[#12121c] space-y-4">

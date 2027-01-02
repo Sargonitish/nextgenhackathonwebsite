@@ -719,7 +719,6 @@ export default function DoodleCrewFooter({
     const ro = new ResizeObserver(size)
     ro.observe(el)
     return () => ro.disconnect()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doodleList])
 
   const paintDoodles = () => {
@@ -868,7 +867,6 @@ export default function DoodleCrewFooter({
     }
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placed, play, reduced, interactive, uid, tl.doodles])
 
   React.useEffect(() => () => window.clearTimeout(talkTimer.current), [])

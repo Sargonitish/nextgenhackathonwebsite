@@ -95,9 +95,10 @@ const resolveTrackData = cache(async (slug: string) => {
 export async function generateMetadata({
   params,
 }: {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
-  const { plainEvent, matched } = await resolveTrackData(params.slug);
+  const { slug } = await params;
+  const { plainEvent, matched } = await resolveTrackData(slug);
   if (!matched) {
     return {
       title: 'Track Not Found',
@@ -122,10 +123,11 @@ export async function generateMetadata({
 export default async function TrackDetailPage({
   params,
 }: {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
+  const { slug } = await params;
   const { plainEvent, allTracks, matched, trackCounts, totalRegistered } =
-    await resolveTrackData(params.slug);
+    await resolveTrackData(slug);
 
   if (!matched) {
     notFound();

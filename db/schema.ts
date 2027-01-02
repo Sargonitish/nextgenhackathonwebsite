@@ -284,6 +284,7 @@ export interface SubmissionConfig {
   requireCheckedIn: boolean;
   allowEditsAfterFinal: boolean;
   publishGallery: boolean;
+  votingOpen?: boolean;
 }
 
 export interface JudgingCriterion {
@@ -493,6 +494,8 @@ export const announcements = pgTable(
       .notNull()
       .references(() => events.id, { onDelete: 'cascade' }),
     message: text('message').notNull(),
+    publishAt: timestamp('publish_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -706,6 +709,7 @@ export const certificates = pgTable(
     memberName: text('member_name').notNull(),
     memberEmail: text('member_email').notNull(),
     track: text('track').notNull(),
+    awardLabel: text('award_label'),
     verifyToken: text('verify_token').notNull(),
     issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
     revoked: boolean('revoked').notNull().default(false),
@@ -1213,5 +1217,31 @@ export const teammatePosts = pgTable(
       foreignColumns: [events.id],
     }).onDelete('cascade'),
     index('teammate_posts_event_active_idx').on(t.eventId, t.active),
+  ]
+);
+
+export const projectVotes = pgTable(
+  'project_votes',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    eventId: text('event_id').notNull(),
+    submissionId: text('submission_id').notNull(),
+    teamRecordId: text('team_record_id').notNull(),
+    voterEmail: text('voter_email').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('project_votes_event_voter_key').on(t.eventId, t.voterEmail),
+    foreignKey({
+      name: 'project_votes_event_id_fkey',
+      columns: [t.eventId],
+      foreignColumns: [events.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'project_votes_submission_id_fkey',
+      columns: [t.submissionId],
+      foreignColumns: [projectSubmissions.id],
+    }).onDelete('cascade'),
+    index('project_votes_event_submission_idx').on(t.eventId, t.submissionId),
   ]
 );

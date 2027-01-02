@@ -9,9 +9,10 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     const user = await requireRole('organizer');
     const organizer = user.organizerDoc;
     if (!organizer?.permissions?.managePayments) {
@@ -29,7 +30,7 @@ export async function GET(
     const teamRows = await db
       .select({ paymentScreenshotId: teams.paymentScreenshotId, teamId: teams.teamId })
       .from(teams)
-      .where(and(eq(teams.id, params.id), eq(teams.eventId, event.id)))
+      .where(and(eq(teams.id, resolvedParams.id), eq(teams.eventId, event.id)))
       .limit(1);
     const team = teamRows[0];
 

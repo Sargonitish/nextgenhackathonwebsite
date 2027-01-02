@@ -7,6 +7,16 @@ export type SubmissionAvailability =
   | 'deadline_passed'
   | 'disabled';
 
+export const DEFAULT_SUBMISSION_CONFIG: SubmissionConfig = {
+  enabled: false,
+  openAt: null,
+  deadline: null,
+  requireCheckedIn: true,
+  allowEditsAfterFinal: false,
+  publishGallery: false,
+  votingOpen: false,
+};
+
 export function normalizeSubmissionConfig(
   raw?: Partial<SubmissionConfig> | null
 ): SubmissionConfig {
@@ -18,6 +28,7 @@ export function normalizeSubmissionConfig(
     requireCheckedIn: raw?.requireCheckedIn !== undefined ? Boolean(raw.requireCheckedIn) : true,
     allowEditsAfterFinal: Boolean(raw?.allowEditsAfterFinal),
     publishGallery: Boolean(raw?.publishGallery),
+    votingOpen: Boolean(raw?.votingOpen),
   };
 }
 
@@ -92,6 +103,7 @@ export const submissionConfigSchema = z
     requireCheckedIn: z.boolean().default(true),
     allowEditsAfterFinal: z.boolean().default(false),
     publishGallery: z.boolean().default(false),
+    votingOpen: z.boolean().default(false),
   })
   .refine(
     (data) => {
@@ -163,4 +175,5 @@ export interface PublicProjectCard {
   deckUrl: string;
   techStack: string[];
   submittedAt: string | null;
+  voteCount?: number;
 }

@@ -117,7 +117,7 @@ export interface AuthenticatedUser {
 export async function requireRole(
   expectedRole: 'admin' | 'organizer' | 'staff'
 ): Promise<AuthenticatedUser> {
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
   const sessionCookie = cookieStore.get('session')?.value;
 
   if (!sessionCookie) {

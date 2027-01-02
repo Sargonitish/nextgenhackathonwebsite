@@ -1,13 +1,14 @@
 import { redirect } from 'next/navigation';
 
-export default function LegacyAdminCertificatesRedirect({
+export default async function LegacyAdminCertificatesRedirect({
   searchParams,
 }: {
-  searchParams?: { event?: string | string[] };
+  searchParams?: Promise<{ event?: string | string[] }>;
 }) {
-  const rawEvent = Array.isArray(searchParams?.event)
-    ? searchParams?.event[0]
-    : searchParams?.event;
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const rawEvent = Array.isArray(resolvedSearchParams?.event)
+    ? resolvedSearchParams?.event[0]
+    : resolvedSearchParams?.event;
   if (rawEvent && rawEvent.trim()) {
     redirect(`/certificates-admin?event=${encodeURIComponent(rawEvent.trim())}`);
   }

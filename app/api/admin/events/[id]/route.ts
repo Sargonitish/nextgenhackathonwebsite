@@ -56,9 +56,10 @@ function containsBase64Image(value: unknown): boolean {
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     await requireRole('admin');
 
     const fieldsParam = request.nextUrl.searchParams.get('fields');
@@ -73,7 +74,7 @@ export async function GET(
         for (const key of requested) {
           selectShape[key] = EVENT_COLUMN_MAP[key];
         }
-        const rows = await db.select(selectShape).from(events).where(eq(events.id, params.id)).limit(1);
+        const rows = await db.select(selectShape).from(events).where(eq(events.id, resolvedParams.id)).limit(1);
         if (!rows[0]) {
           return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
         }
@@ -81,7 +82,7 @@ export async function GET(
       }
     }
 
-    const rows = await db.select().from(events).where(eq(events.id, params.id)).limit(1);
+    const rows = await db.select().from(events).where(eq(events.id, resolvedParams.id)).limit(1);
     const event = rows[0];
     if (!event) {
       return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
@@ -110,15 +111,16 @@ export async function GET(
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     await requireRole('admin');
 
     const body = await request.json();
     const { section, data } = body;
 
-    const rows = await db.select().from(events).where(eq(events.id, params.id)).limit(1);
+    const rows = await db.select().from(events).where(eq(events.id, resolvedParams.id)).limit(1);
     const event = rows[0];
     if (!event) {
       return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });
@@ -351,12 +353,13 @@ export async function PATCH(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     await requireRole('admin');
 
-    const rows = await db.select().from(events).where(eq(events.id, params.id)).limit(1);
+    const rows = await db.select().from(events).where(eq(events.id, resolvedParams.id)).limit(1);
     const event = rows[0];
     if (!event) {
       return NextResponse.json({ error: 'Event edition not found' }, { status: 404 });

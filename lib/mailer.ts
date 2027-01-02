@@ -17,7 +17,6 @@ import {
 } from './mailSenders';
 
 declare global {
-  // eslint-disable-next-line no-var
   var _smtpTransporters: Map<string, Transporter> | undefined;
 }
 

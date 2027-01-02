@@ -96,7 +96,7 @@ export async function resolveVerifiedStudent(
 ): Promise<ResolvedStudentAuth> {
   try {
     const baSession = await auth.api.getSession({
-      headers: headers(),
+      headers: await headers(),
     });
     if (baSession?.user?.email) {
       if (!baSession.user.emailVerified) {

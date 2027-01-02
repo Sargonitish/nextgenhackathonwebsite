@@ -11,9 +11,10 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     const admin = await requireRole('admin');
 
     const body = await request.json();
@@ -29,7 +30,7 @@ export async function POST(
     const rows = await db
       .select()
       .from(organizers)
-      .where(eq(organizers.id, params.id))
+      .where(eq(organizers.id, resolvedParams.id))
       .limit(1);
     const organizer = rows[0];
 

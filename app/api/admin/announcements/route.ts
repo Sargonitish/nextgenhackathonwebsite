@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
       .limit(30);
 
     return NextResponse.json({ announcements: withIds(rows) });
-  } catch (error: any) {
+  } catch (error: unknown) {
     const authErr = getAuthErrorStatus(error);
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
@@ -44,15 +44,50 @@ export async function GET(request: NextRequest) {
   }
 }
 
+function parseOptionalIsoDate(value: unknown, fieldName: string): { date: Date | null; error?: string } {
+  if (value === null || value === undefined || value === '') {
+    return { date: null };
+  }
+  if (typeof value !== 'string') {
+    return { date: null, error: `${fieldName} must be an ISO timestamp string` };
+  }
+  const parsed = new Date(value.trim());
+  if (Number.isNaN(parsed.getTime())) {
+    return { date: null, error: `Invalid ${fieldName} timestamp` };
+  }
+  return { date: parsed };
+}
+
 export async function POST(request: NextRequest) {
   try {
     await requireRole('admin');
 
     const body = await request.json();
-    const { eventId, message } = body;
+    const { eventId, message, publishAt, expiresAt } = body;
 
-    if (!message || !message.trim()) {
+    if (typeof message !== 'string' || !message.trim()) {
       return NextResponse.json({ error: 'Message cannot be empty' }, { status: 400 });
+    }
+
+    const parsedPublish = parseOptionalIsoDate(publishAt, 'publishAt');
+    if (parsedPublish.error) {
+      return NextResponse.json({ error: parsedPublish.error }, { status: 400 });
+    }
+
+    const parsedExpires = parseOptionalIsoDate(expiresAt, 'expiresAt');
+    if (parsedExpires.error) {
+      return NextResponse.json({ error: parsedExpires.error }, { status: 400 });
+    }
+
+    if (
+      parsedPublish.date &&
+      parsedExpires.date &&
+      parsedExpires.date.getTime() <= parsedPublish.date.getTime()
+    ) {
+      return NextResponse.json(
+        { error: 'Expiry time must be strictly after scheduled publish time' },
+        { status: 400 }
+      );
     }
 
     const eventRows = eventId
@@ -73,6 +108,8 @@ export async function POST(request: NextRequest) {
       .values({
         eventId: event.id,
         message: message.trim(),
+        publishAt: parsedPublish.date,
+        expiresAt: parsedExpires.date,
       })
       .returning();
 
@@ -84,7 +121,7 @@ export async function POST(request: NextRequest) {
       success: true,
       announcement: withId(inserted[0]),
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     const authErr = getAuthErrorStatus(error);
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
@@ -111,7 +148,7 @@ export async function DELETE(request: NextRequest) {
     } catch {}
 
     return NextResponse.json({ success: true, message: 'Announcement deleted' });
-  } catch (error: any) {
+  } catch (error: unknown) {
     const authErr = getAuthErrorStatus(error);
     if (authErr) {
       return NextResponse.json({ error: authErr.message }, { status: authErr.status });
