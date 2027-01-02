@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Client } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { normalizeDatabaseUrlSsl } from '../db/index';
 
 function loadLocalEnvFile(filename: string) {
   const filePath = path.resolve(process.cwd(), filename);
@@ -81,7 +82,7 @@ async function runMigrations() {
 
   const migrationsFolder = path.resolve(process.cwd(), 'drizzle');
   const client = new Client({
-    connectionString: unpooledUrl,
+    connectionString: normalizeDatabaseUrlSsl(unpooledUrl),
     connectionTimeoutMillis: 15_000,
   });
 
