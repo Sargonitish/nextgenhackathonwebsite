@@ -11,6 +11,7 @@ import {
   judges,
   judgeScores,
   projectSubmissions,
+  projectVotes,
   teamMembers,
   teammatePosts,
   teams,
@@ -57,6 +58,7 @@ export async function GET(request: NextRequest) {
       redemptionRows,
       helpRows,
       submissionRows,
+      projectVoteRows,
       judgeRows,
       scoreRows,
       certRows,
@@ -87,6 +89,11 @@ export async function GET(request: NextRequest) {
         .where(eq(projectSubmissions.eventId, event.id))
         .orderBy(desc(projectSubmissions.updatedAt)),
       db
+        .select()
+        .from(projectVotes)
+        .where(eq(projectVotes.eventId, event.id))
+        .orderBy(desc(projectVotes.createdAt)),
+      db
         .select({
           id: judges.id,
           name: judges.name,
@@ -114,6 +121,7 @@ export async function GET(request: NextRequest) {
           memberName: certificates.memberName,
           memberEmail: certificates.memberEmail,
           track: certificates.track,
+          awardLabel: certificates.awardLabel,
           issuedAt: certificates.issuedAt,
           revoked: certificates.revoked,
           revokedAt: certificates.revokedAt,
@@ -130,7 +138,22 @@ export async function GET(request: NextRequest) {
         .where(eq(eventReviews.eventId, event.id))
         .orderBy(desc(eventReviews.createdAt)),
       db
-        .select()
+        .select({
+          id: waitlistEntries.id,
+          eventId: waitlistEntries.eventId,
+          teamName: waitlistEntries.teamName,
+          track: waitlistEntries.track,
+          leaderName: waitlistEntries.leaderName,
+          leaderEmail: waitlistEntries.leaderEmail,
+          leaderPhone: waitlistEntries.leaderPhone,
+          college: waitlistEntries.college,
+          memberCount: waitlistEntries.memberCount,
+          googleId: waitlistEntries.googleId,
+          status: waitlistEntries.status,
+          inviteExpiresAt: waitlistEntries.inviteExpiresAt,
+          createdAt: waitlistEntries.createdAt,
+          updatedAt: waitlistEntries.updatedAt,
+        })
         .from(waitlistEntries)
         .where(eq(waitlistEntries.eventId, event.id))
         .orderBy(asc(waitlistEntries.createdAt)),
@@ -198,6 +221,7 @@ export async function GET(request: NextRequest) {
         distributionRedemptions: redemptionRows.length,
         helpTickets: helpRows.length,
         projectSubmissions: submissionRows.length,
+        projectVotes: projectVoteRows.length,
         judges: judgeRows.length,
         judgeScores: scoreRows.length,
         certificates: certRows.length,
@@ -211,6 +235,7 @@ export async function GET(request: NextRequest) {
         distributionRedemptions: redemptionRows,
         helpTickets: helpRows,
         projectSubmissions: submissionRows,
+        projectVotes: projectVoteRows,
         judges: judgeRows,
         judgeScores: scoreRows,
         certificates: certRows,

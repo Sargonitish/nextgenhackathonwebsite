@@ -6,6 +6,7 @@ import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { unwrapPgError } from '@/lib/dbHelpers';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp } from '@/lib/requestIp';
 import { teammatePostSchema } from '@/lib/tier3';
 
 export const dynamic = 'force-dynamic';
@@ -122,10 +123,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      request.headers.get('x-real-ip')?.trim() ||
-      '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const rl = await checkRateLimit(`teammate-post:ip:${ip}`, 20, 10 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(

@@ -6,6 +6,7 @@ import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { unwrapPgError } from '@/lib/dbHelpers';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp } from '@/lib/requestIp';
 import {
   getSubmissionAvailability,
   normalizeSubmissionConfig,
@@ -137,10 +138,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      request.headers.get('x-real-ip')?.trim() ||
-      'unknown';
+    const ip = getTrustedClientIp(request);
     const rl = await checkRateLimit(`project-submit:ip:${ip}`, 30, 10 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(

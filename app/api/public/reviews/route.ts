@@ -5,6 +5,7 @@ import { getActiveEvent } from '@/lib/activeEvent';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp } from '@/lib/requestIp';
 import { unwrapPgError } from '@/lib/dbHelpers';
 import { scheduleActivityLogBackup } from '@/lib/googleFormBackup';
 import {
@@ -193,10 +194,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      request.headers.get('x-real-ip')?.trim() ||
-      'unknown';
+    const ip = getTrustedClientIp(request);
     const rl = await checkRateLimit(`review-submit:ip:${ip}`, 10, 10 * 60 * 1000);
     if (!rl.allowed) {
       return NextResponse.json(

@@ -157,7 +157,7 @@ export async function POST(request: NextRequest) {
       .where(
         and(
           eq(events.id, event.id),
-          sql`(coalesce((${events.bulkEmailJob}->>'running')::boolean, false) = false OR (${events.bulkEmailJob}->>'startedAt') <= ${fiveMinAgoIso})`
+          sql`(coalesce((${events.bulkEmailJob}->>'running')::boolean, false) = false OR coalesce(${events.bulkEmailJob}->>'startedAt', '') <= ${fiveMinAgoIso})`
         )
       )
       .returning();

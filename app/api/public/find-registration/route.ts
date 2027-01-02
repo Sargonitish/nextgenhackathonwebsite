@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { and, eq, inArray, or } from 'drizzle-orm';
 import { db, events, teamMembers, teams } from '@/db';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp } from '@/lib/requestIp';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { getEffectivePaymentStatus, isTicketAllowed } from '@/lib/payment';
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
   try {
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ip = getTrustedClientIp(request);
 
     const rateCheck = await checkRateLimit(`find-reg:${ip}`, 15, 10 * 60 * 1000);
     if (!rateCheck.allowed) {

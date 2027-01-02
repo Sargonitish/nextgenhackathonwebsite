@@ -118,6 +118,28 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Source event to clone not found' }, { status: 404 });
       }
 
+      const clonedContent = source.content
+        ? {
+            ...source.content,
+            results: { published: false, entries: [] },
+          }
+        : source.content;
+
+      const clonedSettings = source.settings
+        ? {
+            ...source.settings,
+            ...(source.settings.submissionConfig
+              ? {
+                  submissionConfig: {
+                    ...source.settings.submissionConfig,
+                    publishGallery: false,
+                    votingOpen: false,
+                  },
+                }
+              : {}),
+          }
+        : source.settings;
+
       const inserted = await db
         .insert(events)
         .values({
@@ -127,8 +149,8 @@ export async function POST(request: NextRequest) {
           isActive: false,
           isArchived: false,
           branding: source.branding,
-          content: source.content,
-          settings: source.settings,
+          content: clonedContent,
+          settings: clonedSettings,
           emailSettings: source.emailSettings,
           bulkEmailJob: { running: false, startedBy: null, startedAt: null },
           timer: {

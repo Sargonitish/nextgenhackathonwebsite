@@ -6,6 +6,7 @@ import { getActiveEvent } from '@/lib/activeEvent';
 import { serializeTeamWithMembers, unwrapPgError } from '@/lib/dbHelpers';
 import { teamRegistrationSchema } from '@/lib/validators';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { getTrustedClientIp } from '@/lib/requestIp';
 import { GoogleTokenError } from '@/lib/googleAuth';
 import { resolveVerifiedStudent } from '@/lib/betterAuth';
 import { sendTeamTemplateEmail } from '@/lib/mailer';
@@ -116,7 +117,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ip = getTrustedClientIp(request);
     const ipRateCheck = await checkRateLimit(`register:ip:${ip}`, 120, 10 * 60 * 1000);
     if (!ipRateCheck.allowed) {
       return NextResponse.json(

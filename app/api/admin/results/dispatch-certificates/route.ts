@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, notInArray } from 'drizzle-orm';
 import { db, certificates, teams, type EventResultEntry } from '@/db';
 import { getAuthErrorStatus, requireRole } from '@/lib/auth';
 import {
@@ -115,7 +115,32 @@ export async function POST(request: NextRequest) {
     }
 
     let taggedWinners = 0;
+    const taggedCertIds: string[] = [];
     const now = new Date();
+    const winnerTeamRecordIds = Array.from(teamAwardLabels.keys());
+
+    if (winnerTeamRecordIds.length > 0) {
+      await db
+        .update(certificates)
+        .set({
+          awardLabel: null,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(certificates.eventId, event.id),
+            notInArray(certificates.teamRecordId, winnerTeamRecordIds)
+          )
+        );
+    } else {
+      await db
+        .update(certificates)
+        .set({
+          awardLabel: null,
+          updatedAt: now,
+        })
+        .where(eq(certificates.eventId, event.id));
+    }
 
     for (const [teamRecordId, labels] of teamAwardLabels.entries()) {
       const awardLabel = labels.join(' / ').slice(0, 180);
@@ -134,6 +159,9 @@ export async function POST(request: NextRequest) {
         .returning({ id: certificates.id });
 
       taggedWinners += updated.length;
+      for (const row of updated) {
+        taggedCertIds.push(row.id);
+      }
     }
 
     let emailSummary: {
@@ -149,15 +177,31 @@ export async function POST(request: NextRequest) {
         request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
         request.headers.get('x-real-ip')?.trim() ||
         '';
-      emailSummary = await sendCertificateEmailChunk(
-        event.id,
-        actor,
-        {
-          mode: 'unsent',
-          batchSize,
-        },
-        ip
-      );
+      const summary = {
+        processed: 0,
+        sent: 0,
+        failed: 0,
+        remaining: 0,
+        processedIds: [] as string[],
+      };
+      const chunkSize = Math.min(batchSize, 25);
+      for (let i = 0; i < taggedCertIds.length; i += chunkSize) {
+        const chunk = taggedCertIds.slice(i, i + chunkSize);
+        const chunkResult = await sendCertificateEmailChunk(
+          event.id,
+          actor,
+          {
+            mode: 'selected',
+            certificateIds: chunk,
+          },
+          ip
+        );
+        summary.processed += chunkResult.processed;
+        summary.sent += chunkResult.sent;
+        summary.failed += chunkResult.failed;
+        summary.processedIds.push(...chunkResult.processedIds);
+      }
+      emailSummary = summary;
     }
 
     return NextResponse.json({

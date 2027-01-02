@@ -124,6 +124,7 @@ export async function POST(
         .orderBy(asc(teamMembers.order));
       const fullTeam = serializeTeamWithMembers(lockedTeam, members);
 
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
       const emailRes = await Promise.race([
         sendTeamTemplateEmail({
           event,
@@ -131,10 +132,17 @@ export async function POST(
           templateKey: 'confirmation',
           triggeredBy: { type: 'system', id: user.id, name: `Organizer: ${user.name}` },
         }),
-        new Promise<{ ok: false; error: string }>((resolve) =>
-          setTimeout(() => resolve({ ok: false, error: 'Email send timed out (8s)' }), 8000)
-        ),
-      ]);
+        new Promise<{ ok: false; timedOut: true; error: string }>((resolve) => {
+          timeoutHandle = setTimeout(
+            () => resolve({ ok: false, timedOut: true, error: 'Email send timed out (25s)' }),
+            25_000
+          );
+        }),
+      ]).finally(() => {
+        if (timeoutHandle !== undefined) {
+          clearTimeout(timeoutHandle);
+        }
+      });
 
       if (emailRes.ok) {
         await db
@@ -168,10 +176,11 @@ export async function POST(
         });
       }
 
+      const isTimeout = 'timedOut' in emailRes && emailRes.timedOut === true;
       await db
         .update(teams)
         .set({
-          emailStatus: 'failed',
+          emailStatus: isTimeout ? 'queued' : 'failed',
           emailLastError: emailRes.error || 'Failed to send confirmation email',
           updatedAt: new Date(),
         })
@@ -179,7 +188,13 @@ export async function POST(
 
       return NextResponse.json(
         { error: emailRes.error || 'Failed to send confirmation email' },
-        { status: 'reason' in emailRes && emailRes.reason === 'DAILY_LIMIT' ? 429 : 500 }
+        {
+          status: isTimeout
+            ? 504
+            : 'reason' in emailRes && emailRes.reason === 'DAILY_LIMIT'
+              ? 429
+              : 500,
+        }
       );
     } catch (innerErr) {
       await db

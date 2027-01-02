@@ -115,6 +115,7 @@ export async function PATCH(
           'Payment verified, but confirmation email was not sent because Email Sending is disabled in Settings.';
       } else {
         try {
+          let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
           const emailRes = await Promise.race([
             sendTeamTemplateEmail({
               event,
@@ -122,10 +123,17 @@ export async function PATCH(
               templateKey: 'confirmation',
               triggeredBy: { type: 'system', id: user.id, name: `Organizer: ${user.name}` },
             }),
-            new Promise<{ ok: false; error: string }>((resolve) =>
-              setTimeout(() => resolve({ ok: false, error: 'Email send timed out (8s)' }), 8000)
-            ),
-          ]);
+            new Promise<{ ok: false; timedOut: true; error: string }>((resolve) => {
+              timeoutHandle = setTimeout(
+                () => resolve({ ok: false, timedOut: true, error: 'Email send timed out (25s)' }),
+                25_000
+              );
+            }),
+          ]).finally(() => {
+            if (timeoutHandle !== undefined) {
+              clearTimeout(timeoutHandle);
+            }
+          });
 
           if (emailRes.ok) {
             emailSent = true;
@@ -140,11 +148,14 @@ export async function PATCH(
               })
               .where(eq(teams.id, updated.id));
           } else {
-            emailWarning = `Payment verified, but ticket email failed: ${emailRes.error || 'Unknown error'}.`;
+            const isTimeout = 'timedOut' in emailRes && emailRes.timedOut === true;
+            emailWarning = isTimeout
+              ? 'Payment verified, but confirmation email is still in flight (timed out waiting).'
+              : `Payment verified, but ticket email failed: ${emailRes.error || 'Unknown error'}.`;
             await db
               .update(teams)
               .set({
-                emailStatus: 'failed',
+                emailStatus: isTimeout ? 'queued' : 'failed',
                 emailLastError: emailRes.error || 'Failed to send confirmation email',
                 updatedAt: new Date(),
               })

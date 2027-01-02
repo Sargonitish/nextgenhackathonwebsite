@@ -64,11 +64,6 @@ export async function GET(
     if (!organizer) {
       return NextResponse.json({ error: 'Organizer not found' }, { status: 404 });
     }
-    try {
-      revalidatePath('/');
-    } catch (e) {
-      console.warn('Cache revalidation warning:', e);
-    }
 
     return NextResponse.json({ organizer: sanitizeOrganizer(organizer) });
   } catch (error: any) {

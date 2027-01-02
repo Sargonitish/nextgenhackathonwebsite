@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { and, count, eq, sql } from 'drizzle-orm';
 import { db, events, googleFormSync, teams } from '@/db';
 import { getAuthErrorStatus, requireRole } from '@/lib/auth';
@@ -9,11 +9,19 @@ import { normalizeOpsWebhookConfig, validateOpsWebhookUrl } from '@/lib/opsWebho
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     await requireRole('admin');
 
-    const [activeEventRows, migrationResult] = await Promise.all([
+    const requestedEventId =
+      request.nextUrl.searchParams.get('event')?.trim() ||
+      request.nextUrl.searchParams.get('eventId')?.trim() ||
+      '';
+
+    const [requestedEventRows, activeEventRows, migrationResult] = await Promise.all([
+      requestedEventId
+        ? db.select().from(events).where(eq(events.id, requestedEventId)).limit(1)
+        : Promise.resolve([]),
       db
         .select()
         .from(events)
@@ -26,7 +34,7 @@ export async function GET() {
         .catch(() => null),
     ]);
 
-    const activeEvent = activeEventRows[0] || null;
+    const activeEvent = requestedEventRows[0] || activeEventRows[0] || null;
 
     const [mailStatus, teamCountRows, gformSyncRows] = await Promise.all([
       getMailSendersStatus(activeEvent),
