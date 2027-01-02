@@ -121,6 +121,7 @@ function RegistrationsPageContent() {
   });
 
   useEffect(() => {
+    setSelectedTeamIds([]);
     fetchTeams(1);
   }, [fetchTeams]);
 
@@ -151,6 +152,7 @@ function RegistrationsPageContent() {
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setSelectedTeamIds([]);
     fetchTeams(1, { searchQuery: search });
   };
 
@@ -224,7 +226,10 @@ function RegistrationsPageContent() {
       let tentQrDesign = null;
       let tentLogoUrl = null;
       try {
-        const siteRes = await fetch('/api/public/site');
+        const brandingUrl = eventId
+          ? `/api/admin/events/${encodeURIComponent(eventId)}`
+          : '/api/public/site';
+        const siteRes = await fetch(brandingUrl, { cache: 'no-store' });
         if (siteRes.ok) {
           const siteJson = await siteRes.json();
           if (siteJson?.event?.name) tentEventName = siteJson.event.name;
@@ -349,7 +354,14 @@ function RegistrationsPageContent() {
           <SelectDropdown ariaLabel="Filter by attendance" variant="admin" value={checkedIn} onChange={setCheckedIn} className="min-w-[160px]" options={ATTENDANCE_OPTIONS} />
           <SelectDropdown ariaLabel="Filter by email status" variant="admin" value={emailStatusFilter} onChange={setEmailStatusFilter} className="min-w-[165px]" options={EMAIL_STATUS_OPTIONS} />
           <SelectDropdown ariaLabel="Filter by payment status" variant="admin" value={paymentStatusFilter} onChange={setPaymentStatusFilter} className="min-w-[165px]" options={PAYMENT_STATUS_OPTIONS} />
-          <button type="button" onClick={() => fetchTeams(1)} className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white font-bold">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedTeamIds([]);
+              fetchTeams(1);
+            }}
+            className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white font-bold"
+          >
             Filter
           </button>
         </div>
@@ -504,7 +516,10 @@ function RegistrationsPageContent() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => fetchTeams(page - 1)}
+                onClick={() => {
+                  setSelectedTeamIds([]);
+                  fetchTeams(page - 1);
+                }}
                 disabled={page <= 1}
                 className="p-1.5 rounded-lg border border-white/15 text-neutral-300 disabled:opacity-40"
               >
@@ -512,7 +527,10 @@ function RegistrationsPageContent() {
               </button>
               <button
                 type="button"
-                onClick={() => fetchTeams(page + 1)}
+                onClick={() => {
+                  setSelectedTeamIds([]);
+                  fetchTeams(page + 1);
+                }}
                 disabled={page >= pages}
                 className="p-1.5 rounded-lg border border-white/15 text-neutral-300 disabled:opacity-40"
               >

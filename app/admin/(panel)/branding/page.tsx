@@ -9,6 +9,22 @@ import type { QrDesignConfig } from '@/db/schema';
 import { DEFAULT_QR_DESIGN, normalizeQrDesign } from '@/lib/visualQr';
 import { toast } from 'sonner';
 
+const DEFAULT_SECTIONS: Record<string, boolean> = {
+  hero: true,
+  about: true,
+  tracks: true,
+  schedule: true,
+  prizes: true,
+  rules: true,
+  coordinators: true,
+  organizers: true,
+  sponsors: true,
+  gallery: true,
+  faq: true,
+  venue: true,
+  contact: true,
+};
+
 export default function BrandingPage() {
   const searchParams = useSearchParams();
   const eventId = searchParams.get('event') || '';
@@ -25,21 +41,7 @@ export default function BrandingPage() {
   const [logoUrl, setLogoUrl] = useState('');
   const [faviconUrl, setFaviconUrl] = useState('');
   const [qrDesign, setQrDesign] = useState<QrDesignConfig>({ ...DEFAULT_QR_DESIGN });
-  const [sections, setSections] = useState<Record<string, boolean>>({
-    hero: true,
-    about: true,
-    tracks: true,
-    schedule: true,
-    prizes: true,
-    rules: true,
-    coordinators: true,
-    organizers: true,
-    sponsors: true,
-    gallery: true,
-    faq: true,
-    venue: true,
-    contact: true,
-  });
+  const [sections, setSections] = useState<Record<string, boolean>>({ ...DEFAULT_SECTIONS });
 
   useEffect(() => {
     let active = true;
@@ -64,9 +66,7 @@ export default function BrandingPage() {
             setLogoUrl(target.branding?.logoUrl || '');
             setFaviconUrl(target.branding?.faviconUrl || '');
             setQrDesign(normalizeQrDesign(target.branding?.qrDesign));
-            if (target.branding?.sections) {
-              setSections(target.branding.sections);
-            }
+            setSections({ ...DEFAULT_SECTIONS, ...(target.branding?.sections || {}) });
           }
         }
       } catch (err) {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   Database,
@@ -63,10 +63,11 @@ export default function SystemHealthCard({ eventId }: { eventId?: string }) {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState<'json' | 'csv' | null>(null);
 
-  const loadHealth = async () => {
+  const loadHealth = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/system-health', { cache: 'no-store' });
+      const url = `/api/admin/system-health${eventId ? `?event=${encodeURIComponent(eventId)}` : ''}`;
+      const res = await fetch(url, { cache: 'no-store' });
       if (res.ok) {
         setData(await res.json());
       }
@@ -75,11 +76,11 @@ export default function SystemHealthCard({ eventId }: { eventId?: string }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [eventId]);
 
   useEffect(() => {
     loadHealth();
-  }, []);
+  }, [loadHealth]);
 
   const handleDownloadBackup = async (format: 'json' | 'csv') => {
     setExporting(format);
@@ -164,10 +165,15 @@ export default function SystemHealthCard({ eventId }: { eventId?: string }) {
             <div className="rounded-xl border border-[var(--portal-hairline)] bg-[var(--portal-elevated)]/60 p-3.5 space-y-2">
               <div className="flex items-center justify-between text-xs text-[var(--portal-label-2)]">
                 <span className="inline-flex items-center gap-1.5 font-medium">
-                  <Database className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                  <Database
+                    className={`w-3.5 h-3.5 ${data.database.connected ? 'text-emerald-400' : 'text-red-400'}`}
+                    aria-hidden="true"
+                  />
                   Postgres
                 </span>
-                <PortalStatusPill tone="success">Connected</PortalStatusPill>
+                <PortalStatusPill tone={data.database.connected ? 'success' : 'danger'}>
+                  {data.database.connected ? 'Connected' : 'Disconnected'}
+                </PortalStatusPill>
               </div>
               <div className="font-mono text-xs text-[var(--portal-label)]">
                 {data.database.lastMigrationId

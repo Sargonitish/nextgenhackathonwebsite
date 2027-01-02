@@ -170,8 +170,20 @@ export default function QrDesignStudioCard({
     }
 
     setArtworkLoading(true);
+    const artworkConfig: QrDesignConfig = {
+      ...DEFAULT_QR_DESIGN,
+      enabled: value.enabled,
+      backgroundImageUrl: url,
+      imageZoom: value.imageZoom,
+      imagePosX: value.imagePosX,
+      imagePosY: value.imagePosY,
+      imageBrightness: value.imageBrightness,
+      imageContrast: value.imageContrast,
+      imageSaturation: value.imageSaturation,
+      bgColor: value.bgColor,
+    };
     const timer = window.setTimeout(async () => {
-      const uri = await prepareArtworkDataUriClient(url, value, 420);
+      const uri = await prepareArtworkDataUriClient(url, artworkConfig, 420);
       if (!cancelled) {
         setPreparedArtworkUri(uri);
         setArtworkLoading(false);
@@ -192,7 +204,6 @@ export default function QrDesignStudioCard({
     value.imageContrast,
     value.imageSaturation,
     value.bgColor,
-    value,
   ]);
 
   const previewSvg = useMemo(
@@ -250,6 +261,7 @@ export default function QrDesignStudioCard({
         }
 
         // Fallback: html5-qrcode file decoder (already bundled in project)
+        let scanner: InstanceType<typeof import('html5-qrcode').Html5Qrcode> | null = null;
         try {
           const { Html5Qrcode } = await import('html5-qrcode');
           const tempId = 'vqr-hidden-scanner-node';
@@ -260,10 +272,9 @@ export default function QrDesignStudioCard({
             el.style.display = 'none';
             document.body.appendChild(el);
           }
-          const scanner = new Html5Qrcode(tempId);
+          scanner = new Html5Qrcode(tempId);
           const file = new File([blob], 'qr-check.png', { type: 'image/png' });
           const decoded = await scanner.scanFile(file, false);
-          scanner.clear();
           if (!cancelled) {
             setScanCheck(decoded === samplePayload ? 'verified' : 'warning');
           }
@@ -271,6 +282,10 @@ export default function QrDesignStudioCard({
           if (!cancelled) {
             setScanCheck('warning');
           }
+        } finally {
+          try {
+            scanner?.clear();
+          } catch {}
         }
       } catch {
         if (!cancelled) {
