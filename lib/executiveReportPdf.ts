@@ -210,7 +210,7 @@ export async function generateExecutiveReportPdf(
     {
       label: 'SUBMISSIONS / JUDGED',
       value: `${formatNumber(report.funnel.submitted)} / ${formatNumber(report.funnel.judged)}`,
-      sub: `${formatPct(report.funnel.submitted, Math.max(1, report.funnel.checkedIn))} of checked-in`,
+      sub: `${formatPct(report.funnel.submitted, report.funnel.checkedIn)} of checked-in`,
     },
     {
       label: 'VERIFIED REVENUE',

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -76,6 +76,20 @@ function CheckinDeskContent() {
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [adminOverride, setAdminOverride] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearResetTimer = useCallback(() => {
+    if (resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearResetTimer();
+    };
+  }, [clearResetTimer]);
 
   useEffect(() => {
     try {
@@ -191,6 +205,7 @@ function CheckinDeskContent() {
 
   const handleLookup = async (teamId: string, token?: string) => {
     if (!teamId.trim()) return;
+    clearResetTimer();
 
     setLoading(true);
     setLookupError(null);
@@ -249,6 +264,7 @@ function CheckinDeskContent() {
   const handleManualSearch = async (query: string) => {
     const clean = query.trim();
     if (!clean) return;
+    clearResetTimer();
 
     setLoading(true);
     setLookupError(null);
@@ -352,7 +368,9 @@ function CheckinDeskContent() {
       fetchDeskContext();
 
       // Return to scanner automatically after 2 seconds
-      setTimeout(() => {
+      clearResetTimer();
+      resetTimerRef.current = setTimeout(() => {
+        resetTimerRef.current = null;
         setTeam(null);
         setScannedToken(null);
         setLookupError(null);
@@ -390,7 +408,9 @@ function CheckinDeskContent() {
       playScanFeedback('success', soundEnabled);
       toast.success(data.message || 'Pass redeemed!');
       fetchDeskContext();
-      setTimeout(() => {
+      clearResetTimer();
+      resetTimerRef.current = setTimeout(() => {
+        resetTimerRef.current = null;
         setTeam(null);
         setScannedToken(null);
         setLookupError(null);
@@ -714,9 +734,11 @@ function CheckinDeskContent() {
                   <button
                     type="button"
                     onClick={() => {
+                      clearResetTimer();
                       setTeam(null);
                       setScannedToken(null);
                       setLookupError(null);
+                      setConfirming(false);
                     }}
                     className="w-1/3 py-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-white font-bold"
                   >
@@ -851,10 +873,12 @@ function CheckinDeskContent() {
               <button
                 type="button"
                 onClick={() => {
+                  clearResetTimer();
                   setTeam(null);
                   setScannedToken(null);
                   setLookupError(null);
                   setAdminOverride(false);
+                  setConfirming(false);
                 }}
                 className="w-1/3 py-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-white font-bold"
               >

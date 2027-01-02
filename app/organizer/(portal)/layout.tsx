@@ -91,6 +91,10 @@ function OrganizerPortalShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  if (!profile) {
+    return null;
+  }
+
   const canCheckin = profile?.permissions?.checkin ?? true;
   const canViewTeams = profile?.permissions?.viewTeams ?? true;
   const canManagePayments = Boolean(profile?.permissions?.managePayments);

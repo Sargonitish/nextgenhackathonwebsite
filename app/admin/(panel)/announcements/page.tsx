@@ -296,7 +296,9 @@ export default function AnnouncementsAdminPage() {
                           day: 'numeric',
                           hour: '2-digit',
                           minute: '2-digit',
-                        })}
+                          timeZone: 'Asia/Kolkata',
+                        })}{' '}
+                        IST
                       </span>
                     </div>
                     <p className="text-white text-xs font-medium break-words">{a.message}</p>

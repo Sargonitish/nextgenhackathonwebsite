@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -87,6 +87,7 @@ function JudgeWorkspaceContent() {
   const [workspace, setWorkspace] = useState<WorkspaceResponse | null>(null);
   const [filterMode, setFilterMode] = useState<'all' | 'unscored' | 'scored'>('all');
   const [selectedTeamId, setSelectedTeamId] = useState<string>('');
+  const appliedTeamParamRef = useRef<string | null>(null);
 
   const [scoresMap, setScoresMap] = useState<Record<string, number>>({});
   const [remarks, setRemarks] = useState('');
@@ -106,16 +107,21 @@ function JudgeWorkspaceContent() {
       setAuthError(null);
       setWorkspace(data);
       const requestedCode = teamParam?.trim().toUpperCase() || '';
-      const deepLinked = requestedCode
+      const shouldApplyDeepLink =
+        Boolean(requestedCode) && appliedTeamParamRef.current !== requestedCode;
+      const deepLinked = shouldApplyDeepLink
         ? data.teams?.find((t) => t.teamId.toUpperCase() === requestedCode)
         : null;
-      if (requestedCode && !deepLinked) {
-        const reason = data.ineligibleReasons?.[requestedCode];
-        setScanNotice(
-          reason
-            ? `Team ${requestedCode}: ${reason}`
-            : `Team "${requestedCode}" was not found in this active hackathon edition.`
-        );
+      if (shouldApplyDeepLink) {
+        appliedTeamParamRef.current = requestedCode;
+        if (!deepLinked) {
+          const reason = data.ineligibleReasons?.[requestedCode];
+          setScanNotice(
+            reason
+              ? `Team ${requestedCode}: ${reason}`
+              : `Team "${requestedCode}" was not found in this active hackathon edition.`
+          );
+        }
       }
       const firstTeam = deepLinked?.teamRecordId || data.teams?.[0]?.teamRecordId || '';
       setSelectedTeamId((prev) =>
@@ -149,14 +155,13 @@ function JudgeWorkspaceContent() {
           setLoading(false);
           return;
         }
-        router.replace('/judge');
-        await loadWorkspace();
+        router.replace(teamParam ? `/judge?team=${encodeURIComponent(teamParam)}` : '/judge');
       } catch {
         setAuthError('Network error while authenticating');
         setLoading(false);
       }
     },
-    [router, loadWorkspace]
+    [router, teamParam]
   );
 
   useEffect(() => {
